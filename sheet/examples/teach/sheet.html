@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ReflexLoop　/　同组补格</title>
+<style>
+:root{--coal:#101110;--paper:#f8f8f4;--lime:#d4ff30;--pink:#ff9bca;--smoke:#bcbdb7;--edge:#898b86;--muted:#545652;--rule:#d0d2cb;--nun:#eceee7;--m:clamp(1rem,4vw,4rem);--xs:.25rem;--s:.5rem;--a:1rem;--b:1.5rem;--c:2rem;--d:3rem;--mono:'SF Mono',Menlo,Consolas,monospace;--face:'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--coal);color:var(--paper);font:1rem/1.55 var(--face);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;border-radius:0}
+button,select{cursor:pointer;color:inherit;background:transparent;border:1px solid var(--edge);padding:.62rem 1rem;min-height:2.6rem;font-weight:600}
+button:hover:not(:disabled),button[aria-pressed=true]{background:var(--paper);color:var(--coal)}
+button:disabled{opacity:.47;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+h1,h2,p{margin:0}
+header,main,footer{max-width:100rem;padding-inline:var(--m);margin:auto}
+header,.brand,nav,.row,.actions,.subhead,footer,.flow,.slot{display:flex;align-items:center;gap:var(--s)}
+header,footer,.subhead,.flow{justify-content:space-between}
+header{padding-block:var(--a);border-bottom:1px solid #41433f}
+.brand{font-weight:800;letter-spacing:-.04em;font-size:1.4rem}
+.brand i{display:inline-block;width:.44rem;height:1.36rem;background:var(--lime);transform:skew(-18deg);margin-left:var(--xs);margin-right:1.25rem;box-shadow:.65rem 0 var(--lime),1.3rem 0 var(--lime)}
+nav,footer,.actions,.subhead,.row{flex-wrap:wrap}
+nav button{font-size:.94rem}
+.local{font:600 .82rem/1.6 var(--mono);color:var(--smoke);margin-left:var(--a);letter-spacing:.04em}
+.primary{background:var(--lime);color:var(--coal);border-color:var(--lime);font-weight:750}
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--a);padding:var(--b) 0 var(--c)}
+h1{font-size:clamp(2.5rem,4.8vw,4.9rem);font-weight:800;letter-spacing:-.06em;line-height:1.22}
+h1 span{color:var(--lime)}
+.hero p{max-width:36rem;color:var(--smoke);font-size:1rem}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(19rem,26%);align-items:start;gap:var(--c)}
+.gridspace,aside{min-width:0}
+.subhead{margin-bottom:var(--a);min-height:2.75rem}
+.subhead strong{font-size:1.2rem;letter-spacing:-.02em}
+.mini,.kicker{font-family:var(--mono);font-size:.84rem;color:var(--smoke)}
+.kicker{text-transform:uppercase;letter-spacing:.09em;font-weight:600}
+select{max-width:14rem;background:var(--coal);padding-right:var(--a)}
+.scroll{background:var(--paper);color:var(--coal);overflow:auto;max-height:min(59vh,40rem);min-height:9rem;position:relative;scrollbar-color:var(--edge) var(--paper)}
+table{width:100%;min-width:31rem;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+th,td{padding:0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:middle}
+thead{position:sticky;top:0;z-index:1}
+th{background:var(--nun);color:var(--muted);font-size:.89rem;font-weight:600;padding:.65rem var(--a);max-width:19rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tbody th,thead th:first-child{min-width:2.75rem;font:normal .83rem var(--mono);text-align:right;padding-inline:.75rem}
+td{min-width:6rem;max-width:22rem}
+td+td{border-left:1px solid var(--rule)}
+td button{color:var(--coal);border:0;text-align:left;white-space:pre;overflow:hidden;text-overflow:ellipsis;width:100%;display:block;font-weight:500;min-height:2.87rem;height:100%;position:relative}
+td button:focus-visible,td button:hover:not(:disabled){outline:2px solid var(--coal);outline-offset:-3px;background:var(--nun)}
+td .empty:before{content:'· · ·';color:var(--muted);font-family:var(--mono)}
+td .cue,td .cue:hover:not(:disabled){background:var(--lime);outline:2px solid var(--coal);outline-offset:-4px;font-weight:800}
+td .source,td .source:hover:not(:disabled){background:var(--coal);color:var(--lime)}
+td .target:before{content:'↓ 点这里';font:600 .92rem var(--face);color:var(--coal)}
+td .target.up:before{content:"↑ 点这里"}
+td .filled{background:var(--lime);font-weight:650}
+td .filled:after{content:' ✓';font-weight:800}
+td .held{background:var(--pink)}
+td .held:before{content:'待核';font:650 .94rem var(--face);color:var(--coal)}
+td .uncertain:before{content:'可补？'}
+td .exclude:before{content:'已留空'}
+.under{margin-top:var(--a);justify-content:space-between}
+.under button{font-size:.94rem}
+aside{padding-top:.7rem;align-self:stretch}
+.flow{border-bottom:1px solid var(--edge);padding-bottom:var(--a)}
+.flow b{color:var(--lime);font:600 1rem var(--mono)}
+h2{font-size:clamp(1.35rem,2vw,1.95rem);line-height:1.3;margin-top:var(--b);letter-spacing:-.03em}
+aside p{margin-top:var(--s);line-height:1.65;overflow-wrap:anywhere}
+#guide{color:var(--smoke)}
+#remaining,#entry-remaining{color:var(--lime);font:600 .95rem/1.5 var(--mono)}
+#toast{color:var(--pink);font-size:.95rem}
+#toast:empty{display:none}
+.slot{margin-top:var(--b);min-height:5rem;align-items:baseline;justify-content:space-between;border-block:1px solid #555753;padding:var(--s) 0}
+.slot strong{font-family:var(--mono);color:var(--lime);font-size:2.7rem;letter-spacing:-.06em}
+.slot>span{display:flex;align-items:baseline;gap:.48rem}
+.slot span+span strong{color:var(--pink)}
+#notes{max-height:8.1rem;overflow:auto;margin-top:var(--s)}
+#notes button{text-align:left;font-size:.9rem;display:block;border:0;min-height:2rem;width:100%;padding:var(--xs) 0;overflow-wrap:anywhere}
+#notes button:hover{background:var(--pink)}
+.actions{align-items:stretch;margin-top:var(--a)}
+.actions button{width:100%;text-align:left;min-height:3rem}
+.link{color:var(--smoke);border-color:transparent;font-size:.91rem}
+footer{border-top:1px solid #41433f;padding-block:var(--b);margin-top:var(--c);color:var(--smoke);font-size:.9rem}
+dialog{color:var(--paper);background:var(--coal);border:1px solid var(--edge);width:min(40rem,95vw);padding:var(--b)}
+dialog h2{margin-top:0}
+dialog p{margin-block:var(--a)}
+dialog::backdrop{background:#000b}
+#feedback,#compiled-rules{max-height:92dvh;overflow-y:auto;overflow-wrap:anywhere;padding:clamp(1rem,4vw,1.5rem)}
+#feedback h2,#compiled-rules h2{font-size:clamp(1.32rem,4vw,1.8rem)}
+#feedback p,#compiled-rules p{margin:.65rem 0}
+#feedback-context,#feedback-help,#rules-hint{color:var(--smoke);font-size:.94rem}
+#feedback-field label{font-weight:650}
+#field{display:block;width:100%;max-width:100%;margin-top:var(--xs);text-overflow:ellipsis}
+#feedback-impact,#rule-list{border-block:1px solid var(--edge);margin:var(--a) 0;padding:.4rem 0;max-height:31dvh;overflow:auto}
+#feedback-impact .remove,#feedback-error{color:var(--pink)}
+#feedback-impact .add{color:var(--lime)}
+#feedback-impact p,#rule-list li,#feedback-facts{white-space:pre-wrap;unicode-bidi:plaintext}
+#feedback-facts{max-height:18dvh;overflow:auto}
+#rule-list{padding-left:1.75rem}
+#rule-list li{padding:.4rem 0}
+#rule-list li::marker{color:var(--pink)}
+#feedback .row,#compiled-rules .row{justify-content:flex-end}
+#review-rules{color:var(--pink);border-color:var(--pink)}
+#review-rules:hover{color:var(--coal);background:var(--pink)}
+textarea{display:block;width:100%;color:var(--coal);background:var(--paper);resize:vertical;padding:var(--a);min-height:11rem;margin-block:var(--s) var(--a);font:1rem/1.55 var(--mono)}
+[hidden]{display:none!important}
+@keyframes inkIn{from{transform:translateY(.35rem);opacity:.45}to{transform:translateY(0);opacity:1}}
+.filled{animation:inkIn .18s ease-out both}
+@media(max-width:63rem){.layout{grid-template-columns:1fr;gap:var(--a)}.hero{align-items:start;flex-direction:column;padding-block:var(--a)}.local{display:none}aside{display:grid;grid-template-columns:1fr 1fr;gap:var(--a)}.actions{margin:0;align-content:start}.slot{margin-top:var(--s)}.scroll{max-height:42vh}}
+@media(max-width:42rem){header{align-items:start;flex-direction:column}nav button,.under button{padding:.5rem .7rem;font-size:.85rem}nav,.row{gap:var(--xs)}.hero{gap:var(--s)}.hero p{font-size:.92rem}.layout{gap:var(--s)}aside{display:block}.actions{margin-top:var(--a)}.subhead{margin-bottom:var(--s)}.subhead strong{font-size:1rem}select{max-width:10rem}.slot{min-height:3rem}.slot strong{font-size:2rem}h2{margin-top:var(--s)}.scroll{max-height:35vh}td button{padding:.44rem .61rem;min-height:2.55rem}th{padding:.42rem .61rem}footer{margin-top:var(--a)}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<header><div class="brand"><i aria-hidden="true"></i>ReflexLoop <span class="local">SHEET / LOCAL</span></div>
+<nav aria-label="表格来源"><button id="demo">示范表</button><button id="next">换一张表</button><button id="import" class="primary">粘贴表格</button></nav></header>
+<main>
+<div class="hero"><h1>教一次，<span>同组补格。</span></h1><p>点一个有值的格子，再点它上方或下方的空格。<br>只在同组复制，遇到不同的值就停下等你核对。</p></div>
+<div class="layout"><section class="gridspace" aria-label="表格草稿">
+<div class="subhead"><div class="row"><strong id="sheet-name"></strong><span class="mini" id="size"></span></div>
+<label for="group">按此列分组　<select id="group"></select></label></div>
+<div class="scroll" id="viewport" tabindex="0" aria-label="表格区域，可左右滚动"><table id="grid"></table></div>
+<div class="row under"><div class="row"><button id="undo">撤销上次</button><button id="forget">重新教</button></div><div class="row"><button id="save">下载 TSV</button><button id="copy">复制草稿</button></div></div>
+</section>
+<aside aria-label="本地动作"><div>
+<div class="flow"><span class="kicker">ACTION / <span id="phase">01</span></span><b id="mode">示范</b></div>
+<h2 id="step"></h2><p id="guide"></p><p id="remaining" role="timer" hidden></p><p id="toast" role="status" aria-live="polite"></p>
+<div class="slot"><span><strong id="written">0</strong>已填</span><span><strong id="held">0</strong>待核</span></div>
+<div id="notes"></div>
+</div><div class="actions">
+<button id="teach" class="primary">确认示范</button>
+<button id="apply" class="primary">补齐本表</button>
+<button id="review-rules" hidden>查看例外</button>
+<button id="arm">下次导入自动补一次</button>
+<button id="delegate" hidden>交给代理启用一次</button>
+<button id="cancel">取消自动补格</button>
+<button class="link" id="reset">清空数据与示范</button></div>
+</aside></div>
+</main>
+<footer><span>只在本页处理。换表会替换当前草稿，导出后再切换。</span><span>按 Esc 取消选格或待执行的动作</span></footer>
+<dialog id="entry"><h2 id="import-title">从表格粘贴</h2>
+<p id="entry-remaining" role="timer" hidden></p>
+<p id="import-help">复制含表头的区域，粘贴到下方。支持 2 至 32 列、最多 500 行的纯文本。新表会替换当前草稿。请先导出需要保留的内容。</p>
+<label for="raw" id="prompt">用制表符分隔列</label><textarea id="raw" wrap="off" autocomplete="off" spellcheck="false" aria-describedby="import-help"></textarea>
+<p id="warning" role="alert"></p><div class="row"><button id="load" class="primary">载入表格</button><button id="back">返回</button></div>
+</dialog>
+<dialog id="feedback" aria-labelledby="feedback-title" aria-describedby="feedback-context feedback-help">
+<h2 id="feedback-title"></h2>
+<p id="feedback-context"></p>
+<div id="feedback-field"><label for="field">下次遇到什么情况要留空？</label><select id="field"></select></div>
+<p id="feedback-facts"></p>
+<p id="feedback-help"></p>
+<div id="feedback-impact" aria-live="polite"></div>
+<p id="feedback-error" role="alert" hidden></p>
+<div class="row"><button id="feedback-back">取消</button><button id="feedback-ok" class="primary">确认纠正</button></div>
+</dialog>
+<dialog id="compiled-rules" aria-labelledby="rules-title">
+<h2 id="rules-title">已记住的例外</h2>
+<p id="rules-hint">每条例外都单独判断。全部符合就留空，只符合一部分就等你核对。</p>
+<ol id="rule-list"></ol>
+<p>这些条件只留在本页，换表后沿用。点「重新教」会清除。</p>
+<div class="row"><button id="rules-close">返回</button></div>
+</dialog>
+<script src="../../src/tab-text.js"></script>
+<script src="../../src/episode-pattern.js"></script>
+<script src="../../src/guard-memory.js"></script>
+<script src="../../src/guarded-episode.js"></script>
+<script src="../../src/row-exceptions.js"></script>
+<script src="../../src/sheet-practice.js"></script>
+<script src="sheet-ui.js"></script>
+</body></html>

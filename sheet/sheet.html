@@ -1,0 +1,1566 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ReflexLoop　/　同组补格</title>
+<style>
+:root{--coal:#101110;--paper:#f8f8f4;--lime:#d4ff30;--pink:#ff9bca;--smoke:#bcbdb7;--edge:#898b86;--muted:#545652;--rule:#d0d2cb;--nun:#eceee7;--m:clamp(1rem,4vw,4rem);--xs:.25rem;--s:.5rem;--a:1rem;--b:1.5rem;--c:2rem;--d:3rem;--mono:'SF Mono',Menlo,Consolas,monospace;--face:'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--coal);color:var(--paper);font:1rem/1.55 var(--face);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;border-radius:0}
+button,select{cursor:pointer;color:inherit;background:transparent;border:1px solid var(--edge);padding:.62rem 1rem;min-height:2.6rem;font-weight:600}
+button:hover:not(:disabled),button[aria-pressed=true]{background:var(--paper);color:var(--coal)}
+button:disabled{opacity:.47;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+h1,h2,p{margin:0}
+header,main,footer{max-width:100rem;padding-inline:var(--m);margin:auto}
+header,.brand,nav,.row,.actions,.subhead,footer,.flow,.slot{display:flex;align-items:center;gap:var(--s)}
+header,footer,.subhead,.flow{justify-content:space-between}
+header{padding-block:var(--a);border-bottom:1px solid #41433f}
+.brand{font-weight:800;letter-spacing:-.04em;font-size:1.4rem}
+.brand i{display:inline-block;width:.44rem;height:1.36rem;background:var(--lime);transform:skew(-18deg);margin-left:var(--xs);margin-right:1.25rem;box-shadow:.65rem 0 var(--lime),1.3rem 0 var(--lime)}
+nav,footer,.actions,.subhead,.row{flex-wrap:wrap}
+nav button{font-size:.94rem}
+.local{font:600 .82rem/1.6 var(--mono);color:var(--smoke);margin-left:var(--a);letter-spacing:.04em}
+.primary{background:var(--lime);color:var(--coal);border-color:var(--lime);font-weight:750}
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--a);padding:var(--b) 0 var(--c)}
+h1{font-size:clamp(2.5rem,4.8vw,4.9rem);font-weight:800;letter-spacing:-.06em;line-height:1.22}
+h1 span{color:var(--lime)}
+.hero p{max-width:36rem;color:var(--smoke);font-size:1rem}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(19rem,26%);align-items:start;gap:var(--c)}
+.gridspace,aside{min-width:0}
+.subhead{margin-bottom:var(--a);min-height:2.75rem}
+.subhead strong{font-size:1.2rem;letter-spacing:-.02em}
+.mini,.kicker{font-family:var(--mono);font-size:.84rem;color:var(--smoke)}
+.kicker{text-transform:uppercase;letter-spacing:.09em;font-weight:600}
+select{max-width:14rem;background:var(--coal);padding-right:var(--a)}
+.scroll{background:var(--paper);color:var(--coal);overflow:auto;max-height:min(59vh,40rem);min-height:9rem;position:relative;scrollbar-color:var(--edge) var(--paper)}
+table{width:100%;min-width:31rem;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+th,td{padding:0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:middle}
+thead{position:sticky;top:0;z-index:1}
+th{background:var(--nun);color:var(--muted);font-size:.89rem;font-weight:600;padding:.65rem var(--a);max-width:19rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tbody th,thead th:first-child{min-width:2.75rem;font:normal .83rem var(--mono);text-align:right;padding-inline:.75rem}
+td{min-width:6rem;max-width:22rem}
+td+td{border-left:1px solid var(--rule)}
+td button{color:var(--coal);border:0;text-align:left;white-space:pre;overflow:hidden;text-overflow:ellipsis;width:100%;display:block;font-weight:500;min-height:2.87rem;height:100%;position:relative}
+td button:focus-visible,td button:hover:not(:disabled){outline:2px solid var(--coal);outline-offset:-3px;background:var(--nun)}
+td .empty:before{content:'· · ·';color:var(--muted);font-family:var(--mono)}
+td .cue,td .cue:hover:not(:disabled){background:var(--lime);outline:2px solid var(--coal);outline-offset:-4px;font-weight:800}
+td .source,td .source:hover:not(:disabled){background:var(--coal);color:var(--lime)}
+td .target:before{content:'↓ 点这里';font:600 .92rem var(--face);color:var(--coal)}
+td .target.up:before{content:"↑ 点这里"}
+td .filled{background:var(--lime);font-weight:650}
+td .filled:after{content:' ✓';font-weight:800}
+td .held{background:var(--pink)}
+td .held:before{content:'待核';font:650 .94rem var(--face);color:var(--coal)}
+td .uncertain:before{content:'可补？'}
+td .exclude:before{content:'已留空'}
+.under{margin-top:var(--a);justify-content:space-between}
+.under button{font-size:.94rem}
+aside{padding-top:.7rem;align-self:stretch}
+.flow{border-bottom:1px solid var(--edge);padding-bottom:var(--a)}
+.flow b{color:var(--lime);font:600 1rem var(--mono)}
+h2{font-size:clamp(1.35rem,2vw,1.95rem);line-height:1.3;margin-top:var(--b);letter-spacing:-.03em}
+aside p{margin-top:var(--s);line-height:1.65;overflow-wrap:anywhere}
+#guide{color:var(--smoke)}
+#remaining,#entry-remaining{color:var(--lime);font:600 .95rem/1.5 var(--mono)}
+#toast{color:var(--pink);font-size:.95rem}
+#toast:empty{display:none}
+.slot{margin-top:var(--b);min-height:5rem;align-items:baseline;justify-content:space-between;border-block:1px solid #555753;padding:var(--s) 0}
+.slot strong{font-family:var(--mono);color:var(--lime);font-size:2.7rem;letter-spacing:-.06em}
+.slot>span{display:flex;align-items:baseline;gap:.48rem}
+.slot span+span strong{color:var(--pink)}
+#notes{max-height:8.1rem;overflow:auto;margin-top:var(--s)}
+#notes button{text-align:left;font-size:.9rem;display:block;border:0;min-height:2rem;width:100%;padding:var(--xs) 0;overflow-wrap:anywhere}
+#notes button:hover{background:var(--pink)}
+.actions{align-items:stretch;margin-top:var(--a)}
+.actions button{width:100%;text-align:left;min-height:3rem}
+.link{color:var(--smoke);border-color:transparent;font-size:.91rem}
+footer{border-top:1px solid #41433f;padding-block:var(--b);margin-top:var(--c);color:var(--smoke);font-size:.9rem}
+dialog{color:var(--paper);background:var(--coal);border:1px solid var(--edge);width:min(40rem,95vw);padding:var(--b)}
+dialog h2{margin-top:0}
+dialog p{margin-block:var(--a)}
+dialog::backdrop{background:#000b}
+#feedback,#compiled-rules{max-height:92dvh;overflow-y:auto;overflow-wrap:anywhere;padding:clamp(1rem,4vw,1.5rem)}
+#feedback h2,#compiled-rules h2{font-size:clamp(1.32rem,4vw,1.8rem)}
+#feedback p,#compiled-rules p{margin:.65rem 0}
+#feedback-context,#feedback-help,#rules-hint{color:var(--smoke);font-size:.94rem}
+#feedback-field label{font-weight:650}
+#field{display:block;width:100%;max-width:100%;margin-top:var(--xs);text-overflow:ellipsis}
+#feedback-impact,#rule-list{border-block:1px solid var(--edge);margin:var(--a) 0;padding:.4rem 0;max-height:31dvh;overflow:auto}
+#feedback-impact .remove,#feedback-error{color:var(--pink)}
+#feedback-impact .add{color:var(--lime)}
+#feedback-impact p,#rule-list li,#feedback-facts{white-space:pre-wrap;unicode-bidi:plaintext}
+#feedback-facts{max-height:18dvh;overflow:auto}
+#rule-list{padding-left:1.75rem}
+#rule-list li{padding:.4rem 0}
+#rule-list li::marker{color:var(--pink)}
+#feedback .row,#compiled-rules .row{justify-content:flex-end}
+#review-rules{color:var(--pink);border-color:var(--pink)}
+#review-rules:hover{color:var(--coal);background:var(--pink)}
+textarea{display:block;width:100%;color:var(--coal);background:var(--paper);resize:vertical;padding:var(--a);min-height:11rem;margin-block:var(--s) var(--a);font:1rem/1.55 var(--mono)}
+[hidden]{display:none!important}
+@keyframes inkIn{from{transform:translateY(.35rem);opacity:.45}to{transform:translateY(0);opacity:1}}
+.filled{animation:inkIn .18s ease-out both}
+@media(max-width:63rem){.layout{grid-template-columns:1fr;gap:var(--a)}.hero{align-items:start;flex-direction:column;padding-block:var(--a)}.local{display:none}aside{display:grid;grid-template-columns:1fr 1fr;gap:var(--a)}.actions{margin:0;align-content:start}.slot{margin-top:var(--s)}.scroll{max-height:42vh}}
+@media(max-width:42rem){header{align-items:start;flex-direction:column}nav button,.under button{padding:.5rem .7rem;font-size:.85rem}nav,.row{gap:var(--xs)}.hero{gap:var(--s)}.hero p{font-size:.92rem}.layout{gap:var(--s)}aside{display:block}.actions{margin-top:var(--a)}.subhead{margin-bottom:var(--s)}.subhead strong{font-size:1rem}select{max-width:10rem}.slot{min-height:3rem}.slot strong{font-size:2rem}h2{margin-top:var(--s)}.scroll{max-height:35vh}td button{padding:.44rem .61rem;min-height:2.55rem}th{padding:.42rem .61rem}footer{margin-top:var(--a)}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<header><div class="brand"><i aria-hidden="true"></i>ReflexLoop <span class="local">SHEET / LOCAL</span></div>
+<nav aria-label="表格来源"><button id="demo">示范表</button><button id="next">换一张表</button><button id="import" class="primary">粘贴表格</button></nav></header>
+<main>
+<div class="hero"><h1>教一次，<span>同组补格。</span></h1><p>点一个有值的格子，再点它上方或下方的空格。<br>只在同组复制，遇到不同的值就停下等你核对。</p></div>
+<div class="layout"><section class="gridspace" aria-label="表格草稿">
+<div class="subhead"><div class="row"><strong id="sheet-name"></strong><span class="mini" id="size"></span></div>
+<label for="group">按此列分组　<select id="group"></select></label></div>
+<div class="scroll" id="viewport" tabindex="0" aria-label="表格区域，可左右滚动"><table id="grid"></table></div>
+<div class="row under"><div class="row"><button id="undo">撤销上次</button><button id="forget">重新教</button></div><div class="row"><button id="save">下载 TSV</button><button id="copy">复制草稿</button></div></div>
+</section>
+<aside aria-label="本地动作"><div>
+<div class="flow"><span class="kicker">ACTION / <span id="phase">01</span></span><b id="mode">示范</b></div>
+<h2 id="step"></h2><p id="guide"></p><p id="remaining" role="timer" hidden></p><p id="toast" role="status" aria-live="polite"></p>
+<div class="slot"><span><strong id="written">0</strong>已填</span><span><strong id="held">0</strong>待核</span></div>
+<div id="notes"></div>
+</div><div class="actions">
+<button id="teach" class="primary">确认示范</button>
+<button id="apply" class="primary">补齐本表</button>
+<button id="review-rules" hidden>查看例外</button>
+<button id="arm">下次导入自动补一次</button>
+<button id="delegate" hidden>交给代理启用一次</button>
+<button id="cancel">取消自动补格</button>
+<button class="link" id="reset">清空数据与示范</button></div>
+</aside></div>
+</main>
+<footer><span>只在本页处理。换表会替换当前草稿，导出后再切换。</span><span>按 Esc 取消选格或待执行的动作</span></footer>
+<dialog id="entry"><h2 id="import-title">从表格粘贴</h2>
+<p id="entry-remaining" role="timer" hidden></p>
+<p id="import-help">复制含表头的区域，粘贴到下方。支持 2 至 32 列、最多 500 行的纯文本。新表会替换当前草稿。请先导出需要保留的内容。</p>
+<label for="raw" id="prompt">用制表符分隔列</label><textarea id="raw" wrap="off" autocomplete="off" spellcheck="false" aria-describedby="import-help"></textarea>
+<p id="warning" role="alert"></p><div class="row"><button id="load" class="primary">载入表格</button><button id="back">返回</button></div>
+</dialog>
+<dialog id="feedback" aria-labelledby="feedback-title" aria-describedby="feedback-context feedback-help">
+<h2 id="feedback-title"></h2>
+<p id="feedback-context"></p>
+<div id="feedback-field"><label for="field">下次遇到什么情况要留空？</label><select id="field"></select></div>
+<p id="feedback-facts"></p>
+<p id="feedback-help"></p>
+<div id="feedback-impact" aria-live="polite"></div>
+<p id="feedback-error" role="alert" hidden></p>
+<div class="row"><button id="feedback-back">取消</button><button id="feedback-ok" class="primary">确认纠正</button></div>
+</dialog>
+<dialog id="compiled-rules" aria-labelledby="rules-title">
+<h2 id="rules-title">已记住的例外</h2>
+<p id="rules-hint">每条例外都单独判断。全部符合就留空，只符合一部分就等你核对。</p>
+<ol id="rule-list"></ol>
+<p>这些条件只留在本页，换表后沿用。点「重新教」会清除。</p>
+<div class="row"><button id="rules-close">返回</button></div>
+</dialog>
+<script>
+// Local clipboard text only. 2–32 columns, 1–500 data rows, at most 1 MiB
+// in UTF-8 (including the input BOM, if present). Cells remain strings.
+// LF is the canonical record separator. Keep line endings inside quoted cells.
+(function (root, build) {
+  'use strict';
+  const api = build();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.TabText = api;
+})(globalThis, () => {
+  'use strict';
+  const MAX = 1024 * 1024, COLS = 32, ROWS = 500;
+  const sizeError = '表格不能超过 1 MiB（按 UTF-8 计算）。';
+  function need(ok, message) {
+    if (!ok) throw new TypeError(message);
+  }
+  function bytes(text, budget) {
+    need(typeof text === 'string', '表格和单元格都必须是纯文本。');
+    need(text.length <= budget, sizeError);
+    let total = 0;
+    for (const ch of text) {
+      const cp = ch.codePointAt(0);
+      need(cp < 0xd800 || cp > 0xdfff, '文本含有不完整的 Unicode 字符。');
+      total += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+      need(total <= budget, sizeError);
+    }
+    return total;
+  }
+  // Inspect also after an embedded tab/newline. A plain-text paste target
+  // may treat it as a separator even when the enclosing field is quoted.
+  function checkCell(cell) {
+    need(!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/u.test(cell),
+      '单元格中含有不支持的控制字符。');
+    const normalized = cell.normalize('NFKC');
+    if (!/[=+@-]/u.test(normalized)) return;
+    for (const part of normalized.split(/[\t\r\n]/u)) {
+      const value = part.replace(/^[\s\p{Default_Ignorable_Code_Point}]+/u, '');
+      if (!/^[=+@-]/u.test(value)) continue;
+      // Permit a negative decimal or scientific literal, never an expression.
+      need(/^-(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/u.test(value),
+        '只接受静态文本和数值，请移除公式或以 =、+、-、@ 开头的指令。');
+    }
+  }
+  function own(obj, key) {
+    const entry = obj && Object.getOwnPropertyDescriptor(obj, key);
+    need(entry && Object.hasOwn(entry, 'value'), '表格需要完整的表头、行和单元格。');
+    return entry.value;
+  }
+  // Use exactly the same checks on imports and exports, including after edits.
+  function validate(table) {
+    const headers = own(table, 'headers'), rows = own(table, 'rows');
+    need(Array.isArray(headers) && headers.length >= 2 && headers.length <= COLS,
+      '请使用 2 至 32 列。');
+    need(Array.isArray(rows) && rows.length >= 1 && rows.length <= ROWS,
+      '请提供表头和 1 至 500 行数据。');
+    const names = new Set(), lines = [];
+    let budget = MAX, hasData = false;
+    for (let r = -1; r < rows.length; r++) {
+      const row = r === -1 ? headers : own(rows, r);
+      need(Array.isArray(row) && row.length === headers.length, '数据行与表头的列数不一致。');
+      const fields = [];
+      for (let c = 0; c < headers.length; c++) {
+        const value = own(row, c);
+        if (r !== -1 || c !== 0) budget--; // A tab or row separator.
+        budget -= bytes(value, budget);
+        checkCell(value);
+        if (r === -1) {
+          const key = value.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim();
+          need(key && !names.has(key), '表头不能为空或重复。');
+          names.add(key);
+        } else if (value.trim()) hasData = true;
+        if (/["\t\r\n]/u.test(value)) {
+          const quoted = '"' + value.replace(/"/gu, '""') + '"';
+          budget -= quoted.length - value.length;
+          need(budget >= 0, sizeError);
+          fields.push(quoted);
+        } else fields.push(value);
+      }
+      lines.push(fields.join('\t'));
+    }
+    need(hasData, '表格里至少要有一个非空数据项。');
+    return lines;
+  }
+  function serialize(table) {
+    return validate(table).join('\n');
+  }
+  function parse(text) {
+    bytes(text, MAX);
+    let i = text.startsWith('\ufeff') ? 1 : 0;
+    const records = [];
+    while (i < text.length) {
+      need(records.length <= ROWS, '数据不能超过 500 行。');
+      const row = [];
+      for (;;) {
+        need(row.length < COLS, '表格不能超过 32 列。');
+        if (text[i] === '"') {
+          const start = ++i;
+          for (;;) {
+            i = text.indexOf('"', i);
+            need(i !== -1, '单元格的引号没有闭合。');
+            if (text[i + 1] !== '"') break;
+            i += 2;
+          }
+          row.push(text.slice(start, i++).replace(/""/gu, '"'));
+          need(i === text.length || /[\t\r\n]/u.test(text[i]), '闭引号后只能跟分隔符。');
+        } else {
+          const start = i;
+          while (i < text.length && !/[\t\r\n]/u.test(text[i])) {
+            need(text[i] !== '"', '单元格中的双引号需要成对转义。');
+            i++;
+          }
+          row.push(text.slice(start, i));
+        }
+        if (text[i] !== '\t') break;
+        i++;
+      }
+      records.push(row);
+      if (text[i] === '\r') i++;
+      if (text[i] === '\n') i++;
+    }
+    const table = {headers:records.shift(), rows:records};
+    validate(table);
+    return table;
+  }
+  return Object.freeze({parse, serialize});
+});
+
+</script>
+<script>
+// A verified transition provides a candidate for the host to consider.
+// Changes alone cannot identify all prerequisites of an action.
+(function (root, create) {
+  'use strict';
+  const api = create();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.EpisodePattern = api;
+})(globalThis, () => {
+  'use strict';
+  const compiled = new WeakSet();
+  const frozen = rows => Object.freeze(rows.map(row => Object.freeze(row)));
+  const abstain = reason => Object.freeze({status: 'abstain', reason});
+  function check(valid, message) {
+    if (!valid) throw new TypeError(message);
+  }
+  function own(record, key) {
+    const slot = record && Object.getOwnPropertyDescriptor(record, key);
+    check(slot && Object.hasOwn(slot, 'value'), 'Missing or indirect input');
+    return slot.value;
+  }
+  function name(value) {
+    check(typeof value === 'string' && value.length > 0 && value.length <= 128 &&
+      value.trim() === value && !/[\x00-\x1f\x7f]/u.test(value), 'Expected a short identifier');
+    return value;
+  }
+  function list(input, min, max, read) {
+    check(Array.isArray(input), 'Expected a list');
+    const length = own(input, 'length');
+    check(length >= min && length <= max, 'List out of bounds');
+    return Array.from({length}, (_, i) => read(own(input, i)));
+  }
+  function grid(input) {
+    const rows = list(input, 1, 64, row => list(row, 1, 64, value => {
+      check(value === null || Number.isSafeInteger(value), 'Expected an integer token or null');
+      return value === 0 ? 0 : value;
+    }));
+    check(rows.every(row => row.length === rows[0].length), 'Ragged grid');
+    return rows;
+  }
+
+  // Anchor all positions at the first click. Only classes, offsets and the
+  // supplied identifiers survive. No row count, absolute location or palette.
+  function compile(episode, options) {
+    const scope = name(own(options, 'scope'));
+    const id = name(own(episode, 'id'));
+    check(own(episode, 'verified') === true, 'A verified transition is required');
+    const pre = grid(own(episode, 'before')), post = grid(own(episode, 'after'));
+    const h = pre.length, w = pre[0].length;
+    check(h === post.length && w === post[0].length, 'Grid sizes differ');
+    const support = new Set();
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++)
+      if (pre[r][c] !== post[r][c]) support.add(r * w + c);
+    check(support.size, 'No observed change');
+    const points = list(own(episode, 'clicks'), 1, 32, point => {
+      const [r, c] = list(point, 2, 2, x => x);
+      check(Number.isInteger(r) && r >= 0 && r < h && Number.isInteger(c) && c >= 0 && c < w,
+        'Invalid click');
+      support.add(r * w + c);
+      return [r || 0, c || 0];
+    });
+    check(support.size <= 64, 'Too many changed or clicked cells');
+    const [r0, c0] = points[0];
+    const clicks = frozen(points.map(([r, c]) => [r - r0, c - c0]));
+    const positions = [...support].sort((a, b) => a - b).map(i => [Math.floor(i / w), i % w]);
+    const classes = new Map([[null, null]]);
+    for (const [r, c] of positions) {
+      const token = pre[r][c];
+      if (!classes.has(token)) classes.set(token, classes.size - 1);
+    }
+    const cells = frozen(positions.map(([r, c]) => {
+      // An unseen token has no unique value under a new palette.
+      check(classes.has(post[r][c]), 'Unbound output token');
+      return [r - r0, c - c0, classes.get(pre[r][c]), classes.get(post[r][c])];
+    }));
+    const pattern = Object.freeze({id, scope, clicks, cells});
+    compiled.add(pattern);
+    return pattern;
+  }
+
+  function flag(options, key) {
+    if (!Object.hasOwn(options, key)) return false;
+    const value = own(options, key);
+    check(typeof value === 'boolean', 'Expected boolean transform option');
+    return value;
+  }
+  function* variants(pattern, rotations, reflections) {
+    for (const mirror of reflections ? [1, -1] : [1]) {
+      for (let turn = 0; turn < (rotations ? 4 : 1); ++turn) {
+        function transform([r, c, ...rest]) {
+          c *= mirror;
+          for (let i = 0; i < turn; ++i) [r, c] = [-c, r];
+          return [r || 0, c || 0, ...rest];
+        }
+        const cells = pattern.cells.map(transform);
+        const rows = cells.map(cell => cell[0]), cols = cells.map(cell => cell[1]);
+        yield {cells, clicks: pattern.clicks.map(transform),
+          top: -Math.min(...rows), bottom: Math.max(...rows),
+          left: -Math.min(...cols), right: Math.max(...cols)};
+      }
+    }
+  }
+
+  // Bind distinct observed classes to distinct nonempty live tokens, using
+  // the very same binding for predicted outputs. Null always means empty.
+  function match(view, variant, r, c) {
+    const bind = new Map([[null, null]]), taken = new Set([null]);
+    for (const [dr, dc, from] of variant.cells) {
+      const token = view[r + dr][c + dc];
+      if (bind.has(from)) {
+        if (bind.get(from) !== token) return null;
+      } else {
+        if (taken.has(token)) return null;
+        bind.set(from, token);
+        taken.add(token);
+      }
+    }
+    const clicks = variant.clicks.map(([dr, dc]) => [r + dr, c + dc]);
+    const changes = [];
+    for (const [dr, dc, from, to] of variant.cells)
+      if (from !== to) changes.push([r + dr, c + dc, bind.get(to)]);
+    // The input is shared, so a sorted sparse difference determines the
+    // entire predicted grid. Distinct click orders remain distinct actions.
+    changes.sort(([a, b], [x, y]) => a - x || b - y);
+    return {key: JSON.stringify([clicks, changes]), clicks, changes};
+  }
+
+  function suggest(patterns, input, options) {
+    let view, bank, scope, rotations, reflections;
+    try {
+      view = grid(input);
+      scope = name(own(options, 'scope'));
+      rotations = flag(options, 'rotations');
+      reflections = flag(options, 'reflections');
+      bank = list(patterns, 0, 64, pattern => {
+        check(compiled.has(pattern), 'Expected an original compiled pattern');
+        return pattern;
+      });
+    } catch { return abstain('invalid'); }
+    let winner;
+    const ids = new Set();
+    for (const pattern of bank) {
+      if (pattern.scope !== scope) continue;
+      for (const variant of variants(pattern, rotations, reflections)) {
+        // The support includes every clicked cell, so these bounds also
+        // keep clicks inside the input rectangle, including after rotation.
+        const h = view.length - variant.bottom, w = view[0].length - variant.right;
+        for (let r = variant.top; r < h; ++r) for (let c = variant.left; c < w; ++c) {
+          const hit = match(view, variant, r, c);
+          if (!hit) continue;
+          if (winner && winner.key !== hit.key) return abstain('ambiguous');
+          winner = hit;
+          ids.add(pattern.id);
+        }
+      }
+    }
+    if (!winner) return abstain('none');
+    for (const [r, c, value] of winner.changes) view[r][c] = value;
+    return Object.freeze({
+      status: 'candidate', clicks: frozen(winner.clicks), after: frozen(view),
+      ids: Object.freeze([...ids].sort())
+    });
+  }
+  return Object.freeze({compile, suggest});
+});
+
+</script>
+<script>
+// Learn only the conditions for one fixed goal and one fixed proposed action.
+// strict is the consensus over ALL consistent conjunctions. status shows what
+// additionally assuming a minimal list of conditions would change. Neither
+// field grants permission to send input to an external application.
+(function (root, make) {
+  'use strict';
+  const api = make();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.GuardMemory = api;
+})(globalThis, () => {
+  'use strict';
+  const freeze = Object.freeze;
+  const empty = freeze([]);
+  const invalid = state('invalid');
+  const conflict = state('conflict');
+  const untrained = state('untrained');
+  function state(status, strict=status, required=empty, edges=empty, common=empty, witnesses=null) {
+    return freeze({status, strict, required, edges, common, witnesses});
+  }
+  function demand(ok) { if (!ok) throw new TypeError('Invalid observation'); }
+  function own(item, key) {
+    const desc=Object.getOwnPropertyDescriptor(item,key);
+    demand(desc && Object.hasOwn(desc,'value'));
+    return desc.value;
+  }
+  function fields(obj,keys) {
+    demand(obj && typeof obj==='object' && [Object.prototype,null].includes(Object.getPrototypeOf(obj)));
+    demand(Reflect.ownKeys(obj).length===keys.length);
+    return keys.map(key=>own(obj,key));
+  }
+  function list(xs,lo,hi) {
+    demand(Array.isArray(xs));
+    const n=own(xs,'length');
+    demand(n>=lo && n<=hi && Reflect.ownKeys(xs).length===n+1);
+    return Array.from({length:n},(_,i)=>own(xs,i));
+  }
+  function encode(keys,facts) {
+    return fields(facts,keys).reduce((word,val,i)=>{
+      demand(typeof val==='boolean');
+      return val ? (word | (1<<i))>>>0 : word;
+    },0);
+  }
+  const subset=(a,b)=>((a & b)>>>0)===a;
+  function build(keyList,examples) {
+    const keys=list(keyList,1,32);
+    demand(new Set(keys).size===keys.length);
+    for (const k of keys)
+      demand(typeof k==='string' && k.length>0 && k.length<=80 && k.trim()===k &&
+        !/[\x00-\x1f\x7f]/u.test(k) && !['__proto__','constructor','prototype'].includes(k));
+    const positives=new Set(), negatives=new Set();
+    for (const row of list(examples,0,512)) {
+      const [facts,allow]=fields(row,['facts','allow']);
+      demand(typeof allow==='boolean');
+      (allow?positives:negatives).add(encode(keys,facts));
+    }
+    const width=2**keys.length;
+    // A full assignment is itself a conjunction. With only vetoes an
+    // explanation exists iff at least one assignment is still unseen.
+    if (!positives.size) return {keys,stop:negatives.size===width ? conflict : untrained};
+    const ref=positives.values().next().value;
+    let common=width-1;
+    for (const p of positives) common=(common & ~(ref ^ p))>>>0;
+    if (!common) return {keys,stop:conflict};
+    if (!negatives.size) return {keys,stop:untrained};
+    // Bits surviving here denote signed facts with the sign fixed by ref.
+    // Each veto must contradict at least one selected fact.
+    const constraints=new Set();
+    for (const n of negatives) {
+      const edge=(common & (ref ^ n))>>>0;
+      if (edge===0) return {keys,stop:conflict};
+      constraints.add(edge);
+    }
+    // Numeric order is a topological order for proper subset on uint32.
+    const minimal=[];
+    let union=0;
+    for (const e of [...constraints].sort((a,b)=>a-b)) {
+      if (minimal.some(prev=>subset(prev,e))) continue;
+      minimal.push(e);
+      union=(union | e)>>>0;
+    }
+    const literals=word=>freeze(keys.flatMap((key,i)=>word & (1<<i)
+      ? [freeze({key,value:!!(ref & (1<<i))})] : []));
+    const required=literals(union),edges=freeze(minimal.map(literals)),all=literals(common);
+    return {keys,decide(bits){
+      const diff=(bits ^ ref)>>>0;
+      const veto=minimal.some(edge=>subset(edge,diff));
+      const classify=word=>veto?'veto':(word & diff)?'ask':'allow';
+      const strict=classify(common), status=classify(union);
+      if (strict!=='ask') return state(status,strict,required,edges,all);
+      // Construct two concrete explanations that agree with every lesson but
+      // disagree now. This work is needed only when handing back to a human.
+      const lean=(mask,keep=0)=>{
+        for (let i=keys.length-1;i>=0;i--) {
+          const bit=1<<i;
+          if (!(bit&mask) || (bit&keep)) continue;
+          const rest=(mask&~bit)>>>0;
+          if (minimal.every(e=>(rest&e)!==0)) mask=rest;
+        }
+        return literals(mask);
+      };
+      const violated=diff & (status==='ask'?union:common);
+      const bit=(violated & -violated)>>>0;
+      // Preserve one contradicted fact. Omit its peers on a minimal edge
+      // whenever possible, making that fact necessary for this explanation.
+      const edge=minimal.find(e=>e&bit) || 0;
+      const opposite=((common & ~edge) | bit)>>>0;
+      const witnesses=freeze({allow:lean((common & ~diff)>>>0),veto:lean(opposite,bit)});
+      return state(status,strict,required,edges,all,witnesses);
+    }};
+  }
+  // Compile once on feedback. The hot path reads one current observation
+  // and evaluates only the compiled masks. No training rows are exported.
+  function prepare(keys,examples) {
+    let policy;
+    try { policy=build(keys,examples); }
+    catch { return freeze(()=>invalid); }
+    return freeze(facts=>{
+      try {
+        const bits=encode(policy.keys,facts);
+        return policy.stop || policy.decide(bits);
+      } catch { return invalid; }
+    });
+  }
+  function infer(keys,examples,facts) { return prepare(keys,examples)(facts); }
+  return freeze({infer,prepare});
+});
+
+</script>
+<script>
+// One local action and goal per host. No browser / OS input authority.
+// Require a new view at handoff, even for two identical-looking records.
+(function (root, make) {
+  'use strict';
+  if (typeof module === 'object' && module.exports)
+    module.exports = make(require('./episode-pattern.js'),require('./guard-memory.js'));
+  else root.GuardedEpisode=make(root.EpisodePattern,root.GuardMemory);
+})(globalThis,(patterns,guards)=>{
+  'use strict';
+  const freeze=Object.freeze;
+  const hold=reason=>freeze({status:'hold',reason});
+  function sameGrid(a,b) {
+    return a.length===b.length && a.every((row,i)=>row.length===b[i].length &&
+      row.every((val,j)=>val===b[i][j]));
+  }
+  // Views are ordinary host-generated data. Do not run methods from the view.
+  function data(object,key) {
+    const field=Object.getOwnPropertyDescriptor(object,key);
+    if (!field || !Object.hasOwn(field,'value')) throw TypeError('Missing view data');
+    return field.value;
+  }
+  function list(a,limit,read) {
+    if (!Array.isArray(a)) throw TypeError('Expected an array');
+    const n=data(a,'length');
+    if (n<1||n>limit) throw TypeError('Out of bounds');
+    return Array.from({length:n},(_,i)=>read(data(a,i)));
+  }
+  function create({scope,bank,keys,examples,rotations=false,reflections=false,ttlMs=1000,
+                   now=()=>performance.now()}) {
+    if (typeof scope!=='string'||!scope.trim()||typeof now!=='function'||
+        !Number.isFinite(ttlMs)||ttlMs<=0||ttlMs>60000) throw TypeError('Bad scope or clock');
+    const active=list(bank,64,v=>v);
+    const names=list(keys,32,key=>key);
+    const opts=freeze({scope,rotations,reflections});
+    let policy=guards.prepare(names,examples),pending=null,epoch=0;
+    function inspect(view) {
+      if (data(view,'scope')!==scope) return hold('scope');
+      const version=data(view,'revision');
+      if (!Number.isSafeInteger(version)||version<0) return hold('revision');
+      const facts=data(view,'facts'),vote=policy(facts);
+      if (vote.strict!=='allow') return hold(vote.strict);
+      const bits=names.map(k=>data(facts,k));
+      const grid=list(data(view,'grid'),64,row=>list(row,64,v=>v));
+      const choice=patterns.suggest(active,grid,opts);
+      if (choice.status!=='candidate') return hold(choice.reason);
+      return {version,bits,grid,choice};
+    }
+    function cancel() { ++epoch; pending=null; }
+    function replace(examples) {
+      cancel();
+      policy=guards.prepare(names,examples);
+    }
+    function offer(view) {
+      cancel();
+      const serial=epoch;
+      try {
+        const time=now(), snap=inspect(view);
+        if (snap.status==='hold') return snap;
+        if (!Number.isFinite(time)||serial!==epoch) return hold('stale');
+        const ticket=freeze(Object.create(null));
+        pending={ticket,time,snap};
+        return freeze({status:'ready',ticket});
+      } catch { return hold('invalid'); }
+    }
+    function take(ticket,view) {
+      const item=pending;
+      if (!item || item.ticket!==ticket) return hold('stale');
+      cancel(); // Consume even if the fresh observation vetoes the action.
+      const serial=epoch;
+      try {
+        const live=inspect(view), time=now();
+        if (live.status==='hold') return live;
+        if (!Number.isFinite(time)||time<item.time||time-item.time>=ttlMs) return hold('expired');
+        const prev=item.snap;
+        if (epoch!==serial||prev.version!==live.version||
+            !prev.bits.every((v,i)=>v===live.bits[i])||!sameGrid(prev.grid,live.grid))
+          return hold('stale');
+        return live.choice;
+      } catch { return hold('invalid'); }
+    }
+    return freeze({offer,take,cancel,replace});
+  }
+  return freeze({create});
+});
+
+</script>
+<script>
+// One correction leaves a choice of explanations, each a single literal
+// column/value pair. Different corrections apply independently.
+(function(root,build){
+  'use strict';
+  const api=build();
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  else root.RowExceptions=api;
+})(globalThis,()=>{
+  'use strict';
+  const freeze=Object.freeze,validated=new WeakSet();
+  const readable=s=>typeof s==='string'&&s.trim()!==''&&
+    !/[\p{Default_Ignorable_Code_Point}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(s);
+  function need(ok,message='无法核对这条例外，请检查表格和条件。'){
+    if(!ok)throw new TypeError(message);
+  }
+  function own(obj,key){
+    const d=obj&&Object.getOwnPropertyDescriptor(obj,key);
+    need(d&&Object.hasOwn(d,'value'));
+    return d.value;
+  }
+
+  // A scan visits the selected row only. Headers are untrusted literal names.
+  function context(table,to){
+    const headers=own(table,'headers'),rows=own(table,'rows');
+    need(Array.isArray(headers)&&headers.length>0&&headers.length<=32);
+    need(Array.isArray(rows)&&Number.isInteger(to)&&to>=0&&to<rows.length);
+    const row=own(rows,to),fields=new Map();
+    need(Array.isArray(row)&&row.length===headers.length);
+    for(let i=0;i<headers.length;i++){
+      const key=own(headers,i),value=own(row,i);
+      need(typeof key==='string'&&key.trim()!==''&&!fields.has(key)&&typeof value==='string');
+      fields.set(key,value);
+    }
+    return fields;
+  }
+  function choices(table,to,group,column){
+    const row=context(table,to);
+    need(group!==column&&row.has(group)&&row.has(column));
+    const out=[];
+    for(const [field,value] of row)
+      if(field!==group&&field!==column&&readable(field)&&readable(value))
+        out.push(freeze({field,value}));
+    return freeze(out);
+  }
+  function groupOf(items){
+    need(Array.isArray(items)&&items.length>0&&items.length<=32,
+      '没有可用的其他列，请先核对原表。');
+    const names=new Set(),group=[];
+    for(let i=0;i<items.length;i++){
+      const item=own(items,i);
+      need(item&&typeof item==='object'&&Reflect.ownKeys(item).length===2);
+      const field=own(item,'field'),value=own(item,'value');
+      need(readable(field)&&readable(value)&&!names.has(field));
+      names.add(field);
+      group.push(freeze({field,value}));
+    }
+    return freeze(group);
+  }
+  function seal(groups){
+    // Reuse validated immutable snapshots during a batch. Do not cache
+    // caller-owned objects, sheets or rows.
+    validated.add(groups);
+    return freeze(groups);
+  }
+  function checked(rules){
+    if(validated.has(rules))return rules;
+    need(Array.isArray(rules)&&rules.length<=32);
+    return seal(Array.from({length:rules.length},(_,i)=>groupOf(own(rules,i))));
+  }
+  function remember(rules,items,field=null){
+    const old=checked(rules),all=groupOf(items);
+    const group=field===null?all:freeze(all.filter(x=>x.field===field));
+    need(group.length>0,'请选择该行中有明确内容的其他列。');
+    const selected=new Map(group.map(x=>[x.field,x.value]));
+    if(old.some(g=>g.length===group.length&&g.every(x=>selected.get(x.field)===x.value)))return old;
+    need(old.length<32,'已记录 32 组例外，请先核对或重新示范。');
+    return seal([...old,group]);
+  }
+
+  // No match in any group permits the original action. A fully matched
+  // group vetoes it under every remaining explanation. Otherwise ask.
+  function classify(groups,row){
+    let answer='pass';
+    for(const group of groups){
+      let hits=0;
+      for(const {field,value} of group){
+        need(row.has(field),'表头有变化，无法核对例外。');
+        if(row.get(field)===value)hits++;
+      }
+      if(hits===group.length)answer='exclude';
+      else if(hits&&answer==='pass')answer='uncertain';
+    }
+    return answer;
+  }
+  function decide(rules,table,to){
+    return classify(checked(rules),context(table,to));
+  }
+  function allow(rules,table,to){
+    const old=checked(rules),row=context(table,to);
+    need(classify(old,row)==='uncertain','只能确认原因尚不明确的行。');
+    // A positive example rules out matching explanations in EVERY group.
+    // Full matches were rejected above, so each old correction still has a witness.
+    return seal(old.map(group=>freeze(group.filter(x=>row.get(x.field)!==x.value))));
+  }
+  return freeze({choices,remember,decide,allow});
+});
+
+</script>
+<script>
+// A scoped editing host for tab-separated local drafts. No network or file access.
+// The host supplies column identity and row grouping. The lesson supplies an
+// ordered click pair and its observed effect. Real values only live in this host.
+(function(root,build){
+  'use strict';
+  if(typeof module==='object'&&module.exports)module.exports=build(
+    require('./tab-text.js'),require('./episode-pattern.js'),require('./guarded-episode.js'),require('./row-exceptions.js'));
+  else root.SheetPractice=build(root.TabText,root.EpisodePattern,root.GuardedEpisode,root.RowExceptions);
+})(globalThis,(tab,patterns,guard,exceptions)=>{
+  'use strict';
+  const lock=Object.freeze;
+  const word=v=>typeof v==='string'&&v.trim().length>0&&!/[\p{Default_Ignorable_Code_Point}]/u.test(v);
+  const table=t=>lock({headers:lock(t.headers.slice()),rows:lock(t.rows.map(row=>lock(row.slice())))});
+  function need(ok,message){if(!ok)throw Error(message)}
+  function signature(headers){return JSON.stringify(headers.slice().sort())}
+  const shape=values=>values.map(v=>[v===''?null:1]);
+  const scope='copy-one-value-within-group';
+  // This is a declared owner policy, not a claim about observed examples.
+  const policy=[true,false].flatMap(same=>[true,false].map(clear=>
+    ({facts:{same,clear},allow:same&&clear})));
+  function groups(t,g,c){
+    const found=new Map();
+    for(const row of t.rows){
+      const k=row[g],val=row[c];
+      if(!found.has(k))found.set(k,new Set());
+      if(val!=='')found.get(k).add(val);
+    }
+    return found;
+  }
+  function demonstration(t,{group,column,from,to,approve}){
+    need(approve===true,'请先确认同组内复制的范围。');
+    const g=t.headers.indexOf(group),c=t.headers.indexOf(column);
+    need(g>=0&&c>=0&&g!==c,'请选择分组列以外的字段。');
+    need([from,to].every(i=>Number.isInteger(i)&&i>=0&&i<t.rows.length)&&Math.abs(from-to)===1,
+      '请点同一列上下相邻的两个格子。');
+    const a=t.rows[from],b=t.rows[to],v=a[c];
+    need(word(v)&&b[c]==='','先点有内容的格子，再点空格。');
+    need(word(a[g])&&a[g]===b[g],'两行必须有相同且非空的分组值。');
+    need(groups(t,g,c).get(a[g]).size===1,'该组有多个不同的值，不能用来示范。');
+    const lo=Math.min(from,to),before=shape([t.rows[lo][c],t.rows[lo+1][c]]);
+    const changed=t.rows.map(r=>r.slice());changed[to][c]=v;
+    const draft=table({headers:t.headers,rows:changed});
+    tab.serialize(draft);
+    const after=shape([draft.rows[lo][c],draft.rows[lo+1][c]]);
+    const pattern=patterns.compile({id:'verified-pair',before,after,verified:true,
+      clicks:[[from-lo,0],[to-lo,0]]},{scope});
+    const listener=guard.create({scope,bank:[pattern],keys:['same','clear'],examples:policy});
+    return {draft,skill:lock({listener,schema:signature(t.headers),group,column,delta:to-from,rules:lock([])})};
+  }
+
+  // Only the selected field may change. Check all groups before any copy.
+  // An earlier row in the SAME staged batch may relay a value down a run
+  // of adjacent blanks. A break in the group ends that chain.
+  function propose(t,skill,revision){
+    if(!skill||skill.schema!==signature(t.headers))return {reason:'schema',edits:[],holds:[]};
+    const g=t.headers.indexOf(skill.group),c=t.headers.indexOf(skill.column);
+    const distinct=groups(t,g,c),rows=t.rows.map(r=>r.slice()),edits=[],holds=[];
+    const step=skill.delta,order=rows.map((_,i)=>i);
+    if(step===-1)order.reverse();
+    const origins=order.map((_,j)=>j);
+    for(const to of order){
+      if(rows[to][c]!=='')continue;
+      const from=to-step,src=rows[from],key=rows[to][g],values=distinct.get(key);
+      const hold=reason=>holds.push(lock({to,column:c,reason}));
+      if(!word(key)){hold('missing-key');continue}
+      if(values.size>1){hold('conflict');continue}
+      if(!src||!word(src[c])){hold('no-source');continue}
+      const lo=Math.min(to,from),same=src[g]===key;
+      if(same&&skill.rules.length){
+        const verdict=exceptions.decide(skill.rules,t,to);
+        if(verdict!=='pass'){hold(verdict);continue}
+      }
+      const view=()=>({scope,revision,grid:shape([rows[lo][c],rows[lo+1][c]]),
+        facts:{same,clear:values.size===1&&values.has(src[c])}});
+      const offer=skill.listener.offer(view());
+      if(offer.status!=='ready'){hold(same?'review':'boundary');continue}
+      const action=skill.listener.take(offer.ticket,view());
+      if(action.status!=='candidate'||action.clicks.length!==2||
+         action.clicks[0][0]+lo!==from||action.clicks[1][0]+lo!==to||
+         action.clicks.some(pt=>pt[1]!==0)||action.after.some(row=>row[0]!==1)){
+        hold('review');continue;
+      }
+      need(same&&word(src[c])&&values.has(src[c])&&rows[to][c]==='','目标变化，草稿未写入。');
+      origins[to]=origins[from];rows[to][c]=src[c];
+      edits.push(lock({from,to,origin:origins[to],column:c}));
+    }
+    // Bound expansion in bytes before materializing an export.
+    const current=tab.serialize(t),enc=new TextEncoder();
+    let remaining=1048576-enc.encode(current).length;
+    for(const e of edits){
+      const value=t.rows[e.origin][c];
+      const charge=enc.encode(value).length+(/["\t\r\n]/u.test(value)?2+value.split('"').length-1:0);
+      remaining-=charge;
+      need(remaining>=0,'填充后会超过 1 MiB，原表已保留。');
+    }
+    const draft=table({headers:t.headers,rows});
+    tab.serialize(draft);
+    return {draft,edits,holds,reason:edits.length?'ready':'nothing'};
+  }
+
+  function create({now=()=>performance.now(),wallNow=()=>Date.now(),uuid=()=>crypto.randomUUID()}={}){
+    let t=null,prior=null,skill=null,revision=0,stage='idle',since=0,last=0,ttl=0,id=null;
+    let wallSince=0,wallLast=0,remainingMs=0;
+    let edits=[],holds=[],reason='',epoch=0,basis=null;
+    function stop(next){
+      stage=next;id=null;remainingMs=0;epoch++;
+    }
+    function live(){
+      if(!id)return;
+      // Some hosts pause performance.now() during sleep. Neither clock may
+      // grant extra time and a backward clock jump invalidates the offer.
+      const stamp=now(),wall=wallNow();
+      remainingMs=ttl-Math.max(stamp-since,wall-wallSince);
+      if(!Number.isFinite(stamp)||!Number.isFinite(wall)||stamp<last||wall<wallLast||remainingMs<=0)stop('expired');
+      else{last=stamp;wallLast=wall}
+    }
+    function status(){
+      live();
+      return lock({status:stage,offerId:id,written:stage==='done'?edits.length:0,
+        held:reason!=='invalid'&&['done','held'].includes(stage)?holds.length:0});
+    }
+    function inspect(){
+      const lesson=skill?lock({group:skill.group,column:skill.column,delta:skill.delta}):null;
+      const current=status();
+      return lock({sheet:t,revision,lesson,reason,canUndo:!!prior,
+        rules:skill?.rules||lock([]),canCorrect:!!basis&&!id&&stage!=='running',
+        edits:lock(edits.slice()),holds:lock(holds.slice()),...current,remainingMs});
+    }
+    function dirty(){
+      stop('idle');revision++;edits=[];holds=[];reason='';basis=null;
+    }
+    function cancel(ref){
+      live();
+      if(id&&ref===id)stop('canceled');
+      return status();
+    }
+    function offer(duration=60000){
+      stop('idle');
+      need(!!skill&&Number.isFinite(duration)&&duration>0&&duration<=60000,'需要先教一次，授权最长一分钟。');
+      const key=uuid();
+      need(typeof key==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key),'无法创建本地授权。');
+      id=key;since=last=now();wallSince=wallLast=wallNow();ttl=duration;stage='offered';
+      if(!Number.isFinite(since)||!Number.isFinite(wallSince))stop('expired');
+      return status();
+    }
+    function arm(ref){
+      live();
+      if(stage==='offered'&&id===ref)stage='armed';
+      return status();
+    }
+    function teach(options){
+      stop('idle');
+      need(t,'请先粘贴表格。');
+      const result=demonstration(t,options);
+      prior={t,skill};dirty();t=result.draft;skill=result.skill;
+      edits=[lock({from:options.from,to:options.to,column:t.headers.indexOf(skill.column),origin:options.from})];
+      reason='taught';stage='done';return inspect();
+    }
+    // A host may require UI receipts. Nothing is published until ALL attempted
+    // cell presses were acknowledged and the original document is still active.
+    function perform(ack){
+      const ticket=++epoch,doc=t,version=revision,lesson=skill;
+      const valid=()=>{live();return ticket===epoch&&doc===t&&version===revision&&lesson===skill&&stage==='running'};
+      const staged=propose(doc,lesson,version);
+      if(!valid())return inspect();
+      if(staged.reason==='schema'){
+        reason='schema';stop('held');return inspect();
+      }
+      if(ack!==undefined){
+        need(typeof ack==='function','缺少格子核验。');
+        for(const e of staged.edits)for(const row of [e.from,e.to]){
+          if(!valid())return inspect();
+          if(ack(row,e.column,doc.rows[row][e.column],version)!==true){
+            if(valid()){reason='stale';stop('held')}
+            return inspect();
+          }
+        }
+      }
+      if(!valid())return inspect();
+      if(staged.edits.length){
+        prior={t,skill};basis=t;t=staged.draft;revision++;
+        edits=staged.edits;
+      }
+      if(!staged.edits.length&&staged.holds.some(h=>h.reason==='uncertain')&&!basis)basis=t;
+      holds=staged.holds;reason=staged.reason;
+      stop(staged.edits.length?'done':'held');
+      return inspect();
+    }
+    function apply(ack){
+      need(t&&skill,'请先示范一次。');
+      stop('running');
+      try{return perform(ack)}
+      catch(e){if(stage==='running')stop('held');throw e}
+    }
+    // A fresh paste always consumes an outstanding offer, even if it is invalid.
+    // The preflight callback renders the original, before any synthetic action.
+    function load(text,render,ack){
+      live();
+      const auto=stage==='armed',message=stage==='expired'?'expired':'idle';
+      if(auto){stage='running';epoch++}else stop(message);
+      let parsed;
+      try{parsed=table(tab.parse(text))}
+      catch(e){stop('held');reason='invalid';throw e}
+      revision++;t=parsed;prior=null;basis=null;edits=[];holds=[];reason='';
+      const ticket=epoch;
+      try{
+        if(render)render(inspect());
+        live();
+        return auto&&stage==='running'&&epoch===ticket?perform(ack):inspect();
+      }catch(e){if(stage==='running')stop('held');throw e}
+    }
+    // Corrections are local and owner-initiated. Replan from the original
+    // sheet, not from cells that this very batch has already populated.
+    // This also retracts every downstream edit that lost its only source.
+    function planFeedback({revision:version,to,kind,field=null}){
+      live();
+      need(basis&&t&&skill&&version===revision&&!id&&stage!=='running','表格或授权已变化，请重新选择。');
+      need(Number.isInteger(to)&&to>=0&&to<t.rows.length,'无效行号。');
+      const col=t.headers.indexOf(skill.column);
+      need(col>=0&&basis.rows[to][col]==='','只能纠正本批次补格。');
+      let rules;
+      if(kind==='reject'){
+        need(edits.some(e=>e.to===to&&e.column===col),'这格并非本次补入。');
+        const options=exceptions.choices(basis,to,skill.group,skill.column);
+        rules=exceptions.remember(skill.rules,options,field);
+      }else{
+        need(kind==='allow'&&field===null&&holds.some(h=>h.to===to&&h.column===col&&h.reason==='uncertain'),
+          '只能在部分匹配的行确认放行。');
+        rules=exceptions.allow(skill.rules,basis,to);
+      }
+      const next=lock({...skill,rules});
+      const staged=propose(basis,next,revision);
+      const was=new Set(edits.map(e=>e.to)),will=new Set(staged.edits.map(e=>e.to));
+      const removed=lock([...was].filter(i=>!will.has(i)));
+      const added=lock([...will].filter(i=>!was.has(i)));
+      need(kind==='reject'?removed.includes(to)&&!added.length:added.includes(to)&&!removed.length,
+        '这次反馈与原条件不一致，草稿未改动。');
+      for(const i of was)if(will.has(i))need(t.rows[i][col]===staged.draft.rows[i][col],'保留格的内容已变化。');
+      return {next,staged,preview:lock({removed,added,rules})};
+    }
+    function previewFeedback(options){return planFeedback(options).preview}
+    function feedback(options,ack){
+      need(options?.approve===true,'请先核对受影响的行。');
+      const {next,staged,preview}=planFeedback(options);
+      const doc=t,old=skill,version=revision;
+      stop('running');const ticket=epoch;
+      const valid=()=>ticket===epoch&&stage==='running'&&doc===t&&old===skill&&version===revision;
+      try{
+        const shrink=new Set(preview.removed),grow=new Set(preview.added);
+        if(ack!==undefined){
+          need(typeof ack==='function','缺少格子核验。');
+          const presses=edits.filter(e=>shrink.has(e.to)).map(e=>[e.to,e.column]);
+          for(const e of staged.edits)if(grow.has(e.to))presses.push([e.from,e.column],[e.to,e.column]);
+          for(const [row,col] of presses){
+            need(valid()&&ack(row,col,doc.rows[row][col],version)===true&&valid(),
+              '核对时画面有变，纠正未提交。');
+          }
+        }
+        need(valid(),'表格已经变化，纠正未提交。');
+        prior={t,skill,basis,edits,holds,reason,feedback:true};
+        t=staged.draft;skill=next;edits=staged.edits;holds=staged.holds;
+        reason='corrected';revision++;stop(edits.length?'done':'held');
+        return inspect();
+      }catch(err){if(valid())stop('idle');throw err}
+    }
+    function undo(){
+      stop('idle');if(!prior)return inspect();
+      const before=prior;prior=null;dirty();
+      ({t,skill}=before);
+      if(before.feedback){
+        ({basis,edits,holds,reason}=before);
+        stop(edits.length?'done':'held');
+      }
+      return inspect();
+    }
+    function forget(){
+      dirty();skill=null;prior=null;return inspect();
+    }
+    function clear(){t=null;return forget()}
+    function output(){need(t,'当前没有表格。');return tab.serialize(t)}
+    const remote=lock({status,arm,cancel});
+    return lock({inspect,load,offer,teach,undo,forget,clear,apply,previewFeedback,feedback,output,...remote,remote});
+  }
+  return lock({create});
+});
+
+</script>
+<script>
+(function(){
+  'use strict';
+  const by=id=>document.getElementById(id);
+  const connected=false; // host-mode
+  let exposed=null;
+  const c=SheetPractice.create(), grid=by('grid'), entry=by('entry');
+  const sample=['订单号\t城市\t品名\t数量','1708\t杭州\t立式台灯\t1','1708\t\t磨砂灯罩\t2',
+    '1708\t\t铜色灯座\t1','1712\t成都\t边几\t2','1712\t\t配套脚垫\t8',
+    '1718\t北京\t折叠椅\t1','1718\t天津\t木托盘\t2','1718\t\t挂钩\t3'].join('\n');
+  const other=['品名\t数量\t订单号\t城市','主机托架\t2\t3086\t西安','理线带\t6\t3086\t',
+    '屏幕支架\t3\t3091\t上海','升降桌\t3\t3091\t','脚轮\t6\t3091\t',
+    '工作椅\t1\t3110\t合肥','扶手\t1\t3110\t南京','靠垫\t1\t3110\t'].join('\n');
+  const labels={'conflict':'同组有不同的值','boundary':'相邻行属于另一组','missing-key':'分组值为空或不可辨认',
+    'no-source':'指定方向没有可复制的值','review':'动作未通过核对',
+    'exclude':'命中例外，已留空','uncertain':'部分匹配，点此核对'};
+  const short=s=>s.length>27?s.slice(0,25)+'…':s;
+  let show='示范表',group='订单号',choice=null,expected=null,rendered=-1,receipt=0;
+  let buttons=[],waiting=false,sampleLesson=false,entryOffer=null,freshText=false;
+  const sampleSheet=()=>show==='示范表'||show==='换列表';
+  const mutations=new MutationObserver(()=>{});
+  function startCheck(q){
+    mutations.disconnect();
+    if(!fresh(q))throw Error('画面与表格不符，未写入。');
+    mutations.observe(grid,{subtree:true,attributes:true,childList:true,characterData:true});
+  }
+  const toast=what=>{by('toast').textContent=what||''};
+  function error(e){toast(e instanceof Error?e.message:'请重新选择。')}
+  function item(tag,value=''){
+    const e=document.createElement(tag);e.textContent=value;return e;
+  }
+  function selectCell(r,j){
+    const q=c.inspect(),{sheet,lesson,status}=q,v=sheet.rows[r][j];
+    if(lesson||status==='armed'){
+      const at=q.holds.find(e=>e.to===r&&e.column===j);
+      if(q.canCorrect&&!waiting&&!document.hidden&&fresh(q)){
+        if(at?.reason==='uncertain')return attempt(()=>openFeedback(q,r,'allow'));
+        if(q.edits.some(e=>e.to===r&&e.column===j))return attempt(()=>openFeedback(q,r,'reject'));
+      }
+      toast(at?labels[at.reason]:'要改变方向或列，请先点「重新教」。');
+      return;
+    }
+    if(sheet.headers[j]===group){toast('分组列保持原样，请选择另一列。');return}
+    if(v!==''){
+      if(!v.trim()){toast('这格只有空白字符，请选择有明确内容的格子。');return}
+      choice={from:r,column:j};toast('');
+    }else if(!choice||choice.column!==j||Math.abs(choice.from-r)!==1){
+      toast('先点有值的格子，再点同一列相邻的空格。');return;
+    }else{
+      const g=sheet.headers.indexOf(group),id=sheet.rows[r][g];
+      if(!id.trim()||id!==sheet.rows[choice.from][g]){toast('两行不属于同一组，未复制。');return}
+      choice.to=r;toast('');
+    }
+    highlight();panel();
+  }
+  function fresh(snapshot){
+    const t=snapshot.sheet;
+    if(!t||rendered!==snapshot.revision||grid.tHead?.rows[0]?.cells.length!==t.headers.length+1||
+        !t.headers.every((h,j)=>grid.tHead.rows[0].cells[j+1].textContent===h))return false;
+    return grid.tBodies[0]?.rows.length===t.rows.length&&
+      t.rows.every((row,i)=>row.every((value,j)=>{
+        const btn=buttons[i]?.[j];
+        return btn&&grid.tBodies[0].rows[i].cells[j+1]?.firstChild===btn&&btn.textContent===value;
+      }));
+  }
+  // Only our local cell controls can acknowledge an intended click. Edits
+  // go into the immutable draft after both clicks on every pair succeed.
+  function touch(r,j,value,rev){
+    const btn=buttons[r]?.[j];
+    if(document.hidden||mutations.takeRecords().length||!btn||!btn.isConnected||btn.disabled||btn.textContent!==value||rendered!==rev||
+       grid.tBodies[0]?.rows[r]?.cells[j+1]?.firstChild!==btn)return false;
+    const ticket={btn,ok:false};
+    expected=ticket;
+    try{btn.click()}finally{expected=null}
+    if(ticket.ok)receipt++;
+    return !document.hidden&&ticket.ok&&!mutations.takeRecords().length&&btn.textContent===value&&btn.isConnected;
+  }
+  function draw(snapshot){
+    const t=snapshot.sheet;
+    buttons=[];rendered=snapshot.revision;
+    grid.replaceChildren();by('group').replaceChildren();
+    by('sheet-name').textContent=t?show:'未载入表格';
+    by('size').textContent=t?t.rows.length+' 行 × '+t.headers.length+' 列':'';
+    if(!t)return;
+    if(snapshot.lesson&&t.headers.includes(snapshot.lesson.group))group=snapshot.lesson.group;
+    if(!t.headers.includes(group))group=t.headers[0];
+    const head=grid.createTHead().insertRow();
+    head.append(item('th','#'));
+    for(const value of t.headers){
+      const option=item('option',value);option.value=value;by('group').append(option);
+      const cell=item('th',value);cell.title=value;cell.scope='col';head.append(cell);
+    }
+    by('group').value=group;
+    const body=grid.createTBody();
+    for(const [r,row] of t.rows.entries()){
+      const tr=body.insertRow(),index=item('th',String(r+1).padStart(2,'0'));
+      index.scope='row';tr.append(index);
+      const cells=[];
+      for(const [j,value] of row.entries()){
+        const btn=item('button',value);
+        btn.type='button';btn.title=value;btn.dataset.r=r;btn.dataset.c=j;
+        btn.className=value===''?'empty':'';
+        btn.setAttribute('aria-label','第 '+(r+1)+' 行 '+short(t.headers[j])+' '+(value===''?'空格':short(value)));
+        btn.addEventListener('click',ev=>{
+          if(expected){
+            if(expected.btn===btn&&ev.target===btn&&!ev.isTrusted)expected.ok=true;
+            return;
+          }
+          if(ev.isTrusted)selectCell(r,j);
+        });
+        tr.insertCell().append(btn);cells.push(btn);
+      }
+      buttons.push(cells);
+    }
+    for(const e of snapshot.edits){
+      const b=buttons[e.to][e.column];b.classList.add('filled');
+      b.title='从第 '+(e.origin+1)+' 行复制 · '+b.textContent;
+      const note=snapshot.canCorrect?'，点此纠正':'';
+      b.title+=note;
+      b.setAttribute('aria-label',b.getAttribute('aria-label')+'，已填'+note);
+    }
+    for(const e of snapshot.holds){
+      const b=buttons[e.to][e.column];b.classList.add('held');
+      if(['exclude','uncertain'].includes(e.reason))b.classList.add(e.reason);
+      b.title=labels[e.reason];b.setAttribute('aria-label',b.getAttribute('aria-label')+'，待核，'+b.title);
+    }
+    highlight();
+    // Keep the target visible when reordering moves it past a phone viewport.
+    revealColumn(snapshot);
+  }
+  function revealColumn(snapshot){
+    if(!snapshot.sheet)return;
+    const t=snapshot.sheet;
+    const col=snapshot.lesson?t.headers.indexOf(snapshot.lesson.column):t.headers.indexOf('城市');
+    if(col>=0&&buttons.length){
+      const target=buttons[0][col].getBoundingClientRect(),pane=by('viewport').getBoundingClientRect();
+      if(target.left<pane.left||target.right>pane.right)
+        by('viewport').scrollLeft+=target.right-pane.right+1;
+    }
+  }
+  function highlight(){
+    for(const b of grid.querySelectorAll('.source,.cue,.target'))b.classList.remove('source','cue','target','up');
+    if(choice){
+      buttons[choice.from][choice.column].classList.add('source');
+      if(choice.to!==undefined){
+        const target=buttons[choice.to][choice.column];
+        target.classList.add('cue','target');
+        target.classList.toggle('up',choice.to<choice.from);
+      }
+      else if(show==='示范表'&&choice.from===0&&choice.column===1)buttons[1][1].classList.add('cue','target');
+    }else if(show==='示范表'&&!c.inspect().lesson&&group==='订单号'&&buttons[0]?.[1]?.textContent==='杭州'){
+      buttons[0][1].classList.add('cue');
+    }
+  }
+  function countdown(q){
+    const text=q.offerId?'授权剩余 '+Math.ceil(q.remainingMs/1000)+' 秒':'';
+    for(const key of ['remaining','entry-remaining']){
+      const node=by(key);
+      if(node.textContent!==text)node.textContent=text;
+      node.hidden=!text;
+    }
+  }
+  function panel(){
+    const q=c.inspect(),t=q.sheet,l=q.lesson,armed=q.status==='armed',offered=q.status==='offered';
+    if(!l)sampleLesson=false;
+    waiting=armed||offered;
+    countdown(q);
+    const demoReady=armed&&sampleLesson&&sampleSheet();
+    by('demo').disabled=waiting;
+    by('next').disabled=waiting&&!demoReady;
+    by('next').textContent=demoReady?'用内置样例演示一次':'换一张表';
+    by('undo').disabled=!q.canUndo;
+    by('forget').disabled=!l&&!choice;by('group').disabled=!!l||!t;
+    by('copy').disabled=!t||waiting;by('save').disabled=!t;
+    by('teach').hidden=!!l||!t;
+    by('teach').disabled=choice?.to===undefined;
+    by('apply').hidden=!l||!t||waiting||['schema','ready','nothing','corrected'].includes(q.reason);
+    by('review-rules').hidden=waiting||!q.rules.length;
+    by('review-rules').textContent='查看已记住的例外　'+q.rules.length;
+    by('arm').hidden=!l||waiting;
+    by('delegate').hidden=!connected||!l||waiting;
+    by('cancel').hidden=!waiting;
+    by('written').textContent=q.edits.length;by('held').textContent=q.holds.length;
+    const notes=by('notes');notes.replaceChildren();
+    for(const e of q.holds){
+      const b=item('button','第 '+(e.to+1)+' 行　'+labels[e.reason]);
+      b.onclick=ev=>{
+        if(!ev.isTrusted||document.hidden)return;
+        const btn=buttons[e.to][e.column];btn.scrollIntoView({block:'nearest'});btn.focus();
+        if(e.reason==='uncertain'&&rendered===q.revision)selectCell(e.to,e.column);
+      };
+      notes.append(b);
+    }
+    let phase='01',mode='示范',title='点一下「杭州」',guide='再点它正下方的空格。订单号相同的行可以沿用同一个城市。';
+    if(q.reason==='stale'){toast('画面发生变化，已放弃整批修改。')}
+    if(!t){title='先打开一张表';guide='点「示范表」练习，或直接粘贴自己的表格。'}
+    else if(offered){
+      phase='03';mode='待启用';title='已向代理发出一次授权';
+      guide='请留在本页，等代理启用后再粘贴。代理只能启用或取消，并查看本次状态和数量。';
+    }else if(armed){
+      phase='03';mode='等待新表';title='下一张，自动补一次';
+      guide='点「粘贴表格」并粘贴新表。列名要完全相同，顺序可以变。只改本页草稿。'+
+        (demoReady?'也可用内置样例演示，这会用掉本次授权。':'');
+    }else if(l){
+      phase='03';mode=q.reason==='schema'?'已停下':'已记住';
+      title=short(l.column)+' · 向'+(l.delta===1?'下':'上')+'补格';
+      guide='按「'+short(l.group)+'」分组。只复制到相邻空格，可连续填多格。';
+      if(q.reason==='schema'){guide='新表的列名不一致，未填写。可选择原来的表或重新示范。'}
+      else if(q.reason==='ready'&&receipt===2*q.edits.length){guide+=' 刚才在本页点了 '+receipt+' 次。'}
+      else if(q.reason==='corrected'){mode='已纠正';guide='当前草稿已更新。下张表也会检查这些例外。'}
+      else if(q.reason==='taught'){guide+=' 现在可以补齐本表，或授权处理下一张。'}
+      else if(q.reason==='stale'){guide='表格或点击回执已变，整批未写入。'}
+      else if(q.reason==='nothing'){guide='没有还可以自动填写的空格。'}
+      if(q.canCorrect&&q.edits.length)guide+=' 点已填绿格可以纠正。';
+      if(q.canCorrect&&q.holds.some(e=>e.reason==='uncertain'))guide+=' 点「可补？」确认例外。';
+    }else if(choice){
+      phase='02';mode='待确认';
+      title=choice.to===undefined?'再点相邻的空格':'第 '+(choice.from+1)+' 行 → 第 '+(choice.to+1)+' 行';
+      guide=choice.to===undefined?'选上方或下方。同一列、同一组才可以复制。':
+        '确认在「'+short(group)+'」相同的相邻行之间复制「'+short(t.headers[choice.column])+'」。已有值保持不变。';
+    }else if(show!=='示范表'||group!=='订单号'){
+      title='选择一个有值的格子';guide='先核对分组列，再点一个有内容的格子和它上下相邻的空格。';
+    }
+    by('step').textContent=title;by('guide').textContent=guide;
+    by('mode').textContent=mode;by('phase').textContent=phase;
+  }
+  function redraw(){choice=null;draw(c.inspect());panel()}
+  function load(source,name){
+    const old=show,previous=c.inspect().revision;
+    const request=c.status(), delegated=request.status==='armed'&&exposed?.offerId===request.offerId;
+    exposed=null;
+    show=name;receipt=0;choice=null;
+    try{
+      const res=c.load(source,q=>{draw(q);startCheck(q)},touch);
+      mutations.disconnect();
+      if(delegated&&['done','held','expired'].includes(res.status))exposed=c.status();
+      redraw();by('viewport').scrollTop=0;
+      toast(res.status==='expired'?'上次授权已过期，仅载入原表。':'');
+    }catch(e){mutations.disconnect();if(delegated)exposed={status:'held',written:0,held:0,offerId:null};if(previous===c.inspect().revision)show=old;redraw();throw e}
+  }
+  function attempt(fn){try{toast('');fn()}catch(e){error(e);panel()}}
+  // Correction state never crosses the owner window or changes the four-field
+  // remote receipt. A preview is tied to the current draft and exact choice.
+  const feedback=by('feedback'),rulesDialog=by('compiled-rules'),field=by('field');
+  let correction=null;
+  const describe=x=>'「'+x.field+'」 = 「'+x.value+'」';
+  function clearFeedback(){
+    correction=null;
+    field.replaceChildren();
+    for(const id of ['feedback-context','feedback-facts','feedback-help','feedback-impact','feedback-error'])
+      by(id).replaceChildren();
+    by('feedback-ok').disabled=true;
+  }
+  function leaveFeedback(){
+    clearFeedback();
+    feedback.close();
+  }
+  function preview(){
+    if(!correction)return;
+    const {to,kind,revision,fields}=correction;
+    const impact=by('feedback-impact'),bad=by('feedback-error');
+    impact.replaceChildren();bad.hidden=true;
+    correction.options=null;by('feedback-ok').disabled=true;
+    try{
+      const q=c.inspect();
+      if(q.revision!==revision||!q.canCorrect||waiting||document.hidden||!fresh(q))throw Error('表格发生变化，请取消后重新选择。');
+      const selected=kind==='reject'&&field.value?field.value:null;
+      const options={revision,to,kind,field:selected};
+      const facts=by('feedback-facts'),help=by('feedback-help');
+      if(kind==='reject'){
+        const choices=selected===null?fields:fields.filter(x=>x.field===selected);
+        if(!choices.length)throw Error('这行没有可作判断的其他字段。可以取消并点「撤销上次」。');
+        facts.textContent=choices.map(describe).join('、');
+        help.textContent=choices.length>1?'先把它们都当成可能的原因。只符合其中一部分的行也会留空，等你核对。':
+          '以后这个字段和值完全相同的行都会留空。';
+      }else{
+        const matched=q.rules.flat().filter(x=>q.sheet.rows[to][q.sheet.headers.indexOf(x.field)]===x.value);
+        facts.textContent='将排除的条件　'+[...new Set(matched.map(describe))].join('、');
+        help.textContent='确认这行可以补，其他例外仍然保留。';
+      }
+      const change=c.previewFeedback(options);
+      for(const [list,action,cls] of [[change.removed,'清空','remove'],[change.added,'补上','add']]){
+        const rows=list.slice().sort((a,b)=>a-b).map(i=>i+1);
+        const line=item('p',action+' '+rows.length+' 格'+(rows.length?'　第 '+rows.join('、')+' 行':''));
+        line.className=cls;impact.append(line);
+      }
+      correction.options=options;
+      by('feedback-ok').disabled=false;
+    }catch(e){
+      bad.textContent=e instanceof Error?e.message:'无法预览，请重新选择。';bad.hidden=false;
+    }
+  }
+  function openFeedback(q,to,kind){
+    if(feedback.open||entry.open||rulesDialog.open||!q.lesson||!q.canCorrect||waiting||document.hidden||!fresh(q))return;
+    clearFeedback();
+    const reject=kind==='reject';
+    const fields=reject?RowExceptions.choices(q.sheet,to,q.lesson.group,q.lesson.column):[];
+    correction={revision:q.revision,to,kind,fields};
+    by('feedback-title').textContent=reject?'这行不该补？':'这行可以补？';
+    by('feedback-context').textContent='第 '+(to+1)+' 行　'+short(q.lesson.column)+(reject?'　'+short(q.sheet.rows[to][q.sheet.headers.indexOf(q.lesson.column)]):'');
+    by('feedback-field').hidden=!reject;
+    by('feedback-ok').textContent=reject?'确认留空':'确认可以补';
+    if(reject){
+      const any=item('option','先保留全部可能');any.value='';field.append(any);
+      for(const choice of fields){
+        const option=item('option',short(choice.field)+' = '+short(choice.value));
+        option.value=choice.field;field.append(option);
+      }
+    }
+    preview();feedback.showModal();feedback.scrollTop=0;
+    by('feedback-back').focus({preventScroll:true});
+  }
+  // This only updates a local preview. A separate trusted click is required
+  // to commit the exact choice shown here, even on keyboard selection.
+  field.onchange=()=>{if(feedback.open)preview()};
+  by('feedback-back').onclick=leaveFeedback;
+  feedback.oncancel=ev=>{ev.preventDefault();leaveFeedback()};
+  by('feedback-ok').onclick=ev=>{
+    if(!ev.isTrusted||!feedback.open||document.hidden||waiting||ev.currentTarget.disabled||!correction?.options)return;
+    const options=correction.options,q=c.inspect();
+    if(!fresh(q)||!q.canCorrect||q.revision!==options.revision||(options.kind==='reject'&&(field.value||null)!==options.field)){
+      leaveFeedback();toast('表格或条件发生变化，未提交纠正。');return;
+    }
+    leaveFeedback();exposed=null;
+    attempt(()=>{
+      startCheck(c.inspect());receipt=0;
+      try{c.feedback({...options,approve:true},touch)}
+      finally{mutations.disconnect();redraw()}
+    });
+  };
+  by('review-rules').onclick=ev=>{
+    if(!ev.isTrusted||document.hidden||waiting||ev.currentTarget.hidden||rulesDialog.open||feedback.open||entry.open)return;
+    const list=by('rule-list');list.replaceChildren();
+    for(const rule of c.inspect().rules)list.append(item('li',rule.map(describe).join('、')));
+    if(list.childElementCount)rulesDialog.showModal();
+  };
+  function leaveRules(){by('rule-list').replaceChildren();rulesDialog.close()}
+  by('rules-close').onclick=leaveRules;
+  rulesDialog.oncancel=ev=>{ev.preventDefault();leaveRules()};
+  const ownerAction=fn=>ev=>{
+    if(!ev.isTrusted||document.hidden||ev.currentTarget.disabled||ev.currentTarget.hidden)return;
+    exposed=null;
+    attempt(fn);
+  };
+  by('group').onchange=()=>{group=by('group').value;choice=null;toast('');highlight();panel()};
+  by('teach').onclick=ownerAction(()=>{
+    const q=c.inspect();if(!fresh(q))throw Error('页面与表格不符。');
+    c.teach({from:choice.from,to:choice.to,column:q.sheet.headers[choice.column],group,approve:true});
+    sampleLesson=sampleSheet();
+    redraw();
+  });
+  by('apply').onclick=ownerAction(()=>{
+    startCheck(c.inspect());receipt=0;
+    try{c.apply(touch)}finally{mutations.disconnect();redraw()}
+  });
+  by('demo').onclick=ev=>{
+    if(ev.isTrusted&&!waiting&&!document.hidden)attempt(()=>load(sample,'示范表'));
+  };
+  by('next').onclick=ev=>{
+    if(!ev.isTrusted||document.hidden||by('next').disabled)return;
+    if(waiting&&!(c.status().status==='armed'&&sampleLesson&&sampleSheet()))return;
+    attempt(()=>load(other,'换列表'));
+  };
+  by('arm').onclick=ev=>{
+    if(ev.isTrusted&&!document.hidden&&!waiting)attempt(()=>{exposed=null;c.arm(c.offer().offerId);panel()});
+  };
+  if(connected){
+    const idle=()=>({status:'idle',offerId:null,written:0,held:0});
+    by('delegate').onclick=ev=>{
+      if(!ev.isTrusted||document.hidden||waiting)return;
+      attempt(()=>{exposed=c.offer();panel()});
+    };
+    const status=()=>{
+      if(!exposed)return idle();
+      const now=c.status();
+      if(exposed.offerId&&now.offerId!==exposed.offerId)
+        exposed=['expired','canceled'].includes(now.status)?now:idle();
+      return exposed;
+    };
+    const change=(method,ref)=>{
+      if(!ref||status().offerId!==ref||c.status().offerId!==ref||document.hidden)
+        throw Error('Offer unavailable');
+      if(method==='arm'&&c.status().status!=='offered')throw Error('Not pending');
+      exposed=c.remote[method](ref);panel();
+      if(method==='cancel')toast('代理已取消本次授权。下一张表只会载入原文。');
+      if(entry.open)prepareInput(c.inspect(),method==='cancel'?'代理已取消，载入后仅展示原文。':'');
+      return status();
+    };
+    globalThis.reflexSheetHandle=Object.freeze({status,arm:ref=>change('arm',ref),cancel:ref=>change('cancel',ref)});
+  }
+  function cancel(){
+    const id=c.status().offerId;
+    if(id){const x=c.cancel(id);if(exposed?.offerId===id)exposed=x;}
+    choice=null;highlight();panel();toast(id?'已取消本次授权。':'');
+    if(entry.open&&!by('load').hidden)prepareInput(c.inspect(),'授权已取消，载入后仅展示原文。');
+  }
+  by('cancel').onclick=cancel;
+  by('undo').onclick=ownerAction(()=>{c.undo();redraw()});
+  by('forget').onclick=ownerAction(()=>{c.forget();redraw()});
+  by('reset').onclick=ownerAction(()=>{c.clear();by('raw').value='';group='订单号';redraw()});
+  function prepareInput(q,message=''){
+    const pending=q.status==='offered',armed=q.status==='armed';
+    entryOffer=armed?q.offerId:null;
+    freshText=false;
+    // Never carry input across the transition from offered to armed.
+    if(pending||armed)by('raw').value='';
+    by('raw').readOnly=pending;
+    by('load').disabled=pending||armed;
+    by('load').textContent=armed?'载入并补格':'载入表格';
+    by('import-help').textContent=message||(pending?'等待代理启用。请稍后粘贴，点「返回」可取消授权。':
+      '请粘贴含表头的区域，支持 2 至 32 列、最多 500 行的纯文本。新表会替换原草稿。'+
+      (armed?'已启用，粘贴即补格。手动输入后请点「载入并补格」。':''));
+    countdown(q);
+  }
+  function openDialog(output=false){
+    by('import-title').textContent=output?'手动复制草稿':'从表格粘贴';
+    by('warning').textContent='';
+    by('raw').readOnly=output;by('load').hidden=output;
+    by('raw').value=output?c.output():'';
+    if(output)by('import-help').textContent='选中文本后用系统复制命令。目标软件可能自行转换数字和日期。';
+    else prepareInput(c.inspect());
+    entry.showModal();by('raw').focus();if(output)by('raw').select();
+  }
+  by('import').onclick=()=>openDialog();
+  function receive(raw){
+    const prev=c.inspect().revision;
+    entryOffer=null;freshText=false;
+    try{load(raw,'我的表格');by('raw').value='';entry.close()}
+    catch(e){
+      const msg=prev===c.inspect().revision?' 先前的草稿已保留。':' 新表已载入，未补格。';
+      by('warning').textContent=e.message+msg+' 自动补格授权已取消。';
+      prepareInput(c.inspect(),'请修改输入后点「载入表格」。本次只载入，不自动补格。');
+    }
+  }
+  by('raw').oninput=e=>{
+    if(!entryOffer)return;
+    const q=c.status();
+    freshText=e.isTrusted&&q.status==='armed'&&entryOffer===q.offerId&&by('raw').value!=='';
+    by('load').disabled=!freshText;
+  };
+  by('load').onclick=e=>{
+    if(!e.isTrusted||document.hidden||!entry.open||by('raw').readOnly)return;
+    const q=c.status();
+    if(q.status==='offered'||(q.status==='armed'&&(!freshText||entryOffer!==q.offerId)))return;
+    receive(by('raw').value);
+  };
+  by('raw').onpaste=e=>{
+    if(!e.isTrusted||!entry.open||document.hidden||by('raw').readOnly)return;
+    const q=c.status();
+    if(by('raw').value===''&&e.clipboardData&&q.status==='armed'&&entryOffer===q.offerId){
+      e.preventDefault();
+      const raw=e.clipboardData.getData('text/plain');
+      by('raw').value=raw;
+      receive(raw);
+    }
+  };
+  function closeEntry(){
+    by('raw').value='';entryOffer=null;freshText=false;
+    if(c.status().offerId)cancel();
+    entry.close();
+  }
+  by('back').onclick=closeEntry;
+  entry.oncancel=ev=>{ev.preventDefault();closeEntry()};
+  by('copy').onclick=async ev=>{
+    if(!ev.isTrusted||waiting||document.hidden)return;
+    const version=c.inspect().revision;
+    const current=()=>version===c.inspect().revision&&!waiting&&!entry.open&&!feedback.open&&!rulesDialog.open&&!document.hidden;
+    try{await navigator.clipboard.writeText(c.output());if(current())toast('草稿已复制，请粘贴到新工作表核对。')}
+    catch{if(current())openDialog(true)}
+  };
+  by('save').onclick=()=>attempt(()=>{
+    const url=URL.createObjectURL(new Blob(['\ufeff',c.output()],{type:'text/tab-separated-values;charset=utf-8'}));
+    const a=item('a');a.download='ReflexLoop-draft.tsv';a.href=url;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+  });
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!entry.open&&!feedback.open&&!rulesDialog.open)cancel()});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden&&feedback.open)leaveFeedback();
+    if(document.hidden&&rulesDialog.open)leaveRules();
+    if(document.hidden&&waiting){
+      cancel();
+      if(entry.open)by('import-help').textContent='页面离开前台，自动执行已取消。点「载入表格」仅载入原文。';
+    }
+  });
+  window.addEventListener('pagehide',()=>{if(waiting)cancel()});
+  setInterval(()=>{
+    if(!waiting)return;
+    const q=c.inspect();
+    if(q.offerId){countdown(q);return}
+    if(entry.open)prepareInput(q,'授权已过期，载入后仅展示原文。');
+    panel();toast('授权已过期，下一张表需要重新确认。');
+  },250);
+  new ResizeObserver(()=>revealColumn(c.inspect())).observe(by('viewport'));
+  load(sample,'示范表');
+})();
+
+</script>
+</body></html>

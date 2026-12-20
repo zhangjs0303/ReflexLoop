@@ -1,0 +1,20 @@
+{
+  "name": "reflexloop-sheet",
+  "version": "0.3.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "npm run check:sheet",
+    "sheet:harness": "node examples/teach/sheet-harness.cjs --open",
+    "sheet:preflight": "node examples/teach/sheet-harness.cjs --check",
+    "sheet:verify-live": "node examples/teach/sheet-harness.cjs --verify",
+    "check:sheet": "node --test tests/row-exceptions.test.cjs tests/sheet-feedback.test.cjs tests/sheet-link.test.cjs tests/sheet-session.test.cjs tests/sheet-practice.test.cjs tests/sheet-tools.test.cjs tests/tab-text.test.cjs tests/episode-pattern.test.cjs tests/guarded-episode.test.cjs tests/guard-oracle.test.cjs && node tests/sheet-ui.cjs sheet.html && node examples/teach/sheet-handoff.cjs && node tests/sheet-browser.cjs && node tests/sheet-stdio.cjs && node tests/sheet-relay.cjs && node tests/sheet-abort.cjs && node tests/sheet-feedback-browser.cjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "playwright": "1.60.0",
+    "zod": "4.6.7"
+  }
+}

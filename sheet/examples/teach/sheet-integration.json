@@ -1,0 +1,21 @@
+{
+  "scope": "synthetic draft integration only",
+  "version": "0.3.0-rc.2",
+  "provider": "deepseek-account",
+  "model": "deepseek-flash",
+  "profile": "headless",
+  "calls": [
+    "status",
+    "arm"
+  ],
+  "localBridge": [
+    "status",
+    "status",
+    "arm"
+  ],
+  "afterExit": "armed",
+  "writes": 3,
+  "review": 1,
+  "verifiedCells": 8,
+  "secondLoadWrites": 0
+}
