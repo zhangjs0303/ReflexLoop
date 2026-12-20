@@ -12,3 +12,5 @@ __pycache__/
 .venv/
 ReflexLoop-Replays/
 .reflexloop*
+
+my-aim-demo/
