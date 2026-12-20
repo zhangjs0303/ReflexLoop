@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>ReflexLoop · 三消练习台</title>
+<style>
+:root{--k:#0a0a0a;--text:#f7f7f2;--g:#d6ff3e;--p:#ff88c5;--weak:#b2b2ab;--line:#3d3d39;--mono:'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--k);color:var(--text);font:15px/1.5 Arial,'PingFang SC','Microsoft YaHei',sans-serif}
+main{width:min(93%,1300px);margin:auto}
+header,nav,.row,.brand,.actions,.metrics,.toolbar,.memory,.history li{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding:18px 0;border-bottom:1px solid var(--line)}
+.brand{font-size:23px;letter-spacing:-.9px;font-weight:800;justify-content:flex-start}
+.brand i{width:30px;height:20px;transform:skewX(-18deg);background:repeating-linear-gradient(90deg,var(--g) 0 7px, transparent 7px 11px);margin-left:3px}
+.small,.sub,.muted,.history li{font-size:13px;color:var(--weak)}
+.mono,.num,.history code{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.small,.sub{letter-spacing:.4px}.small{font-size:12px;margin-left:8px}
+nav{justify-content:flex-start;gap:4px}
+button{appearance:none;background:transparent;border:1px solid #6c6c64;color:var(--text);font:inherit;font-size:14px;font-weight:620;cursor:pointer;padding:10px 15px;min-height:40px;border-radius:0}
+button:not(:disabled):hover{border-color:var(--g);color:var(--g)}
+button:focus-visible,#screen:focus-visible,summary:focus-visible{outline:2px solid var(--p);outline-offset:3px}
+button:disabled{opacity:.44;cursor:default}
+nav button{border-color:transparent;padding:6px 15px}
+nav button[aria-pressed=true],.white{background:var(--text);color:var(--k)}
+nav button[aria-pressed=true]:hover,.white:not(:disabled):hover{background:var(--g);color:var(--k)}
+.layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(375px,1fr);gap:clamp(20px,4vw,62px);align-items:start;padding:24px 0 18px}
+section,aside{min-width:0}
+.live{letter-spacing:.9px;color:var(--g);font-size:13px}
+#stage{position:relative;background:#080808;aspect-ratio:1000/850;overflow:hidden;margin:10px 0;border:1px solid #262625}
+#screen{display:block;width:100%;height:100%;cursor:crosshair;user-select:none;touch-action:manipulation}
+#stage.busy #screen{cursor:progress}
+#pick{pointer-events:none;position:absolute;transform:translate(-50%,-50%);outline:3px solid var(--p);outline-offset:-2px}
+#fresh{font-size:13px;min-height:30px;padding:4px 12px}
+.key{border:1px solid #55544f;font:12px var(--mono);padding:2px 5px;color:var(--text)}
+.metrics{margin:13px 0 17px;justify-content:space-between;border-block:1px solid var(--line);padding:14px 0}
+.metric{display:flex;gap:7px;align-items:baseline;white-space:nowrap;font-size:13px;color:var(--weak)}
+#replay-status{margin:7px 0 15px;overflow-wrap:anywhere;line-height:1.55}
+#replay-count{font-weight:600}
+#anticipate,#resetAim{font-size:13px;min-height:34px;padding:6px 10px}
+#anticipate[aria-pressed=true]{border-color:var(--g);color:var(--g)}
+#aim-bar{flex-wrap:wrap;margin:15px 0 6px}
+#aim-info{margin-right:auto;font-size:13px}
+#aim-hint{font-size:13px;line-height:1.7;color:var(--weak)}
+#aim-totals{margin-top:4px;font-size:13px;line-height:1.7}
+#discard{color:var(--p);border-color:transparent}
+.num{font-size:24px;color:var(--text);letter-spacing:-1px}
+h1{font-size:clamp(28px,3vw,48px);font-weight:750;line-height:1.16;letter-spacing:-1.5px;margin:12px 0}
+p{margin:0}
+#hint{color:#cecec6;line-height:1.65;min-height:3.3em}
+#active{color:var(--g);font-weight:650}
+.actions{align-items:stretch;gap:9px;flex-wrap:wrap;margin:14px 0 9px}
+.actions button{flex:1;min-width:110px;white-space:nowrap;min-height:46px}
+.acid{background:var(--g);color:var(--k);border-color:var(--g)}
+.acid:not(:disabled):hover{color:var(--k);background:#edffa3}
+#assist{width:100%;margin-top:14px;min-height:46px}
+#model{width:100%;margin-bottom:9px}
+#batch{margin:8px 0 1px;font-size:13px;color:var(--g);line-height:1.6}
+#stop{color:var(--p);border-color:var(--p)}
+#stop:disabled{display:none}
+.memory{border-top:1px solid var(--line);padding-top:17px;margin:18px 0 8px}
+h2{font-size:16px;margin:0}
+#shapes{display:flex;gap:9px;align-items:center;min-height:58px}
+#shapes svg{display:block;border:1px solid var(--line);height:56px;width:100%;margin-bottom:4px}
+#shapes figure{margin:0;width:min(100px,30%);text-align:center;font-size:12px;color:var(--weak)}
+#shapes .used svg{border-color:var(--g)}
+#shapes .used{color:var(--g)}
+.toolbar{margin:11px 0 0;justify-content:flex-start;gap:8px;flex-wrap:wrap}
+.toolbar button{font-size:13px;padding:7px 12px;min-height:36px}
+#remove{border:none;color:var(--p);padding-inline:3px}
+.history{list-style:none;padding:0;margin:0}
+.history li{border-bottom:1px solid #282825;padding:5px 0;min-height:32px}
+.history .src{min-width:73px}
+.history code{color:var(--text);font-size:14px}
+.history li span:last-child{margin-left:auto}
+.context{border-top:1px solid var(--line);padding:10px 0 20px;font-size:13px;color:var(--weak)}
+.context p{margin-top:9px;max-width:88ch}
+summary{cursor:pointer}
+dialog{background:#151514;color:var(--text);width:min(92vw,435px);padding:23px;border:1px solid #85857f}
+dialog::backdrop{background:#000c}
+#question{font-size:23px}#detail{margin:12px 0 20px;overflow-wrap:anywhere;line-height:1.7}
+dialog .row{justify-content:flex-end}
+[hidden]{display:none!important}
+@media(max-width:1000px){.layout{grid-template-columns:minmax(0,1.15fr) minmax(338px,1fr);gap:20px}.metric{flex-direction:column;gap:1px}.num{font-size:20px}.small{display:none}nav button{padding:5px 9px}.toolbar button{padding:6px 9px}}
+@media(max-width:755px){main{width:min(92%,620px)}header{padding:12px 0;flex-wrap:wrap}.layout{display:block;padding:12px 0}.brand{font-size:20px}nav{gap:2px}nav button{font-size:13px;min-height:34px;padding:5px 8px}.metrics{padding:9px 0;margin:10px 0 20px}.metric{font-size:12px}.num{font-size:19px}.sub,.live{font-size:12px}#hint{font-size:14px;min-height:0}.actions button{font-size:14px;padding:8px}.toolbar button{font-size:12px}.toolbar{gap:6px}.history li{font-size:12px}.history code{font-size:13px}#keyboard{display:none}}
+</style>
+<main inert>
+<header><div class="brand"><i></i>ReflexLoop <span class="small mono">/　PRACTICE</span></div>
+<nav aria-label="棋盘布局"><button data-board="A">A　练习</button><button data-board="B">B　换配色</button><button data-board="C">C　换尺寸</button></nav></header>
+<div class="layout">
+<section>
+<div class="row"><span class="live mono" id="tag">正在开局</span><button id="fresh">换一盘 ↻</button></div>
+<div id="stage"><img id="screen" draggable="false" alt="三消操作区，点相邻两格交换，或用键盘输入格号" tabindex="0"><div id="pick" hidden></div></div>
+<div class="row sub"><span id="selection">点两个相邻的方块</span><span id="keyboard">按 <span class="key">Esc</span> 停止</span></div>
+<div class="row" id="aim-bar">
+  <button id="anticipate" aria-pressed="false" aria-describedby="aim-hint">下落时先移鼠标　关</button>
+  <span id="aim-info" class="muted"></span>
+  <button id="resetAim" hidden>忘掉位置</button>
+</div>
+<p id="aim-hint">仅连续操作时可用。先靠近过去常点的区域，等画面落稳再选格。</p>
+<p id="aim-totals" hidden></p>
+<div class="metrics">
+<div class="metric"><b class="num" id="ok">0</b>成功手数</div><div class="metric"><b class="num" id="local">0</b>本地复用</div>
+<div class="metric"><b class="num" id="asked">0</b>请求模型</div><div class="metric"><b class="num" id="cleared">0</b>消除块数</div></div>
+<div class="toolbar"><button id="export">导出回放</button><button id="discard">清空回放</button><span id="replay-count" class="mono sub"></span></div>
+<p id="replay-status" role="status" class="muted"></p>
+</section>
+<aside>
+<div aria-live="polite" aria-atomic="true"><div id="active" class="sub">正在准备</div><h1 id="title">从第一手开始</h1><p id="hint"></p></div>
+<button id="assist" class="acid">带练十手 · 最多问一次 DeepSeek</button>
+<p id="batch" role="status" hidden></p>
+<div class="actions">
+<button id="one">复用一手</button><button id="run">连续复用 · 最多十手</button><button id="stop" disabled>停止</button>
+</div>
+<button class="white" id="model">请 DeepSeek 看这一手</button>
+<p class="muted">带练优先用经验。两个复用按钮只在本机操作，认不出就停。</p>
+<div class="memory"><h2>记住的招式　<span id="count">0</span></h2><span id="disk" class="muted"></span></div>
+<div id="shapes"></div>
+<div class="toolbar"><button id="save">保存经验</button><button id="load">载入经验</button><button id="forget">清空本次</button><button id="remove" hidden>删除存档</button></div>
+<div class="memory"><h2>本盘最近操作</h2><span id="outcome" class="muted"></span></div>
+<ul id="history" class="history"></ul>
+</aside>
+</div>
+<details class="context"><summary>如何练习、换盘和保存</summary>
+<p>在 A 盘点两个相邻格子，或用 Tab 聚焦棋盘，按 Esc 清空选择后键入两个格号。只有你或模型示范成功，并且观察到第一轮消除后，程序才会记住相对位置。自己的复用动作不产生新招。B、C 只使用已有经验。每次换盘都会重新发牌。</p>
+<p>点「保存经验」只写入本机用户目录里的 .reflexloop-chroma.json。下次启动先点「载入经验」。清空本次只清空内存。删除存档会保留当前记忆。已有未保存的新招时，可选「合并旧档」，不会直接改写硬盘。</p>
+<p>回放在换盘后保留，关窗会丢失尚未导出的画面。每条保留操作前、首次消除和落稳时能核实的截图。清空回放不会影响招式，清空招式也不会删除回放。回放最多保留 60 条，满后暂停操作，请先导出再清空。</p>
+<p>开启「下落时先移鼠标」后，连续复用和带练会使用本机的位置记忆。第一次只记录，后续根据偏差调节提前走多远。只从 A 盘已核实的本地动作学习，在 B 和 C 冻结。关掉开关会停止读写位置记忆。忘掉位置、清空招式、载入存档或关窗会丢弃它。位置不会存入招式文件。</p>
+<p>「更近」和「更远」比较提前移动前后到下一手第一格的直线距离。未确认下一手就停下会记作「待核」。距离变化不代表实际节省的时间。导出回放后，点「首次消除」可查看准备动作标注。</p>
+<p>模型只接收这张合成棋盘截图、三消任务说明和已经学到的相对位置。每次请求需要单独确认，会使用本机已登录的 DeepSeek Harness 账号。Esc 可阻止下一手。若交换已开始，会等它落稳。</p>
+</details>
+</main>
+<dialog id="confirm"><h2 id="question"></h2><p id="detail"></p><div class="row"><button id="back">返回</button><button class="acid" id="yes">确认</button></div></dialog>
+<script>
+'use strict';
+(()=>{
+const $=id=>document.getElementById(id);
+if(typeof window.studioCommand!=='function'){
+  document.querySelector('main').inert=false;
+  $('title').textContent='请从启动器打开练习台';
+  $('hint').textContent='安装依赖后，在项目目录运行 npm run tiles:play。';
+  document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  return;
+}
+const send=window.studioCommand;delete window.studioCommand;
+const cell=(r,c)=>String.fromCharCode(64+r)+c;
+const pair=a=>cell(a[0],a[1])+' → '+cell(a[2],a[3]);
+const title={
+  intro:['教它第一手','点相邻两格完成消除，或点「带练十手」让 DeepSeek 示范第一手。接下来它会自己在新截图里找同样的招。'],
+  frozen:['本盘不学新招','可载入已有经验，或先回到 A 盘示范。你依然可以自己操作这盘。'],
+  ready:['在新盘上试试','看它能否在新位置找到同样的关系。选「复用一手」只会走一步。'],
+  waiting:['模型正在看棋盘','只请求这一手。可以按 Esc 停止，已经发出的请求可能计费。'],
+  assistWait:['请模型示范一手','还没有能用的招式。这轮只请模型看一次，随后继续尝试本地复用。'],
+  assistMiss:['这里还需要示范','这轮已经请过模型。本地没认出下一手，已停在新画面。'],
+  assistDone:['十手已完成','下方会显示每种招式在本盘成功复用了几次。导出回放可查看当时按顺序查了哪几招。'],
+  reusing:['找到熟悉的排列','正在用后台鼠标交换两格，等方块落稳后再看新画面。'],
+  teaching:['正在交换','先看这次交换是否成功，再记录消除时的位置关系。'],
+  modelMove:['模型已选好这一手','模型看过本盘截图，正在执行并核对消除结果。'],
+  learned:['学会了一种排列','方块颜色和棋盘位置可以变。让它再走一手，或换到 B、C 看看能否复用。'],
+  localDone:['这一手靠经验完成','程序在新截图上找到了学过的相对位置。这一步没有请求模型。'],
+  frozenDone:['交换成功','B、C 盘只用已有经验。刚才的操作不会改变招式库。'],
+  known:['这招见过了','旋转或翻转后相同的排列只记一次。可以换盘试试。'],
+  unclear:['这次没提取到新招','消除成功，但第一轮画面没能提供完整的相对位置。'],
+  miss:['没认出熟悉的排列','已停在当前画面。可以自己选两格，也可以只请模型看这一手。'],
+  failed:['这次没消掉','两格已换回。不会记录这次操作，也不会自动重试。'],
+  invalid:['没有执行','需要两个棋盘范围内、上下或左右相邻的格子。'],
+  limit:['已完成十手','连续操作已经停止。你可以继续或换盘。'],
+  full:['回放已满','已暂停新动作。请在棋盘下方导出并清空回放，再继续练习。'],
+  reset:['请换一盘','画面或动作回执不完整。已停止本盘操作，保留原有经验。'],
+  boardError:['换盘未完成','已保留上一盘和全部操作记录。可以再次选择目标棋盘。'],
+  unavailable:['这次没能接管','请检查本机 DeepSeek Harness 是否安装、已登录，以及模型是否返回有效动作。没有自动重试。'],
+  empty:['经验库还是空的','请先到 A 盘示范，或载入已有经验。'],
+  stopping:['正在停止','不会再起下一手。已按下的交换会完成并等待落稳。'],
+  stopped:['已经停下','请核对当前画面。若已开始交换，这一手会保留。'],
+  loaded:['已载入经验','只恢复相对位置。现在可以点「复用一手」，也可以换到 B、C。'],
+  saved:['已保存到本机','下次打开练习台时，点「载入经验」后再使用。'],
+  forgot:['已清空本次经验','存档不受影响。你可以重新示范或载入存档。'],
+  removed:['已删除本机存档','当前记住的招式仍在内存中。关窗或清空后会丢失。'],
+  dirty:['有未保存的招式','请先保存或清空本次经验。'],
+  missing:['还没有存档','在 A 盘成功示范后，可以保存到本机。'],
+  merged:['已合并到本次经验','本机存档保持原样。要保留合并结果，请再点「保存经验」。'],
+  exists:['已有本机存档','点「合并旧档」保留新旧招式，再保存。'],
+  changed:['存档已被修改','已保留外部修改。请重新载入或合并旧档。'],
+  loadError:['无法载入存档','文件格式、权限或相对位置不符合要求。保留本次经验。'],
+  storeError:['存档未改动','请检查本机文件权限和当前存档。']
+};
+let state=null,first=null,rowKey=null,pending=false,ask=null;
+function gesture({d,p,q}){
+  const pts=[d,[0,0],p,q];
+  const mid=i=>(Math.min(...pts.map(v=>v[i]))+Math.max(...pts.map(v=>v[i])))/2;
+  const points=pts.map(([r,c])=>[46+(c-mid(1))*16,30+(r-mid(0))*16]);
+  const [[x,y],[a,b]]=points;
+  const angle=Math.atan2(b-y,a-x)*180/Math.PI;
+  const parts=points.map(([x,y],i)=>'<rect x="'+(x-6.5)+'" y="'+(y-6.5)+'" width="13" height="13" fill="'+['#d6ff3e','#ff88c5','#ebebe6','#ebebe6'][i]+'"/>');
+  return '<svg viewBox="0 0 92 60" role="img" aria-label="从亮绿格移到粉色格">'+parts.join('')+
+    '<g transform="translate('+x+' '+y+') rotate('+angle+')"><path d="M0 0H16M12 -4L16 0L12 4" fill="none" stroke="white" stroke-width="2"/><path d="M0 0H6" stroke="black" stroke-width="2"/></g></svg>';
+}
+function selection(){
+  const g=state?.geometry;
+  const a=state?.focus||first;
+  $('pick').hidden=!g||!first||state.busy;
+  if(!$('pick').hidden){
+    Object.assign($('pick').style,{left:(g.x+(first[1]-1)*g.s)/10+'%',top:(g.y+(first[0]-1)*g.s)/8.5+'%',
+      width:(g.s-6)/10+'%',height:(g.s-6)/8.5+'%'});
+  }
+  $('selection').textContent=state?.focus?'本次交换　'+pair(a):first?'已选 '+cell(...first)+'，请点相邻格子':rowKey?'输入列号　'+rowKey+'…':'点两个相邻的方块';
+}
+function render(s){
+  if(state?.revision!==s.revision){first=rowKey=null}
+  // The host can acknowledge completion before the RPC Promise settles.
+  // Accept the next gesture as soon as controls show the new revision.
+  if(!s.busy&&pending&&pending.revision!==s.revision)pending=false;
+  state=s;
+  const replay=s.replay,full=replay.size>=replay.limit;
+  const live=!!s.geometry&&!s.busy&&!full,has=!!s.patterns.length;
+  const a=s.aim,t=a.totals;
+  $('anticipate').disabled=s.busy;
+  $('anticipate').setAttribute('aria-pressed',String(a.enabled));
+  $('anticipate').textContent='下落时先移鼠标　'+(a.enabled?'开':'关');
+  $('resetAim').disabled=s.busy;
+  $('resetAim').hidden=!a.count;
+  $('aim-info').textContent=a.count?(s.board==='A'?'已学 ':'冻结 ')+a.count+' 手　·　'+(a.enabled?'提前走 '+Math.round(100*a.gain)+'%':'已暂停'):
+    a.enabled?(s.board==='A'?'等待首次本地动作':'先在 A 盘练习'):'';
+  $('aim-hint').textContent=!a.enabled?'仅连续操作时可用。先靠近过去常点的区域，等画面落稳再选格。':
+    '只提前移动，不提前点击。百分比表示朝预测点走多远。A 盘学习，B、C 沿用。';
+  $('aim-totals').hidden=!Object.values(t).some(Boolean);
+  $('aim-totals').textContent='本盘到下一格的距离　更近 '+t.closer+'　更远 '+t.farther+'　没移 '+t.still+
+    (t.equal?'　等距 '+t.equal:'')+(t.unresolved?'　待核 '+t.unresolved:'');
+  $('export').disabled=$('discard').disabled=s.busy||!replay.size;
+  $('replay-count').textContent=replay.size+' / '+replay.limit+' 条';
+  const file=replay.name?'已导出前 '+replay.saved+' 条至 ~/ReflexLoop-Replays/'+replay.name:'';
+  $('replay-status').textContent=[
+    replay.error?'导出失败，回放仍在。请检查本机目录权限和剩余空间。':'',
+    full?'回放已满，请导出并清空后继续。':'',
+    file,
+    replay.size===replay.saved&&file?'':replay.size?'还有 '+(replay.size-replay.saved)+' 条未导出，关窗后清空。':'换盘也会保留本次练习，确认导出后才写文件。'
+  ].filter(Boolean).join(' ');
+  document.querySelectorAll('[data-board]').forEach(b=>{
+    b.disabled=s.busy;b.setAttribute('aria-pressed',s.board===b.dataset.board);
+  });
+  $('fresh').disabled=s.busy;
+  $('tag').textContent=s.board?s.board+'　/　'+(s.board==='A'?'可练习':'经验冻结'):'正在开局';
+  $('active').textContent=s.phase==='loading'?'正在发牌':s.phase==='model'?'DeepSeek Harness':s.phase==='playing'?'正在操作':s.phase==='memory'?'操作记忆':s.board==='A'?'A　/　示范与复用':s.board+'　/　只复用';
+  const content=s.phase==='loading'?['正在换盘','准备新的棋盘画面。']:title[s.notice]||title.intro;
+  $('title').textContent=content[0];$('hint').textContent=content[1];selection();
+  $('stage').classList.toggle('busy',s.busy);
+  for(const k of ['ok','local','asked','cleared'])$(k).textContent=s.metrics[k]||0;
+  $('count').textContent=s.patterns.length;
+  $('disk').textContent=s.unsaved?'尚未保存':s.loaded?'已关联本机存档':'仅本次使用';
+  $('shapes').innerHTML=has?s.patterns.map((p,i)=>
+    '<figure class="'+(s.uses[i]?'used':'')+'">'+gesture(p)+'<figcaption>第 '+(i+1)+' 招 · '+s.uses[i]+' 次</figcaption></figure>'
+  ).join(''):'<span class="muted">只记相对位置。续练请先载入经验。</span>';
+  $('shapes').title='次数为同一类招式在本盘成功复用的次数';
+  $('assist').disabled=!live||(!has&&s.board!=='A');
+  $('batch').hidden=!s.assist;
+  $('batch').textContent=s.assist?'本轮带练　'+s.assist.ok+' / 10 手　·　本地 '+s.assist.local+' 手　·　模型 '+s.assist.asked+' 次':'';
+  $('one').disabled=$('run').disabled=!live||!has;
+  $('stop').disabled=!s.busy||!['playing','model','ready'].includes(s.phase);
+  $('model').disabled=!live;
+  $('save').disabled=s.busy||!has;
+  $('forget').disabled=s.busy||!has;
+  $('remove').hidden=!s.loaded;$('remove').disabled=s.busy;
+  $('load').disabled=s.busy;
+  $('load').textContent=s.unsaved?'合并旧档':'载入经验';
+  document.querySelector('main').inert=!s.board;
+  $('outcome').textContent=s.last?(s.last.ok?'已落稳':'没有消除'):'等待第一手';
+  $('history').replaceChildren();
+  for(const rec of s.log){
+    const li=document.createElement('li'),who=document.createElement('span'),move=document.createElement('code'),what=document.createElement('span');
+    who.className='src';who.textContent=({manual:'自己操作',model:'DeepSeek',local:'复用第 '+rec.hit+' 招'})[rec.source];
+    move.textContent=pair(rec.action);what.textContent=rec.ok?'消除 '+rec.cleared+' 块'+(rec.added?' · 新招 +'+rec.added:''):'未消除';
+    li.append(who,move,what);$('history').append(li);
+  }
+}
+async function request(kind,data={}){
+  if(kind==='stop'){await send({kind});return}
+  if(!state||state.busy||pending)return;
+  const ticket={revision:state.revision};
+  pending=ticket;
+  try{await send({revision:ticket.revision,kind,...data})}finally{if(pending===ticket)pending=false}
+}
+function choose(r,c){
+  if(!state?.geometry||state.busy||pending||state.replay.size>=state.replay.limit)return;
+  const n=state.geometry.n;
+  if(r<1||c<1||r>n||c>n)return;
+  rowKey=null;
+  if(!first)first=[r,c];
+  else if(first[0]===r&&first[1]===c)first=null;
+  else if(Math.abs(first[0]-r)+Math.abs(first[1]-c)===1){
+    const action=[...first,r,c];first=null;request('manual',{action});
+  }else first=[r,c];
+  selection();
+}
+$('screen').onclick=e=>{
+  if(!e.isTrusted||!state?.geometry)return;
+  const g=state.geometry,v=e.currentTarget.getBoundingClientRect();
+  const x=1000*(e.clientX-v.x)/v.width,y=850*(e.clientY-v.y)/v.height;
+  const c=Math.round((x-g.x)/g.s),r=Math.round((y-g.y)/g.s);
+  if(Math.max(Math.abs(x-g.x-c*g.s),Math.abs(y-g.y-r*g.s))<(g.s-4)/2)choose(r+1,c+1);
+};
+const questions={
+ resetAim:['忘掉位置记忆？','重置常点区域、提前移动比例和本盘距离统计。学过的招式、回放和已存文件都保留。','忘掉位置'],
+ assist:['带练最多十手？','先用已有经验。认不出才把当时的合成棋盘截图、招式偏移和任务说明交给 DeepSeek Harness，最多请求一次，会使用账号额度。随后只在本机复用。Esc 随时停止。','开始带练'],
+ export:['导出这次练习？','把各盘的操作、耗时和合成棋盘关键截图保存到主目录下的 ReflexLoop-Replays 文件夹。每次生成独立 HTML，可离线打开。','导出回放'],
+ discard:['清空当前回放？','未导出的画面将丢失。已导出的文件、学过的招式和本盘计数保留。','清空回放'],
+ model:['只请模型看这一手？','将当前合成棋盘截图、相对位置和任务说明交给已登录的 DeepSeek Harness。会使用账户额度，不会自动续问。','请求一手'],
+ save:['保存到本机？','写入用户目录下的 .reflexloop-chroma.json。只存相对位置。已载入的旧存档会被当前经验替换。','保存经验'],
+ remove:['删除本机存档？','硬盘上的经验会被删除。当前窗口中的招式会保留。','删除存档'],
+ forget:['清空本次经验？','这会丢弃尚未保存的新招，硬盘上的存档不会改变。','清空本次']
+};
+$('anticipate').onclick=e=>{if(e.isTrusted&&state&&!state.busy)request('anticipate',{enabled:!state.aim.enabled})};
+for(const k of ['assist','model','save','forget','remove','one','run','load','stop','export','discard','resetAim']){
+  $(k).onclick=e=>{
+    if(!e.isTrusted)return;
+    if(k==='load'&&state.unsaved)return request('merge');
+    if(!questions[k])return request(k);
+    ask=k;const [t,d,y]=questions[k];
+    const count=state.replay.size,unsaved=count-state.replay.saved;
+    const prefix=k==='discard'?'共 '+count+' 条，尚未导出 '+unsaved+' 条。':k==='export'?'共 '+count+' 条。':
+      k==='assist'?(state.board==='A'?'在 A 盘，模型示范成功会记住新招。':'本盘经验已冻结，模型示范不会加入招式库。')+
+      (state.replay.limit-count<10?'回放空间还够 '+(state.replay.limit-count)+' 次尝试。':''):'';
+    $('question').textContent=t;$('detail').textContent=prefix+d;$('yes').textContent=y;
+    $('confirm').showModal();$('back').focus();
+  };
+}
+$('back').onclick=()=>$('confirm').close();
+$('yes').onclick=e=>{
+  if(!e.isTrusted||!ask||!$('confirm').open)return;
+  const k=ask;ask=null;$('confirm').close();request(k);
+};
+$('fresh').onclick=e=>{if(e.isTrusted)request('board',{board:state.board})};
+for(const b of document.querySelectorAll('[data-board]')){
+  b.onclick=e=>{if(e.isTrusted&&b.dataset.board!==state.board)request('board',{board:b.dataset.board})};
+}
+document.addEventListener('keydown',e=>{
+  if(!e.isTrusted||e.ctrlKey||e.metaKey||e.altKey||$('confirm').open)return;
+  if(e.key==='Escape'){first=rowKey=null;selection();if(pending||state?.busy)request('stop');return}
+  if(document.activeElement!==$('screen')||state?.busy)return;
+  if(/^[a-h]$/i.test(e.key))rowKey=e.key.toUpperCase();
+  if(rowKey&&/^[1-8]$/.test(e.key))choose(rowKey.charCodeAt(0)-64,Number(e.key));
+  selection();
+});
+window.tilePanel={render,image:async data=>{
+  const img=$('screen');img.src='data:image/png;base64,'+data;await img.decode();
+}};
+})();
+</script>
+</html>

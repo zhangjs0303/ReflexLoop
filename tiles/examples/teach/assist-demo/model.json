@@ -1,0 +1,14 @@
+{
+  "action": [
+    4,
+    6,
+    5,
+    6
+  ],
+  "model": "deepseek-flash",
+  "version": "0.3.0-rc.2",
+  "tool": "read_image",
+  "imageRead": true,
+  "imageSha": "9810a760cd38008e99e9d09920a3317d7e00856464caa356daa9a0e369d7187b",
+  "promptSha": "d3bb939bcf26836ef4b30f0617b5043b76cb50af63473e9a8432168f0ad25851"
+}

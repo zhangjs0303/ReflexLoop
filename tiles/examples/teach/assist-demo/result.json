@@ -1,0 +1,13 @@
+{
+  "scope": "A opening, product integration only",
+  "version": "0.3.0-rc.2",
+  "model": "deepseek-flash",
+  "calls": 1,
+  "verifiedImage": true,
+  "ok": 10,
+  "local": 9,
+  "attempts": 10,
+  "known": 1,
+  "last": "ok",
+  "replaySha": "48610679b6dccb58ab13fe7f84532c601c0552dc2d40d7c3b8ca6f8f54f9161a"
+}

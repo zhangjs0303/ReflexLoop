@@ -1,0 +1,10 @@
+{
+  "scope": "synthetic A opening · standalone integration check",
+  "version": "0.3.0-rc.2",
+  "model": "deepseek-flash",
+  "requests": 1,
+  "imageDecision": true,
+  "success": true,
+  "storedInMemory": 1,
+  "action": "D2 → E2"
+}

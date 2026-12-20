@@ -1,0 +1,82 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createAimMemory}=require('../src/aim-memory.cjs');
+const {MotorGain}=require('../src/motor-gain.js');
+const box={min:[100,100],max:[700,700],learn:true,more:true};
+const step=(m,x,y,opts={})=>m.stage({...box,target:[x,200],from:[y,200],...opts});
+const play=(m,x,y,opts={})=>{const t=step(m,x,y,opts);return m.commit(t,t.point)};
+test('first displacement is zero, then the independent click trains the next movement',()=>{
+  const m=createAimMemory();
+  const a=play(m,200,300);
+  assert.equal(a.motion.gain,0);assert.equal(a.resolved,null);
+  assert.deepEqual(a.motion.point,[300,200]);
+  const b=play(m,200,300);
+  assert.equal(b.resolved.result,'still');assert.deepEqual(b.resolved.motion.actual,[200,200]);
+  assert.equal(b.motion.gain,0.5);assert.deepEqual(b.motion.point,[250,200]);
+  const c=play(m,200,300);
+  assert.equal(c.resolved.result,'closer');assert.equal(c.motion.gain,0.75);
+  assert.deepEqual(c.motion.point,[225,200]);
+  const d=play(m,400,300);
+  assert.equal(d.resolved.result,'farther');assert.equal(d.motion.gain,0);
+  assert.deepEqual(d.motion.guess,[250,200]);assert.equal(m.state().count,4);
+});
+test('no movement receipt means no displacement, and the last action does not prepare',()=>{
+  const m=createAimMemory();
+  play(m,200,300);
+  const t=step(m,200,300);
+  assert.deepEqual(t.point,[250,200]);
+  assert.throws(()=>m.commit(t,[249,200]));
+  const {motion}=m.commit(t);
+  assert.deepEqual(motion.point,motion.from);
+  const final=play(m,200,300,{more:false});
+  assert.equal(final.resolved.result,'still');assert.equal(final.motion,null);
+  assert.equal(m.state().gain,0.75);
+});
+test('discarding an animation cannot train either parameter or bridge two batches',()=>{
+  const m=createAimMemory();play(m,200,300);const s=m.state();
+  const pending=step(m,100,200);assert.deepEqual(m.state(),s);
+  assert.throws(()=>m.commit({...pending},pending.point));
+  assert.throws(()=>step(m,200,300));
+  const aborted=m.commit(pending,pending.point,false);
+  assert.equal(aborted.motion.actual,null);
+  assert.equal(aborted.resolved,null);assert.deepEqual(m.state(),s);
+  assert.throws(()=>m.commit(pending,pending.point));
+  const fresh=play(m,200,300);assert.equal(fresh.resolved,null);assert.equal(fresh.motion.gain,0);
+  const next=step(m,100,200);m.end();assert.throws(()=>m.commit(next,next.point));
+  assert.equal(m.state().count,2);
+  m.clear();assert.deepEqual(m.state(),{count:0,mean:[0,0],gain:0});
+});
+test('transferred positions use the new box, evaluation never changes the learned state',()=>{
+  const m=createAimMemory();
+  play(m,400,300,{target:[400,400]});play(m,400,300,{target:[400,400]});
+  const a=m.state();assert.equal(a.gain,0.5);
+  assert.throws(()=>step(m,200,300,{learn:false}));
+  m.end();
+  const novel={min:[0,0],max:[600,400],learn:false};
+  const b=play(m,100,200,novel);
+  assert.deepEqual(b.motion.guess,[300,200]);assert.deepEqual(b.motion.point,[250,200]);
+  const c=play(m,100,200,novel);
+  assert.equal(c.resolved.result,'farther');assert.equal(c.motion.gain,0.5);
+  assert.deepEqual(m.state(),a);
+  m.clear();assert.equal(play(m,100,200,novel).motion,null);
+  assert.equal(m.state().count,0);
+});
+test('an independent gain snapshot never shares pending feedback',()=>{
+  const m=new MotorGain();m.feedback(m.plan([0,0],[2,2]),[2,2]);
+  const t=m.plan([1,2],[2,2]);const draft=m.fork();
+  assert.throws(()=>draft.feedback(t,[2,2]));
+  draft.feedback(draft.plan([1,2],[2,2]),[2,2]);
+  assert.equal(draft.gain(),0.75);assert.equal(m.gain(),0.5);
+  m.cancel(t);
+});
+test('invalid points, frozen boundaries and incomplete attempts cannot enter the learned mean',()=>{
+  const m=createAimMemory(),t=step(m,200,300);
+  m.clear();assert.throws(()=>m.commit(t));
+  for(const opts of [{min:[700,100]},{max:[300,0]},{target:[-1,2]},{target:[NaN,3]},
+    {from:[123.5,200]},{from:[999,211]},{learn:1},{more:null}])assert.throws(()=>step(m,200,300,opts));
+  assert.equal(m.state().count,0);
+  const sample=play(m,200,300);
+  assert.throws(()=>sample.motion.from.fill(0));
+  assert.throws(()=>step(m,200,300,{max:[500,400]}));
+});

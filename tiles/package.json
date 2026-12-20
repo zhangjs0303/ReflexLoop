@@ -1,0 +1,21 @@
+{
+  "name": "reflexloop-tiles",
+  "version": "0.4.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "npm run check:tiles-studio",
+    "tiles:play": "node examples/teach/tiles-studio.cjs --open",
+    "tiles:preflight": "node examples/teach/tiles-studio.cjs --check",
+    "tiles:verify-live": "node tests/tiles-live.cjs --one-live-request",
+    "tiles:verify-assist": "node examples/teach/tiles-check-assist.cjs --one-live-request",
+    "tiles:check-demo": "node examples/teach/tiles-audit-assist.cjs",
+    "check:tiles-studio": "node --test --test-concurrency=1 tests/tile-memory.test.cjs tests/tile-replay-file.test.cjs tests/skill-run.test.cjs tests/tiles-coach.test.cjs tests/tiles-model.test.cjs tests/tiles-journal.test.cjs tests/tiles-surface.cjs tests/tiles-studio.cjs tests/tiles-export.cjs tests/tiles-assist.cjs tests/aim-memory.test.cjs tests/motor-gain.test.cjs tests/tiles-aim.cjs"
+  },
+  "devDependencies": {
+    "pngjs": "7.0.0",
+    "playwright": "1.60.0"
+  }
+}
