@@ -16,5 +16,6 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "playwright": "1.60.0",
     "zod": "4.6.7"
-  }
+  },
+  "license": "SEE LICENSE IN LICENSE"
 }

@@ -1,5 +1,7 @@
 # ReflexLoop
 
+**[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
+
 [![AI 能越做越快吗？让它成为 Computer Use 熟练工](media/cover.jpg)](media/ReflexLoop-Club.mp4)
 
 [60 秒影片](media/ReflexLoop-Club.mp4) · [Tiles 04 连续操作原速录屏](media/ReflexLoop-Tiles-v4.mp4) · [Shift · 128 BPM](media/ReflexLoop-Shift-128.m4a)
@@ -43,10 +45,17 @@ node tests/tiles-aim.cjs --save-fixture ./my-aim-demo
 - **00–15 s** · Earlier simulated form comparison. Ten submissions per arm, with different synthetic entries and one retry in the per-request arm. This clip did not benchmark Sheet 0.3.
 - **15–30 s** · Earlier three-board comparison against per-move DeepSeek Harness image decisions. Each arm completed 30 exchanges. Total elapsed time including the first practice board was 343.74 s versus 59.75 s. The comparison used one paired run per layout, without advance pointer movement.
 - **30–51 s** · Tiles 0.4 offline demonstration. During nine transitions the pointer ended nearer to the next target four times, farther twice and stayed put three times. This measures remaining straight-line distance. It provides no timing estimate for the new option.
-- **51–60 s** · Mechanism and credits. The end card expresses the project's license preference. This private snapshot does not include a license grant.
+- **51–60 s** · Mechanism, license and **#KeepAIResearchOpen**.
 
 ## Offline checks
 
 After installing each package's own dependencies and Playwright Chromium, run `npm test` in that package. Run `npm run tiles:check-demo` inside `tiles` to verify the bundled synthetic example. Optional live Harness actions require a configured account and may incur charges.
 
 The components here are controlled demos. The history of the working directory, personal sessions, credentials and raw desktop captures are excluded.
+
+
+## License
+
+ReflexLoop is distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). The [upstream license](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE) excludes Anthropic, PBC and the other parties defined in its terms. Third-party dependencies retain their respective licenses.
+
+**#KeepAIResearchOpen**
