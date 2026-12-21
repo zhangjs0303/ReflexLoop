@@ -46,8 +46,10 @@ function stack(cue,current){
 }
 const {createGrounding}=require('./targets.cjs');
 function createCueRouter(config){
-  const c=data(config,['host','decide','checkOutcome','direct','auditEvery','shadowMatches','readTargets']);
-  const {host,decide,checkOutcome,readTargets,direct=false,auditEvery=8,shadowMatches=2}=c;
+  const c=data(config,['host','decide','checkOutcome','direct','auditEvery','shadowMatches','readTargets','pauseLocal']);
+  const {host,decide,checkOutcome,readTargets,pauseLocal,direct=false,auditEvery=8,shadowMatches=2}=c;
+  const guarded=Object.hasOwn(c,'pauseLocal');
+  need(!guarded||typeof pauseLocal==='function'&&!isProxy(pauseLocal),'invalid-pause-hook');
   const named=Object.hasOwn(c,'readTargets');
   need(!named||typeof readTargets==='function'&&!isProxy(readTargets),'invalid-target-reader');
   need(host?.guardedInput===true&&host.reversibleSurface===true&&text(host.sessionKey)&&
@@ -90,6 +92,7 @@ function createCueRouter(config){
     return gate.exclusive(host,{timeoutMs,signal},async job=>{
       const win=armDispatch(job,dispatchWithinMs);
       let route='none',reason,crossed=false,attempted=false,dispatched=false,decisionMs=0,outcomeMs=0,turn;
+      let pausedLocal=false;
       function guard(){
         win.guard();
         need(host.guardedInput===true&&host.reversibleSurface===true&&text(host.sessionKey)&&
@@ -115,7 +118,17 @@ function createCueRouter(config){
         const joined=stack(first,list);
         const id=key([owner,scope,goal,width,first.height,height]);
         guard();
-        const worker=memory(id);
+        if(guarded&&!direct){
+          // The optional veto only removes a capability. A divergent turn
+          // has its own direct worker and must not teach or evict any habit.
+          const snapshot=Object.freeze({version:before.version,png:isolate(before.png)});
+          const pause=pauseLocal(snapshot);
+          if(isPromise(pause))Promise.prototype.then.call(pause,undefined,()=>{});
+          need(typeof pause==='boolean'&&snapshot.png.equals(before.png),'invalid-pause-decision');
+          pausedLocal=pause;
+          guard();same(current,before);
+        }
+        const worker=pausedLocal?createAgentLoop({direct:true}):memory(id);
         // A proposed point is expressed only in the live viewport. The
         // virtual image is internal; it never expands the authorized area.
         async function press(proposal){
@@ -189,7 +202,7 @@ function createCueRouter(config){
             const {proof,action}=await press(proposal);
             return {...proof,action:{...action,y:first.height+action.y}};
           }),
-          tryLocal:!allowLocal?undefined:({action})=>protect(async()=>{
+          tryLocal:!allowLocal||pausedLocal?undefined:({action})=>protect(async()=>{
             route='local';guard();
             const sent=await press(point({...action,y:action.y-first.height},width,height));
             return sent.proof;
@@ -213,6 +226,7 @@ function createCueRouter(config){
       }
       const dispatch=win.close();
       return Object.freeze({...turn,route,reason:reason??turn.reason,attempted,dispatched,dispatch,
+        ...(guarded?{pausedLocal}:{}),
         ...(targeter?{grounding:targeter.stats()}:{}),pendingHost:job.pending(),decisionMs,outcomeMs,elapsedMs:performance.now()-job.start});
     });
   }

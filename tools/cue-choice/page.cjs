@@ -12,7 +12,7 @@ function createCuePageRouter(options){
   check(options&&typeof options==='object'&&!isProxy(options)&&Object.getPrototypeOf(options)===Object.prototype);
   const fields=Object.getOwnPropertyDescriptors(options);
   const allowed=['page','context','reversibleSurface','authority','epoch','awaitChoice','permit',
-    'decide','checkOutcome','direct','shadowMatches','auditEvery','readTargets'];
+    'decide','checkOutcome','direct','shadowMatches','auditEvery','readTargets','pauseLocal'];
   for(const k of Reflect.ownKeys(fields)){
     check(allowed.includes(k)&&fields[k].enumerable&&Object.hasOwn(fields[k],'value'));
   }

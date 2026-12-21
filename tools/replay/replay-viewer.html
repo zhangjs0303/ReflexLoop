@@ -84,7 +84,22 @@ section.tape{margin:25px 0 22px}
 #events p{margin:16px 0}
 .lane{justify-content:space-between;gap:12px;flex-wrap:wrap}
 .lane .subtle{flex:1;min-width:min(21em,100%)}
-#miss{min-height:32px;padding:4px 10px;font-size:.8125rem}
+.jump-tools{display:flex;gap:8px;flex-wrap:wrap}
+.jump-tools button{min-height:32px;padding:4px 10px;font-size:.8125rem}
+.tape>.head{flex-wrap:wrap}
+#fork[hidden]{display:none}
+#fork{border-top:1px solid var(--ink);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 20px;padding:14px 0}
+#forkTitle{font-size:1.02rem}
+#forkDetail{font-size:.9rem;color:var(--mute);margin-top:3px}
+#forkLinks{display:flex;gap:8px;flex-wrap:wrap}
+#forkLinks button{font-size:.9rem;gap:10px}
+#forkLinks b{font:600 .875rem var(--mono)}
+#branchActual{color:var(--ink);background:var(--pink)}
+#forkLinks button[aria-current=true]{box-shadow:inset 0 -3px var(--ink)}
+#future[data-stop=true]{color:var(--ink);background:var(--pink);padding:2px 6px;font:600 .98rem var(--sans)}
+@media(max-width:900px){#fork{grid-template-columns:1fr}#forkLinks button{padding:7px 9px;font-size:.8125rem;gap:5px}}
+@media(max-width:480px){#forkLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#forkLinks button{flex-direction:column;padding:7px 3px}}
+@media(max-width:410px){.follow{flex-wrap:wrap}.follow span{font-size:.875rem}#future[data-stop=true]{white-space:nowrap;font-size:.875rem}#availability{font-size:.75rem}}
 details{margin-top:16px;border-top:1px solid var(--rule);padding:16px 0}
 summary{cursor:pointer;font-weight:600;font-size:.9375rem}
 .guide{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:16px;font-size:.9375rem}
@@ -113,14 +128,18 @@ footer{border-top:1px solid var(--rule);padding:18px 0 28px;font-size:.8125rem;f
 <section class="summary" aria-label="预测与结果"><div class="head"><b id="position">当前画面</b><span class="status" id="status">等待观察</span></div>
 <dl class="signal"><div><dt>此前预测</dt><dd id="expected">—</dd><dd><canvas id="expectedShot" width="320" height="180" aria-label="此前预测的画面样本"></canvas></dd></div><div><dt>实际画面</dt><dd id="actual">—</dd><dd><canvas id="actualShot" width="320" height="180" aria-label="当前画面缩略图"></canvas></dd></div></dl>
 <p id="explain">第一次遇到画面时，观察器只记下它的样子。</p>
-<div class="follow"><span>此刻对下一幕的预测</span><b id="future">—</b></div>
+<div class="follow"><span>下一幕预测</span><b id="future">—</b></div>
 <dl class="totals"><div><dt>稳定画面</dt><dd id="count">0</dd></div><div><dt>命中 / 已核对</dt><dd id="hits">0 / 0</dd></div><div><dt>未预测</dt><dd id="skipped">0</dd></div></dl>
 <p id="denominator" class="subtle">未出现下一幕的预测不计入分母。</p>
 </section>
 </div>
 <div role="status" id="notice" hidden></div>
 <section class="tape" aria-label="稳定事件时间线">
-<div class="head"><h2>逐幕回看</h2><button id="miss" disabled>跳到下一处猜错</button></div>
+<section id="fork" hidden aria-label="截至当前时刻的分岔">
+<div><h2 id="forkTitle"></h2><p id="forkDetail"></p></div>
+<div id="forkLinks"><button id="branchPrior">查看上一次</button><button id="branchActual">查看变化</button></div>
+</section>
+<div class="head"><h2>逐幕回看</h2><div class="jump-tools"><button id="branchNext" disabled>下一处分岔</button><button id="miss" disabled>下一处猜错</button></div></div>
 <div id="events" aria-label="按事件定位"></div>
 <div class="lane"><p class="subtle">相同编号表示画面相似。✓ 命中　× 猜错　· 未预测。时间为稳定确认时刻。</p><span id="progress" class="subtle" aria-live="off"></span></div>
 <canvas id="coverage" width="1400" height="9" aria-label="已分析时段内每个采样点的识别状态"></canvas>

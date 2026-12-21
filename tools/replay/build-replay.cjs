@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {createHash}=require('node:crypto');
 function render(){
   const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\r\n/g,'\n');
-  const code=['transition-book.cjs','screen-sequence.cjs','replay-demo.cjs','replay-viewer.js'].map(read);
+  const code=['transition-book.cjs','screen-sequence.cjs','branch-watch.cjs','replay-demo.cjs','replay-viewer.js'].map(read);
   const hashes=code.map(s=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'").join(' ');
   const html=read('replay-viewer.html');
   if(code.some(s=>/<\/script/i.test(s))||html.split('__BUNDLE__').length!==2||html.split('__SCRIPTS__').length!==2)

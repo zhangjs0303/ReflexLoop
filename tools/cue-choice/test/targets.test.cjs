@@ -3,6 +3,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createCueRouter}=require('../index.cjs');
+const {createBranchWatch}=require('../../replay/branch-watch.cjs');
 const {rgbPlane,encodePlane,fixture}=require('../sdk.cjs');
 const {draw,click,pairs}=fixture();
 const width=224,height=240,top=144,goal='Choose the first visible reference.';
@@ -22,7 +23,7 @@ function inventory(i){
     text:name+' '+i,x:8,y:48*row+2,width:191,height:41
   }));
 }
-function setup({pixels=false,direct=false}={}){
+function setup({pixels=false,direct=false,pauseLocal}={}){
   let t,version=0;
   const frame=()=>({version,png:Buffer.from(t.image)});
   const host={
@@ -46,6 +47,7 @@ function setup({pixels=false,direct=false}={}){
     return t.options.inventory?t.options.inventory(t.rows,t.reads.length):t.rows;
   }
   const router=createCueRouter({host,direct,...(pixels?{}:{readTargets}),
+    ...(pauseLocal===undefined?{}:{pauseLocal}),
     async decide(view){
       t.log.push('decide');t.calls.push(view);
       return t.options.reply??{op:'select',text:t.rows[t.row].text};
@@ -59,7 +61,8 @@ function setup({pixels=false,direct=false}={}){
     const {cue,png}=split(i);
     version++;
     t={i,options,cue,png,image:cue,row:pairs[i][0],rows:inventory(i),log:[],calls:[],reads:[],inputs:[],checks:[]};
-    t.result=await router.run({scope:'preview',goal,allowLocal:!direct,timeoutMs:12000,dispatchWithinMs:8000});
+    t.result=await router.run({scope:options.scope??'preview',goal,allowLocal:options.allowLocal??!direct,
+      timeoutMs:12000,dispatchWithinMs:8000});
     t.counts=router.counts();
     return t;
   };
@@ -90,8 +93,8 @@ function selected(t,route){
   assert(signal instanceof AbortSignal);
   assert.deepEqual(check,{cue:t.cue,before:t.png,after:split(t.i,t.row).png,goal,action,target});
 }
-async function trained(){
-  const run=setup();
+async function trained(config){
+  const run=setup(config);
   for(let i=0;i<5;i++)selected(await run(i),'agent');
   return run;
 }
@@ -186,4 +189,87 @@ test('without a target reader ordinary pixel actions retain their original coord
   assert.deepEqual(t.inputs,[reply]);
   assert(!Object.hasOwn(t.checks[0],'target'));
   noInput(await setup({pixels:true})(0));
+});
+
+test('a known fork pauses just this turn before local selection, with no branch hints to the agent',async()=>{
+  const watch=createBranchWatch(),seen=[];
+  const run=setup({pauseLocal(view){
+    seen.push(view);
+    return watch.peek()!==null;
+  }});
+  // Synthetic scene IDs arrive one at a time. 1,2 has led to both 3 and 4
+  // by the time it returns. No later outcome is needed to pause on event 8.
+  const ids=[1,2,3,1,2,4,1,2,5];
+  for(const [i,id] of ids.entries()){
+    watch.observe({index:i+1,id,from:i?ids[i-1]:null,atMs:400*i});
+    const t=await run(i);
+    selected(t,i<5||i===7?'agent':'local');
+    assert.equal(t.result.pausedLocal,i===7);
+    assert.equal(seen.length,i+1);
+    assert.deepEqual(seen[i],{version:t.choiceVersion,png:t.png});
+    assert.ok(Object.isFrozen(seen[i]));
+    if(i===8){
+      assert.equal(t.counts.decisions,6);
+      assert.equal(t.counts.localCompleted,3);
+      assert.equal(t.result.agentCompleted,5); // Paused decision did not train this worker.
+    }
+  }
+});
+
+test('paused turns across new scopes do not occupy memory or evict the learned route',async()=>{
+  let pause=false;
+  const run=await trained({pauseLocal:()=>pause});
+  selected(await run(5),'local');
+  pause=true;
+  for(let i=0;i<5;i++){
+    const turn=await run(i,{scope:'fresh-'+i});
+    selected(turn,'agent');
+    assert.deepEqual([turn.counts.contexts,turn.counts.evictions],[1,0]);
+  }
+  pause=false;
+  selected(await run(6),'local');
+});
+
+test('an unpaused hook cannot grant local input and a direct control bypasses the hook',async()=>{
+  let calls=0;
+  const pauseLocal=()=>{calls++;return false;};
+  const run=await trained({pauseLocal});
+  selected(await run(5,{allowLocal:false}),'agent');
+  assert.equal(calls,6);
+  const direct=await setup({direct:true,pauseLocal})(0);
+  selected(direct,'agent');
+  assert.equal(direct.result.pausedLocal,false);
+  assert.equal(calls,6);
+});
+
+test('invalid pause checks hand off before any decision or input and keep the router blocked',async()=>{
+  let assimilated=false;
+  for(const pauseLocal of [
+    ()=>undefined,()=>0,()=>({then(){assimilated=true;}}),
+    ()=>Promise.resolve(false),async()=>{throw Error('async');},
+    ({png})=>{png[0]^=1;return false;},()=>{throw Error('failed check');}
+  ]){
+    const run=setup({pauseLocal}),t=await run(0);
+    noInput(t);
+    assert.deepEqual(t.log,[]);
+    assert.deepEqual([t.result.status,t.counts.blocked],['handoff',true]);
+    const next=await run(1);
+    noInput(next);
+    assert.equal(next.result.reason,'needs-reset');
+  }
+  assert.equal(assimilated,false);
+});
+
+test('the paused agent may decline, without local fallback on this or the next turn',async()=>{
+  let pause=false;
+  const run=await trained({pauseLocal:()=>pause});
+  pause=true;
+  const stopped=await run(5,{reply:{op:'stop'}});
+  noInput(stopped);
+  assert.deepEqual(stopped.log,['decide']);
+  assert.equal(stopped.result.pausedLocal,true);
+  pause=false;
+  const next=await run(6);
+  noInput(next);
+  assert.equal(next.result.reason,'needs-reset');
 });

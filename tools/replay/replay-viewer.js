@@ -8,7 +8,7 @@
   raster.imageSmoothingQuality='high';
   const step=100,limit=3600000;
   let mode,source='demo',video,objectURL,span=30000,last=29900,seq,events,track,frontier,pos,focus;
-  let counts,painted;
+  let counts,painted,branches,watch,byEvent,displayedFork;
   const thumbs=new Map();
   function coverage(){
     if(painted===track.length)return;
@@ -54,6 +54,7 @@
     $('download').disabled=busy||active()||frontier<0;
     $('seek').disabled=busy||frontier<=0;
     $('miss').disabled=busy||!events.some(e=>e.verdict==='miss');
+    $('branchNext').disabled=busy||!branches.length;
   }
   function cancel(){
     signal.abort();signal=new AbortController();return ++generation;
@@ -63,6 +64,9 @@
     if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
   }
   function clear(){
+    watch=createBranchWatch();branches=[];byEvent=[];displayedFork=null;
+    $('fork').hidden=true;
+    for(const key of ['forkTitle','forkDetail','branchPrior','branchActual'])$(key).replaceChildren();
     painted=-1;counts={stable:0,moving:0,uncertain:0};thumbs.clear();seq=createScreenSequence();events=[];track=[];frontier=-step;pos=0;focus=null;
     $('events').replaceChildren();
     const p=document.createElement('p');
@@ -159,6 +163,29 @@
     if(b.left<r.left||b.right>r.right)strip.scrollLeft+=b.left-r.left-(r.width-b.width)/2;
   }
   window.addEventListener('resize',keepVisible);
+  // Only show evidence available at the displayed event. Jump buttons
+  // navigate the analysed prefix, but never supply observations to the book.
+  function presentFork(e){
+    const prior=e?byEvent[e.index-1]:null;
+    const known=prior?.known,branch=prior?.fresh||known||prior?.latest||null;
+    $('future').dataset.stop=String(!!known);
+    if(known)$('future').textContent='已见分岔，暂停预测';
+    $('fork').hidden=!branch;
+    if(!branch){displayedFork=null;return;}
+    if(displayedFork?.event===e.index)return;
+    displayedFork={event:e.index,branch};
+    const {a,b,actual,prior:usual,repetitions,index,priorMs,atMs}=branch;
+    const when=prior.fresh?'第一次出现不同走向':known?'这里走过两条路':'此前发现的分岔';
+    $('forkTitle').textContent=when+'　'+name(a)+' → '+name(b);
+    $('forkDetail').textContent='之前 '+repetitions+' 次都接着出现 '+name(usual)+'，第 '+index+' 幕却出现了 '+name(actual)+'。'+
+      (known&&!prior.fresh?'现在还没看到下一幕，需要重新判断。':'点时间，对照上一次和这一次。');
+    for(const [button,at,id] of [[$('branchPrior'),priorMs,usual],[$('branchActual'),atMs,actual]]){
+      const time=document.createElement('b');
+      time.textContent=clock(at);
+      button.replaceChildren('画面 '+name(id),time);
+      button.setAttribute('aria-current',String(e.atMs===at));
+    }
+  }
   function present(){
     const data=track[pos/step],e=data?.id?events[data.index-1]:undefined;
     $('seek').max=String(Math.max(step,frontier));$('seek').value=String(pos);
@@ -179,10 +206,11 @@
       const pair=e.from?name(e.from)+' → '+name(e.id):name(e.id);
       if(e.verdict==='miss')text='上一幕预期会进入 '+name(e.expected)+'，实际出现 '+name(e.id)+'。相同上下文已有两种走向，下次会停猜。';
       else if(e.next)text='在此之前，'+pair+' 之后有 '+e.support+' 次都出现 '+name(e.next)+'。先记下这个预测，等下一幕再核对。';
-      else if(e.support>=2)text='此前在 '+pair+' 之后出现过不同画面，即使其中一种更常见，也不再猜。';
+      else if(byEvent[e.index-1].known||e.support>=2)text='此前在 '+pair+' 之后出现过不同画面。只看这两幕，无法确定接下来会发生什么。';
       else text=(e.verdict==='hit'?'这次猜对了。':'')+'过去在 '+pair+' 之后有 '+e.support+' 次可参考的相同走向。至少要两次一致才预测。';
     }else if(data)text=data.status==='uncertain'?'多种画面都相似，或已达到 64 种画面的记忆上限。这次不登记，也不跨过它继续预测。':'正在等画面稳定。短暂的过渡不会单独记成一个新画面。';
     $('explain').textContent=text;
+    presentFork(e);
     const selected=e?$('events').children[e.index-1]:null;
     if(focus!==selected){
       focus?.setAttribute('aria-current','false');focus=selected;
@@ -236,6 +264,9 @@
               const thumb=document.createElement('canvas');thumb.width=320;thumb.height=180;
               drawSmall(thumb,canvas);thumbs.set(row.event.id,thumb);
             }
+            const fork=watch.observe(row.event);
+            if(fork)branches.push(fork);
+            byEvent.push({known:watch.peek(),fresh:fork,latest:branches.at(-1)});
             events.push(row.event);item(row.event);
           }
           counts[row.status]++;
@@ -272,6 +303,11 @@
     const m=events.filter(e=>e.verdict==='miss');
     if(m.length)jump((m.find(e=>e.atMs>pos)||m[0]).atMs);
   };
+  $('branchNext').onclick=()=>{
+    if(branches.length)jump((branches.find(b=>b.atMs>pos)||branches[0]).atMs);
+  };
+  $('branchPrior').onclick=()=>{if(displayedFork)jump(displayedFork.branch.priorMs);};
+  $('branchActual').onclick=()=>{if(displayedFork)jump(displayedFork.branch.atMs);};
   $('file').onchange=()=>{
     const f=$('file').files[0];$('file').value='';
     if(f)open(f);
@@ -279,7 +315,7 @@
   $('download').onclick=()=>{
     if(active()||frontier<0)return;
     const result={schema:'reflexloop-observation-v1',source,sampleMs:step,throughMs:frontier,
-      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events};
+      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events,branches};
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
     link.download='reflexloop-observations.json';link.click();

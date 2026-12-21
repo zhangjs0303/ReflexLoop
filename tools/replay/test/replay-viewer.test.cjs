@@ -14,8 +14,9 @@ const seconds=8;
 
 // A real, seekable VP8 file. One second of steady paint per segment and a
 // small contrasting marker. The repeated portions exercise event indexing.
-function makeVideo(file){
+function makeVideo(file,early=false){
   const paint=['0xb41024','0xd8f39a','0x143682','0xb41024','0xd8f39a','0x143682','0xb41024','0xffd430'];
+  if(early)paint.splice(5,3,'0xffd430',paint[0],paint[1]);
   const filters=paint.flatMap((color,i)=>{
     const time=":enable='between(n,"+(i*10)+","+(i*10+9)+")'";
     return ['drawbox=w=iw:h=ih:c='+color+':t=fill'+time,
@@ -79,6 +80,10 @@ async function demoSequence(page,report){
   }
   const current=()=>page.locator(events+'[aria-current=true]').getAttribute('data-event');
   assert.equal(await current(),'12');
+  assert.deepEqual(report.branches,[{a:1,b:2,prior:3,actual:4,priorIndex:9,index:12,
+    priorMs:rows[8].atMs,atMs:rows[11].atMs,repetitions:3}]);
+  assert.match(await page.locator('#forkDetail').textContent(),/之前 3 次/);
+  assert.equal(await page.locator('#branchActual').getAttribute('aria-current'),'true');
   const miss=await shots(page);
   assert.deepEqual([miss.expected.label,miss.actual.label],['03','04']);
   assert.ok(miss.expected.visible&&miss.actual.visible&&!miss.expected.blank&&!miss.actual.blank);
@@ -91,14 +96,29 @@ async function demoSequence(page,report){
     assert.equal(Number(await page.locator('#seek').inputValue()),rows[i-1].atMs);
     return shots(page);
   }
+  await page.locator('#branchPrior').click();
+  await mode(page,'done');
+  assert.equal(await current(),'9');
+  assert.ok(await page.locator('#fork').isHidden());
+  await page.locator('#branchNext').click();
+  await mode(page,'done');
+  assert.equal(await current(),'12');
   const hit=await jump(9);
   assert.equal(hit.expected.hash,hit.actual.hash);
   assert.equal(hit.actual.hash,miss.expected.hash,'12th forecast should show the earlier 03 example');
   const before=await jump(11);
+  assert.ok(await page.locator('#fork').isHidden());
+  assert.equal(await page.locator('#future').getAttribute('data-stop'),'false');
   assert.equal(before.actual.label,'02');
   assert.match(await page.locator('#future').textContent(),/03/);
   assert.deepEqual(await jump(12),miss);
   const conflicted=await jump(14);
+  assert.match(await page.locator('#future').textContent(),/暂停预测/);
+  assert.match(await page.locator('#forkTitle').textContent(),/这里走过两条路/);
+  assert.equal(await page.locator('#future').getAttribute('data-stop'),'true');
+  await page.locator('#branchActual').click();
+  await mode(page,'done');
+  assert.equal(await current(),'12');
   assert.equal(conflicted.actual.hash,before.actual.hash);
   assert.equal(conflicted.expected.blank,true);
   assert.doesNotMatch(await page.locator('#future').textContent(),/03/);
@@ -188,6 +208,35 @@ test('standalone replay viewer runs offline with a real local video',{skip:!sour
     '--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND']});
   t.after(()=>browser.close());
   const url=pathToFileURL(viewer).href;
+  await t.test('an early divergence is visible before there have been enough visits for a forecast',async child=>{
+    const page=await open(child,browser,url,{width:390,height:840});
+    const early=path.join(dir,'early.webm');
+    makeVideo(early,true);
+    await page.locator('#file').setInputFiles(early);
+    await cleared(page);
+    assert.ok(await page.locator('#fork').isHidden());
+    assert.ok(await page.locator('#branchNext').isDisabled());
+    await page.locator('#scan').click();
+    await mode(page,'done');
+    const report=await exportReport(page,'file');
+    assert.deepEqual(report.events.map(e=>e.id),[1,2,3,1,2,4,1,2]);
+    assert.equal(report.totals.misses,0);
+    assert.equal(report.branches.length,1);
+    assert.equal(report.branches[0].repetitions,1);
+    assert.ok(await page.locator('#miss').isDisabled());
+    assert.match(await page.locator('#future').textContent(),/暂停预测/);
+    await page.locator('#branchNext').click();
+    await mode(page,'done');
+    assert.equal(await page.locator('#seek').inputValue(),String(report.events[5].atMs));
+    await layout(page);
+    await page.locator('#branchPrior').click();
+    await mode(page,'done');
+    assert.equal(await page.locator('#seek').inputValue(),String(report.events[2].atMs));
+    assert.ok(await page.locator('#fork').isHidden());
+    await page.locator('#reset').click();
+    await cleared(page);
+    assert.ok(await page.locator('#branchNext').isDisabled());
+  });
   await t.test('desktop playback, local decode, stable events, seek and private export',async child=>{
     const page=await open(child,browser,url,{width:1440,height:960});
     const builtin=await exportReport(page,'demo');

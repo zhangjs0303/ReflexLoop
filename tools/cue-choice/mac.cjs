@@ -21,6 +21,9 @@ function fields(o,names){
   return out;
 }
 function createMacTargets(config){
+  return makeReader(config);
+}
+function makeReader(config,consume){
   const {regions,minConfidence=.9,timeoutMs}=fields(config,['regions','minConfidence','timeoutMs']);
   check(typeof regions==='function'&&!isProxy(regions)&&Number.isFinite(minConfidence)&&
     minConfidence>=0&&minConfidence<=1);
@@ -54,6 +57,10 @@ function createMacTargets(config){
           check(performance.now()<previous.until);
           return previous.scan;
         }
+        if(consume){
+          scan=consume(version,bytes);
+          if(scan)return scan;
+        }
         // Drop metadata and orientation, paths and other ancillary PNG chunks.
         const clean=encodePlane(rgbPlane(bytes)).png;
         scan=await worker(clean,{signal});
@@ -78,4 +85,112 @@ function createMacTargets(config){
   });
   return Object.freeze(readTargets);
 }
-module.exports={createMacTargets};
+// Optional, one stream per exclusive session. The background worker only
+// sees previously observed images. Waiting for it is never on the read path.
+function thumbnail(png){
+  // Nearest cell centres for hosts with no native thumbnail stream.
+  // This is only a sequence cue. Never use it for the final identity check.
+  const {pixels,width,height}=rgbPlane(png);
+  const out=new Uint8Array(128*72*4);
+  for(let y=0;y<72;y++)for(let x=0;x<128;x++){
+    const i=4*(y*128+x),j=3*(Math.floor((y+.5)*height/72)*width+Math.floor((x+.5)*width/128));
+    out[i]=pixels[j];out[i+1]=pixels[j+1];out[i+2]=pixels[j+2];out[i+3]=255;
+  }
+  return out;
+}
+function createAnticipatingMacTargets(config){
+  const {createLocalPreparation}=require('../replay/prepare-local.cjs');
+  const {createBranchWatch}=require('../replay/branch-watch.cjs');
+  const {regions,minConfidence,timeoutMs,ttlMs,maxBytes}=fields(config,
+    ['regions','minConfidence','timeoutMs','ttlMs','maxBytes']);
+  const background=createMacOCRWorker({timeoutMs});
+  const branch=createBranchWatch();
+  const prep=createLocalPreparation({ttlMs,maxBytes,prepare:async(bytes,{signal})=>{
+    signal.throwIfAborted();
+    return background(encodePlane(rgbPlane(bytes)).png,{signal});
+  }});
+  let ticket,timer,stamp,lastBytes,latest=0,epoch=0,consumed=0,closed=false,paused=true;
+  function discard(){
+    clearTimeout(timer);
+    ticket?.png.fill(0);
+    ticket=undefined;
+  }
+  const read=makeReader({regions,minConfidence,timeoutMs},(version,png)=>{
+    const item=ticket;
+    const valid=item&&item.version===version&&performance.now()<item.until&&item.png.equals(png);
+    discard();
+    if(!valid)return null;
+    consumed++;
+    return item.scan;
+  });
+  function observe(raw){
+    check(!closed);
+    try{
+      const {version,atMs,rgba,png}=fields(raw,['version','atMs','rgba','png']);
+      check(Number.isSafeInteger(version)&&version>0&&version>=latest&&!isProxy(png)&&
+        Buffer.isBuffer(png)&&png.length<=8388608&&!(png.buffer instanceof SharedArrayBuffer));
+      const current=digest(png);
+      // Multiple samples of one render epoch are legitimate. A different
+      // image, or returning after a gap, always requires a newer epoch.
+      check(version!==latest||lastBytes===current);
+      lastBytes=current;
+      if(version!==latest){discard();epoch++;}
+      latest=version;
+      const {prepared,...row}=prep.observe({atMs,rgba:rgba===undefined?thumbnail(png):rgba,png});
+      stamp=row.status==='stable'?current:null;
+      if(!stamp||ticket&&performance.now()>=ticket.until){discard();epoch++;}
+      const conflict=row.event?branch.observe(row.event):null;
+      if(row.event)paused=!!(conflict||branch.peek()||row.event.verdict==='miss'||row.event.from===null);
+      if(prepared){
+        discard();
+        // Extra copy belongs to one confirmed frame, not the template store.
+        // Do not give text to the agent before the current grant is checked.
+        const life=Math.min(1000,ttlMs??5000);
+        ticket={version,png:Buffer.from(png),scan:prepared,until:performance.now()+life};
+        timer=setTimeout(discard,life);
+        timer.unref();
+      }
+      return Object.freeze({...row,conflict,knownBranch:row.id?branch.peek():null,available:!!ticket,
+        pausedLocal:!stamp||paused});
+    }catch(err){
+      // A rejected sample can reset the inner sequence's identity namespace.
+      // Do not correlate new IDs with old evidence. Retire this stream.
+      void close();
+      throw err;
+    }
+  }
+  function verify({png,version}){
+    check(!closed&&stamp&&version===latest);
+    if(isProxy(png)||!Buffer.isBuffer(png)||png.length>8388608||
+      png.buffer instanceof SharedArrayBuffer||digest(png)!==stamp){
+      gap();
+      check(false);
+    }
+  }
+  function pauseLocal(raw){
+    verify(fields(raw,['png','version']));
+    return paused;
+  }
+  async function readTargets(raw,options){
+    verify(fields(raw,['png','width','height','version']));
+    const start=epoch;
+    const rows=await read(raw,options);
+    check(!closed&&start===epoch);
+    return rows;
+  }
+  function gap(){
+    check(!closed);
+    epoch++;
+    discard();prep.gap();
+    // The event after a gap will have from=null. Block reads in between.
+    stamp=lastBytes=null;paused=true;
+  }
+  async function close(){
+    closed=true;discard();prep.close();branch.reset();
+    await Promise.all([read.close(),background.close()]);
+  }
+  const stats=()=>Object.freeze({consumed,closed,foreground:read.stats(),background:background.stats(),
+    preparation:prep.stats()});
+  return Object.freeze({observe,readTargets,pauseLocal,stats,gap,close});
+}
+module.exports={createMacTargets,createAnticipatingMacTargets};

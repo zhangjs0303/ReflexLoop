@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TtbLq3Z2uaefE1nd075yOU5am9XnJs9LrIPF8XvfvJ8=' 'sha256-O1lSyTM6NoZ0ogMJ1RFq1oxaf9nvUzv7AS+tog7fhdQ=' 'sha256-GkuesfqhYsTaQHKdielAKAeTJmSNCwcte8KP1PGT9dY=' 'sha256-izUPGSmJvMYsPdTstprX0B+jspzWgx3yu2AOgesYpJQ='; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TtbLq3Z2uaefE1nd075yOU5am9XnJs9LrIPF8XvfvJ8=' 'sha256-O1lSyTM6NoZ0ogMJ1RFq1oxaf9nvUzv7AS+tog7fhdQ=' 'sha256-H5PDOEhjZigUYI4OiJQfmdezUFF7LA9ylFjBfGxyPfw=' 'sha256-GkuesfqhYsTaQHKdielAKAeTJmSNCwcte8KP1PGT9dY=' 'sha256-bNBSrcy/908Irq41cZiMIzJZ6GLeIkXCbdh+l/J8xtA='; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ReflexLoop · 录像观察台</title>
 <style>
@@ -84,7 +84,22 @@ section.tape{margin:25px 0 22px}
 #events p{margin:16px 0}
 .lane{justify-content:space-between;gap:12px;flex-wrap:wrap}
 .lane .subtle{flex:1;min-width:min(21em,100%)}
-#miss{min-height:32px;padding:4px 10px;font-size:.8125rem}
+.jump-tools{display:flex;gap:8px;flex-wrap:wrap}
+.jump-tools button{min-height:32px;padding:4px 10px;font-size:.8125rem}
+.tape>.head{flex-wrap:wrap}
+#fork[hidden]{display:none}
+#fork{border-top:1px solid var(--ink);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 20px;padding:14px 0}
+#forkTitle{font-size:1.02rem}
+#forkDetail{font-size:.9rem;color:var(--mute);margin-top:3px}
+#forkLinks{display:flex;gap:8px;flex-wrap:wrap}
+#forkLinks button{font-size:.9rem;gap:10px}
+#forkLinks b{font:600 .875rem var(--mono)}
+#branchActual{color:var(--ink);background:var(--pink)}
+#forkLinks button[aria-current=true]{box-shadow:inset 0 -3px var(--ink)}
+#future[data-stop=true]{color:var(--ink);background:var(--pink);padding:2px 6px;font:600 .98rem var(--sans)}
+@media(max-width:900px){#fork{grid-template-columns:1fr}#forkLinks button{padding:7px 9px;font-size:.8125rem;gap:5px}}
+@media(max-width:480px){#forkLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#forkLinks button{flex-direction:column;padding:7px 3px}}
+@media(max-width:410px){.follow{flex-wrap:wrap}.follow span{font-size:.875rem}#future[data-stop=true]{white-space:nowrap;font-size:.875rem}#availability{font-size:.75rem}}
 details{margin-top:16px;border-top:1px solid var(--rule);padding:16px 0}
 summary{cursor:pointer;font-weight:600;font-size:.9375rem}
 .guide{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:16px;font-size:.9375rem}
@@ -113,14 +128,18 @@ footer{border-top:1px solid var(--rule);padding:18px 0 28px;font-size:.8125rem;f
 <section class="summary" aria-label="预测与结果"><div class="head"><b id="position">当前画面</b><span class="status" id="status">等待观察</span></div>
 <dl class="signal"><div><dt>此前预测</dt><dd id="expected">—</dd><dd><canvas id="expectedShot" width="320" height="180" aria-label="此前预测的画面样本"></canvas></dd></div><div><dt>实际画面</dt><dd id="actual">—</dd><dd><canvas id="actualShot" width="320" height="180" aria-label="当前画面缩略图"></canvas></dd></div></dl>
 <p id="explain">第一次遇到画面时，观察器只记下它的样子。</p>
-<div class="follow"><span>此刻对下一幕的预测</span><b id="future">—</b></div>
+<div class="follow"><span>下一幕预测</span><b id="future">—</b></div>
 <dl class="totals"><div><dt>稳定画面</dt><dd id="count">0</dd></div><div><dt>命中 / 已核对</dt><dd id="hits">0 / 0</dd></div><div><dt>未预测</dt><dd id="skipped">0</dd></div></dl>
 <p id="denominator" class="subtle">未出现下一幕的预测不计入分母。</p>
 </section>
 </div>
 <div role="status" id="notice" hidden></div>
 <section class="tape" aria-label="稳定事件时间线">
-<div class="head"><h2>逐幕回看</h2><button id="miss" disabled>跳到下一处猜错</button></div>
+<section id="fork" hidden aria-label="截至当前时刻的分岔">
+<div><h2 id="forkTitle"></h2><p id="forkDetail"></p></div>
+<div id="forkLinks"><button id="branchPrior">查看上一次</button><button id="branchActual">查看变化</button></div>
+</section>
+<div class="head"><h2>逐幕回看</h2><div class="jump-tools"><button id="branchNext" disabled>下一处分岔</button><button id="miss" disabled>下一处猜错</button></div></div>
 <div id="events" aria-label="按事件定位"></div>
 <div class="lane"><p class="subtle">相同编号表示画面相似。✓ 命中　× 猜错　· 未预测。时间为稳定确认时刻。</p><span id="progress" class="subtle" aria-live="off"></span></div>
 <canvas id="coverage" width="1400" height="9" aria-label="已分析时段内每个采样点的识别状态"></canvas>
@@ -279,6 +298,74 @@ function createScreenSequence(){
   return Object.freeze({observe,gap,totals});
 }
 if(typeof module==='object'&&module.exports)module.exports={createScreenSequence};
+</script>
+<script>'use strict';
+
+// Observe confirmed screen-sequence events in order. A branch is evidence
+// against relying on this pair alone. Absence of a branch grants no action.
+function createBranchWatch() {
+  const size = 64;
+  // At most one row and one frozen contradiction per ordered pair. Do not
+  // retain the input event, its screenshots, or an unbounded visit history.
+  const rows = new Array(size * size).fill(null);
+  const key = (a, b) => (a - 1) * size + b - 1;
+  let left = null, right = null, lastIndex = 0, lastMs = -1;
+
+  function reset() {
+    rows.fill(null);
+    left = right = null;
+    lastIndex = 0;
+    lastMs = -1;
+  }
+
+  function peek() {
+    return left === null ? null : rows[key(left, right)]?.conflict ?? null;
+  }
+
+  function observe(event) {
+    if (!event || typeof event !== 'object' || Array.isArray(event))
+      throw new TypeError('invalid-branch-event');
+    // Read only the four scalar data fields. Predictions, verdicts, and
+    // even optional getters on a caller's event cannot supply evidence.
+    const field = name => Object.getOwnPropertyDescriptor(event, name)?.value;
+    const index = field('index'), atMs = field('atMs'), id = field('id'), from = field('from');
+    if (!Number.isSafeInteger(index) || index !== lastIndex + 1 ||
+        !Number.isSafeInteger(atMs) || atMs <= lastMs ||
+        !Number.isInteger(id) || id < 1 || id > size ||
+        (from !== null && from !== right))
+      throw new RangeError('invalid-branch-event');
+
+    let found = null;
+    // A null source marks a discontinuity *before* this event. Preserve
+    // earlier complete triples but never complete a triple across the gap.
+    if (from !== null && left !== null) {
+      const slot = key(left, right);
+      const row = rows[slot];
+      if (!row) {
+        rows[slot] = {prior:id, priorIndex:index, priorMs:atMs, repetitions:1, conflict:null};
+      } else if (!row.conflict) {
+        if (row.prior === id) {
+          row.priorIndex = index;
+          row.priorMs = atMs;
+          row.repetitions++;
+        } else {
+          found = Object.freeze({a:left, b:right, prior:row.prior, actual:id,
+            priorIndex:row.priorIndex, index, priorMs:row.priorMs, atMs, repetitions:row.repetitions});
+          row.conflict = found;
+        }
+      }
+    }
+    left = from;
+    right = id;
+    lastIndex = index;
+    lastMs = atMs;
+    return found;
+  }
+
+  return Object.freeze({observe, peek, reset});
+}
+
+if (typeof module !== 'undefined' && module && module.exports) module.exports = {createBranchWatch};
 </script>
 <script>'use strict';
 
@@ -553,7 +640,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
   raster.imageSmoothingQuality='high';
   const step=100,limit=3600000;
   let mode,source='demo',video,objectURL,span=30000,last=29900,seq,events,track,frontier,pos,focus;
-  let counts,painted;
+  let counts,painted,branches,watch,byEvent,displayedFork;
   const thumbs=new Map();
   function coverage(){
     if(painted===track.length)return;
@@ -599,6 +686,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     $('download').disabled=busy||active()||frontier<0;
     $('seek').disabled=busy||frontier<=0;
     $('miss').disabled=busy||!events.some(e=>e.verdict==='miss');
+    $('branchNext').disabled=busy||!branches.length;
   }
   function cancel(){
     signal.abort();signal=new AbortController();return ++generation;
@@ -608,6 +696,9 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
   }
   function clear(){
+    watch=createBranchWatch();branches=[];byEvent=[];displayedFork=null;
+    $('fork').hidden=true;
+    for(const key of ['forkTitle','forkDetail','branchPrior','branchActual'])$(key).replaceChildren();
     painted=-1;counts={stable:0,moving:0,uncertain:0};thumbs.clear();seq=createScreenSequence();events=[];track=[];frontier=-step;pos=0;focus=null;
     $('events').replaceChildren();
     const p=document.createElement('p');
@@ -704,6 +795,29 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     if(b.left<r.left||b.right>r.right)strip.scrollLeft+=b.left-r.left-(r.width-b.width)/2;
   }
   window.addEventListener('resize',keepVisible);
+  // Only show evidence available at the displayed event. Jump buttons
+  // navigate the analysed prefix, but never supply observations to the book.
+  function presentFork(e){
+    const prior=e?byEvent[e.index-1]:null;
+    const known=prior?.known,branch=prior?.fresh||known||prior?.latest||null;
+    $('future').dataset.stop=String(!!known);
+    if(known)$('future').textContent='已见分岔，暂停预测';
+    $('fork').hidden=!branch;
+    if(!branch){displayedFork=null;return;}
+    if(displayedFork?.event===e.index)return;
+    displayedFork={event:e.index,branch};
+    const {a,b,actual,prior:usual,repetitions,index,priorMs,atMs}=branch;
+    const when=prior.fresh?'第一次出现不同走向':known?'这里走过两条路':'此前发现的分岔';
+    $('forkTitle').textContent=when+'　'+name(a)+' → '+name(b);
+    $('forkDetail').textContent='之前 '+repetitions+' 次都接着出现 '+name(usual)+'，第 '+index+' 幕却出现了 '+name(actual)+'。'+
+      (known&&!prior.fresh?'现在还没看到下一幕，需要重新判断。':'点时间，对照上一次和这一次。');
+    for(const [button,at,id] of [[$('branchPrior'),priorMs,usual],[$('branchActual'),atMs,actual]]){
+      const time=document.createElement('b');
+      time.textContent=clock(at);
+      button.replaceChildren('画面 '+name(id),time);
+      button.setAttribute('aria-current',String(e.atMs===at));
+    }
+  }
   function present(){
     const data=track[pos/step],e=data?.id?events[data.index-1]:undefined;
     $('seek').max=String(Math.max(step,frontier));$('seek').value=String(pos);
@@ -724,10 +838,11 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
       const pair=e.from?name(e.from)+' → '+name(e.id):name(e.id);
       if(e.verdict==='miss')text='上一幕预期会进入 '+name(e.expected)+'，实际出现 '+name(e.id)+'。相同上下文已有两种走向，下次会停猜。';
       else if(e.next)text='在此之前，'+pair+' 之后有 '+e.support+' 次都出现 '+name(e.next)+'。先记下这个预测，等下一幕再核对。';
-      else if(e.support>=2)text='此前在 '+pair+' 之后出现过不同画面，即使其中一种更常见，也不再猜。';
+      else if(byEvent[e.index-1].known||e.support>=2)text='此前在 '+pair+' 之后出现过不同画面。只看这两幕，无法确定接下来会发生什么。';
       else text=(e.verdict==='hit'?'这次猜对了。':'')+'过去在 '+pair+' 之后有 '+e.support+' 次可参考的相同走向。至少要两次一致才预测。';
     }else if(data)text=data.status==='uncertain'?'多种画面都相似，或已达到 64 种画面的记忆上限。这次不登记，也不跨过它继续预测。':'正在等画面稳定。短暂的过渡不会单独记成一个新画面。';
     $('explain').textContent=text;
+    presentFork(e);
     const selected=e?$('events').children[e.index-1]:null;
     if(focus!==selected){
       focus?.setAttribute('aria-current','false');focus=selected;
@@ -781,6 +896,9 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
               const thumb=document.createElement('canvas');thumb.width=320;thumb.height=180;
               drawSmall(thumb,canvas);thumbs.set(row.event.id,thumb);
             }
+            const fork=watch.observe(row.event);
+            if(fork)branches.push(fork);
+            byEvent.push({known:watch.peek(),fresh:fork,latest:branches.at(-1)});
             events.push(row.event);item(row.event);
           }
           counts[row.status]++;
@@ -817,6 +935,11 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     const m=events.filter(e=>e.verdict==='miss');
     if(m.length)jump((m.find(e=>e.atMs>pos)||m[0]).atMs);
   };
+  $('branchNext').onclick=()=>{
+    if(branches.length)jump((branches.find(b=>b.atMs>pos)||branches[0]).atMs);
+  };
+  $('branchPrior').onclick=()=>{if(displayedFork)jump(displayedFork.branch.priorMs);};
+  $('branchActual').onclick=()=>{if(displayedFork)jump(displayedFork.branch.atMs);};
   $('file').onchange=()=>{
     const f=$('file').files[0];$('file').value='';
     if(f)open(f);
@@ -824,7 +947,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
   $('download').onclick=()=>{
     if(active()||frontier<0)return;
     const result={schema:'reflexloop-observation-v1',source,sampleMs:step,throughMs:frontier,
-      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events};
+      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events,branches};
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
     link.download='reflexloop-observations.json';link.click();

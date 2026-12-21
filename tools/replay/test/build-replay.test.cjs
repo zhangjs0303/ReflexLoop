@@ -9,7 +9,7 @@ test('the downloadable file is identical to the local build and pins its scripts
   const html=fs.readFileSync(path.join(__dirname,'..','ReflexLoop-Replay.html'),'utf8').replace(/\r\n/g,'\n');
   assert.equal(html,render());
   const code=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),m=>m[1]);
-  assert.equal(code.length,4);
+  assert.equal(code.length,5);
   const hashes=code.map(src=>"'sha256-"+createHash('sha256').update(src).digest('base64')+"'");
   const policy=html.match(/Content-Security-Policy" content="([^"]+)"/)[1].split(/;\s*/);
   for(const rule of ["default-src 'none'","connect-src 'none'","media-src blob:","form-action 'none'",

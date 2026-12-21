@@ -1,5 +1,7 @@
 # 两屏之间 · Cue choice
 
+[**暂停本地选择与 Mac 预读**](ANTICIPATE.md) · 遇到已知分岔，单独交回原代理一轮。预测到熟悉画面时可提前做本机 OCR。
+
 **上一屏闪过一个图案，下一屏换成五个选项。当前画面相同，选哪一行取决于刚才看到的提示。**
 
 [两屏对照回放](Two-Screens.html) · [可运行的 Canvas 示例](demo.cjs) · [通用接口](index.cjs) · [Playwright 适配器](page.cjs) · [视觉教师适配器](teacher.cjs)
