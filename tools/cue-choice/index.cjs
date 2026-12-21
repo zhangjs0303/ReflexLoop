@@ -46,24 +46,28 @@ function stack(cue,current){
 }
 const {createGrounding}=require('./targets.cjs');
 function createCueRouter(config,excluded){
-  const c=data(config,['host','decide','checkOutcome','direct','auditEvery','shadowMatches','readTargets','pauseLocal']);
+  const c=data(config,['host','decide','checkOutcome','direct','auditEvery','shadowMatches','readTargets','pauseLocal','variantRecall']);
   const {host,decide,checkOutcome,readTargets,pauseLocal,direct=false,auditEvery=8,shadowMatches=2}=c;
   const guarded=Object.hasOwn(c,'pauseLocal');
   need(!guarded||typeof pauseLocal==='function'&&!isProxy(pauseLocal),'invalid-pause-hook');
   const named=Object.hasOwn(c,'readTargets');
   need(!named||typeof readTargets==='function'&&!isProxy(readTargets),'invalid-target-reader');
+  const useVariants=Object.hasOwn(c,'variantRecall');
+  need(!useVariants||(named&&c.variantRecall==='label-or-slot'&&!direct&&!excluded),'invalid-variant-config');
   need(host?.guardedInput===true&&host.reversibleSurface===true&&text(host.sessionKey)&&
     [host.capture,host.next,host.act,decide,checkOutcome].every(f=>typeof f==='function')&&
     typeof direct==='boolean'&&between(shadowMatches,2,16)&&between(auditEvery,2,64)&&
     !(direct&&(Object.hasOwn(c,'shadowMatches')||Object.hasOwn(c,'auditEvery'))),'invalid-cue-config');
   const owner=identity(host),gate=createGate(),bank=new Map();
+  const variants=useVariants?require('./variant-memory.cjs').createVariantMemory({shadowMatches,auditEvery}):null;
+  const effects=new Map();
   const totals={decisions:0,outcomeChecks:0,completed:0,localCompleted:0,evictions:0};
   if(named)totals.targetReads=0;
   let blocked=false,floor=0;
   function forget(){
     // The host must resolve any uncertain effect before this explicit reset.
     // A reset never makes an already spent capture valid again.
-    gate.idle();bank.clear();blocked=false;
+    gate.idle();bank.clear();blocked=false;variants?.reset();effects.clear();
   }
   function memory(id){
     let worker=bank.get(id);
@@ -92,7 +96,7 @@ function createCueRouter(config,excluded){
     return gate.exclusive(host,{timeoutMs,signal},async job=>{
       const win=armDispatch(job,dispatchWithinMs);
       let route='none',reason,crossed=false,attempted=false,decisionMs=0,outcomeMs=0,turn;
-      let pausedLocal=false;
+      let pausedLocal=false,evidence,variantMode;
       function guard(){
         win.guard();
         need(host.guardedInput===true&&host.reversibleSurface===true&&text(host.sessionKey)&&
@@ -115,7 +119,7 @@ function createCueRouter(config,excluded){
         need(before.version===cue.version+1,'missing-transition');
         const list=rgbPlane(before.png),{width,height}=list;
         need(first.height!==height||first.width!==width||!first.pixels.equals(list.pixels),'unchanged-view');
-        const joined=stack(first,list);
+        need(first.width===width&&first.height+height<=8192&&width*(first.height+height)<=4194304,'incompatible-frames');
         const id=key([owner,scope,goal,width,first.height,height]);
         guard();
         if(guarded&&!direct){
@@ -128,12 +132,14 @@ function createCueRouter(config,excluded){
           pausedLocal=pause;
           guard();same(current,before);
         }
-        const worker=pausedLocal?createAgentLoop({direct:true}):memory(id);
+        const byLabel=useVariants&&!pausedLocal;
+        const joined=byLabel?null:stack(first,list);
+        let inventory;
         // A proposed point is expressed only in the live viewport. The
         // virtual image is internal; it never expands the authorized area.
         async function press(proposal){
           guard();
-          const chosen=targeter?await targeter.locate(before,width,height,proposal):null;
+          const chosen=inventory?inventory.locate(proposal):targeter?await targeter.locate(before,width,height,proposal):null;
           const action=chosen?chosen.action:proposal;
           guard();
           const live=await read();
@@ -150,7 +156,7 @@ function createCueRouter(config,excluded){
           const after=pin(receipt);consume(after);
           const final=rgbPlane(after.png);
           need(final.width===width&&final.height===height&&!final.pixels.equals(list.pixels),'unexpected-effect');
-          const effect=stack(first,final);
+          const effect=byLabel?null:stack(first,final);
           guard();
           const start=performance.now();
           let accepted;
@@ -167,7 +173,7 @@ function createCueRouter(config,excluded){
           need(accepted===true,'outcome-rejected');
           const verified=await read();
           guard();same(receipt,after);same(verified,after);
-          return {proof:{after:effect,verified:true},action};
+          return {proof:{after:effect,verified:true},action,final,target:chosen?.target};
         }
         async function protect(fn){
           try{return await fn();}
@@ -175,26 +181,59 @@ function createCueRouter(config,excluded){
             const code=e?.code;
             reason=code==='cue-targets-rejected'?targeter?.stats().status:['invalid-current-point','bad-cue-request','authority-changed','frame-changed',
               'stale-version','invalid-frame','unexpected-effect','outcome-rejected','bad-png',
-              'point-not-permitted','incompatible-frames','pair-too-large'].includes(code)?code:'operation-interrupted';
+              'point-not-permitted','incompatible-frames','pair-too-large','invalid-variant-key',
+              'variant-effect-invalid','variant-effect-changed','variant-target-missing'].includes(code)?code:'operation-interrupted';
             throw e;
           }
         }
+        async function askTeacher(){
+          route='agent';
+          const top=encodePlane(first).png,bottom=encodePlane(list).png;
+          const view=Object.freeze({cue:isolate(top),png:isolate(bottom),goal,width,height});
+          guard();
+          const start=performance.now();totals.decisions++;
+          let answer;
+          try{
+            const result=decide(view,{signal:job.signal});
+            answer=isPromise(result)?await result:result;
+            need(view.cue.equals(top)&&view.png.equals(bottom),'frame-changed');
+          }
+          finally{decisionMs=performance.now()-start;}
+          guard();
+          return targeter?targeter.parse(answer):point(answer,width,height);
+        }
+        if(byLabel)return protect(async()=>{
+          inventory=await targeter.prepare(before,width,height);
+          guard();same(current,before);
+          const {variantKey}=require('./variant-key.cjs');
+          const variant=variantKey({context:id,cue:first,current:list,rows:inventory.rows});
+          guard();
+          const prior=effects.get(variant);
+          const slot=r=>r.x+','+r.y;
+          const remembered=prior&&inventory.rows.find(r=>r.text===prior.label);
+          need(!prior||remembered,'variant-target-missing');
+          // A label that has never moved is still explained by a fixed
+          // location. If they now disagree the agent must decide first.
+          const probe=!!prior&&!prior.moved&&slot(remembered)!==prior.slot;
+          const plan=variants.plan(variant,allowLocal&&!probe);
+          variantMode=probe&&plan.mode==='observe'&&allowLocal?'disambiguate':plan.mode;
+          const local=plan.mode==='local';
+          if(local)route='local';
+          const proposal=local?plan.prediction:await askTeacher();
+          if(!proposal)return {status:'stopped',reason:'agent-deferred'};
+          const {final,target}=await press(proposal);
+          guard();
+          const digest=require('./variant-effect.cjs').checkedEffect(list,final,target);
+          if(prior&&plan.prediction===target.text)need(digest===prior.digest,'variant-effect-changed');
+          guard();
+          // Commit learning only after job.io has also accepted the operation.
+          evidence={variant,plan,text:target.text,digest,slot:slot(target),probe};
+          return {status:'selected',reason:variantMode,audit:plan.mode==='audit'};
+        });
+        const worker=pausedLocal?createAgentLoop({direct:true}):memory(id);
         const result=await worker.run({scope:id,version:before.version,before:joined,
           perform:()=>protect(async()=>{
-            route='agent';
-            const top=encodePlane(first).png,bottom=encodePlane(list).png;
-            const view=Object.freeze({cue:isolate(top),png:isolate(bottom),goal,width,height});
-            guard();
-            const start=performance.now();totals.decisions++;
-            let answer;
-            try{
-              const result=decide(view,{signal:job.signal});
-              answer=isPromise(result)?await result:result;
-              need(view.cue.equals(top)&&view.png.equals(bottom),'frame-changed');
-            }
-            finally{decisionMs=performance.now()-start;}
-            guard();
-            const proposal=targeter?targeter.parse(answer):point(answer,width,height);
+            const proposal=await askTeacher();
             if(!proposal)return {action:{op:'stop'}};
             const {proof,action}=await press(proposal);
             return {...proof,action:{...action,y:first.height+action.y}};
@@ -211,6 +250,15 @@ function createCueRouter(config,excluded){
         if(blocked)turn={status:'handoff',reason:'needs-reset'};
         else{
           turn=await job.io(operation);
+          if(evidence){
+            guard();
+            const {variant,plan,text,digest,slot,probe}=evidence;
+            const receipt=variants.record(plan,text,route);
+            if(plan.mode==='learn')effects.set(variant,{digest,label:text,slot,moved:false});
+            if(receipt.counterexample)effects.delete(variant);
+            else if(probe&&route==='agent')effects.get(variant).moved=true;
+            turn={...turn,...receipt,moveConfirmed:effects.get(variant)?.moved??false};
+          }
           if(turn.status!=='selected'||turn.locked)blocked=true;
           if(turn.status==='selected'){
             totals.completed++;totals.localCompleted+=Number(route==='local');
@@ -224,10 +272,11 @@ function createCueRouter(config,excluded){
       const dispatch=win.close();
       const dispatched=dispatch.committedMs!==null;
       return Object.freeze({...turn,route,reason:reason??turn.reason,attempted,dispatched,dispatch,
-        ...(guarded?{pausedLocal}:{}),
+        ...(guarded?{pausedLocal}:{}),...(useVariants?{variantMode:pausedLocal?'paused':variantMode}:{}),
         ...(targeter?{grounding:targeter.stats()}:{}),pendingHost:job.pending(),decisionMs,outcomeMs,elapsedMs:performance.now()-job.start});
     });
   }
-  return Object.freeze({run,forget,counts:()=>Object.freeze({...totals,blocked,contexts:bank.size})});
+  return Object.freeze({run,forget,counts:()=>Object.freeze({...totals,blocked,contexts:bank.size,
+    ...(variants?{variants:variants.counts()}:{})})});
 }
 module.exports={createCueRouter};

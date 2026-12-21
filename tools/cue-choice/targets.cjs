@@ -87,8 +87,17 @@ function createGrounding({readTargets,guard,signal,counts,excluded}){
       catch(e){return fail(['ambiguous-label','overlap'].includes(e.status)?e.status:'invalid-inventory');}
     }finally{elapsedMs+=performance.now()-started;}
   }
-  async function locate(before,width,height,proposal){
+  async function prepare(before,width,height){
     const list=await read(before,width,height);
+    guard();
+    // The resolver owns the exact inventory used for lookup. The second
+    // read must match it and still happens immediately before dispatch.
+    return Object.freeze({rows:list,locate:proposal=>resolve(before,width,height,list,proposal)});
+  }
+  async function locate(before,width,height,proposal){
+    return (await prepare(before,width,height)).locate(proposal);
+  }
+  function resolve(before,width,height,list,proposal){
     guard();
     const named=typeof proposal==='string';
     const target=list.find(b=>named?b.text===proposal:inside(proposal,b));
@@ -103,6 +112,6 @@ function createGrounding({readTargets,guard,signal,counts,excluded}){
       status='matched';
     }});
   }
-  return Object.freeze({parse,locate,stats:()=>Object.freeze({status,reads,elapsedMs})});
+  return Object.freeze({parse,locate,prepare,stats:()=>Object.freeze({status,reads,elapsedMs})});
 }
 module.exports={createGrounding};

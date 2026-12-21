@@ -1,5 +1,9 @@
 # 两屏之间 · Cue choice
 
+[**按钮换了位置，还记得选什么吗？**](samples/variants.html) · [按提示和名称复用](VARIANTS.md)
+
+可选的 `variantRecall: 'label-or-slot'` 会保留两种解释。首次换位导致名称和位置不一致时，请教师判断。下面的旧例仍使用图案匹配。
+
 [**一张图能看出什么？**](samples/switch-one.html) · [在 Mac 上检查自己的 PNG](NAMED-TARGETS.md) · [用 Harness 只读确认开关状态](SWITCH-READER.md)
 
 [**重复请求与开关状态**](samples/switch-demo.html) · [四图核对](samples/switch-check.html) · [识字不足的样例](samples/switch-low.html) · [把开关验收接到代理](SWITCHES.md)

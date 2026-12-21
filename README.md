@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**按钮换了位置，还记得选什么吗？**](tools/cue-choice/samples/variants.html) · [使用条件和接入方法](tools/cue-choice/VARIANTS.md)
+
+下载 HTML 离线打开，比较第 9、10 轮。刚才的提示只差 16 个像素，当前菜单完全相同。两次本地选择都点到了各自从未使用过的位置。第 11 轮见到新提示，交回脚本教师，第 12 轮恢复。合成界面用真实 Apple Vision 识字和后台浏览器点击，未测在线模型速度。
+
 [**又到结算页，还能再点吗？**](tools/replay/ReflexLoop-Replay.html) · [示例和判断方法](tools/replay/README.md) · [接到 Mac 代理](tools/cue-choice/ANTICIPATE.md)
 
 下载 HTML，在本地打开，点「看结算示例」。第 12 幕的入场券消耗从 0 变成 8，缩略图依然命中 03。观察器圈出变化，Mac 适配器在同一组稳定图上暂停了本地选择。可以用自己的录像检查，不上传、不代点。示例画面为原创合成，未测游戏实机速度。

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'sha256-__HASH__';style-src 'unsafe-inline';img-src data:;connect-src 'none';base-uri 'none';form-action 'none';object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReflexLoop · 按钮换了位置，还记得选什么吗？</title>
+<style>
+:root{--ink:#131511;--muted:#565a51;--paper:#f6f6f2;--line:#c6cac0;--pink:#ff8bb4;--lime:#c3ff48;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0 auto;width:min(92%,1200px);font:16px/1.6 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif;color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+header,footer,.row,figcaption,.toggle,.stepbar,.tone,.facts,.facts div,.arrows{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,footer,.row,figcaption,.stepbar{justify-content:space-between}
+header{padding:15px 0;border-bottom:2px solid var(--ink)}
+header b{font-size:24px;line-height:1.4;letter-spacing:-.065em}
+header b span{font:600 13px var(--mono);margin-left:16px;border-left:1px solid var(--line);padding-left:16px;letter-spacing:0}
+header small,footer,.intro,.note,dt{color:var(--muted);font-size:14px}
+h1,h2,figure,p,dl,dd{margin:0}
+h1{font-size:clamp(26px,3.45vw,46px);line-height:1.24;letter-spacing:-.052em}
+h2{font-size:clamp(20px,2.15vw,29px);line-height:1.35;letter-spacing:-.04em}
+.heading{margin:23px 0 6px}
+#totals{font-size:15px}
+#totals b{font:600 18px var(--mono)}
+.intro{font-size:15px}
+button{font-family:inherit;font-size:14px;line-height:1.4;font-weight:600;background:transparent;color:inherit;cursor:pointer;min-height:34px;border-radius:0;border:1px solid var(--line);padding:6px 12px}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+button:disabled{opacity:.43;cursor:default}
+button:not(:disabled):hover{border-color:var(--ink)}
+button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+.agent{--tone:var(--pink)}.local{--tone:var(--lime)}
+nav{margin:17px 0 19px;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px}
+nav button{background:transparent;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;padding:7px 4px}
+nav b{font:600 19px/1.2 var(--mono)}
+nav span{font-size:12px;line-height:1.4}
+nav span:before{content:'';display:inline-block;width:9px;height:9px;margin-right:5px;background:var(--tone)}
+.stepbar{border-block:1px solid var(--ink);padding:10px 0}
+.tone{gap:12px}
+#mode{font-size:14px;background:var(--tone);padding:3px 9px}
+.arrows{gap:6px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+figure{min-width:0}
+figcaption{min-height:53px;font-size:15px;font-weight:600}
+figcaption small{font:500 13px var(--mono);color:var(--muted)}
+.toggle{gap:0}
+.toggle button{padding:4px 12px;min-height:30px;font-size:13px}
+.toggle button+button{border-left:0}
+.view{position:relative;overflow:hidden;border:1px solid var(--line);background:#e2e4dc}
+img{width:100%;aspect-ratio:16/9;display:block}
+#lens{position:absolute;left:7%;top:44%;width:47%;border:1px solid var(--pink);background:#101213}
+#spot{position:absolute;left:70%;top:56.4%;width:17.5%;height:7.5%;outline:1px solid var(--pink)}
+#cursor{position:absolute;display:grid;place-items:center;width:5%;min-width:17px;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;border:2px solid var(--ink);outline:2px solid var(--pink);pointer-events:none}
+#cursor:before{content:'';width:23%;aspect-ratio:1;background:var(--pink);outline:1px solid var(--ink);border-radius:50%}
+.result{margin:14px 0}
+#reason{flex:1 1 460px;font-size:16px}
+#compare{font-weight:600}
+.facts{gap:10px 32px;padding:11px 0;border-block:1px solid var(--line)}
+.facts div{gap:7px}
+dd{font-size:15px;font-weight:600}
+#xy,#clicks{font:600 15px var(--mono)}
+details{padding:10px 0;font-size:14px}
+summary{cursor:pointer;font-weight:600}
+#events{font:13px/1.7 var(--mono);white-space:pre-wrap;margin:5px 0 0}
+.note{margin-bottom:16px}
+footer{border-top:1px solid var(--ink);padding:15px 0 22px;font-size:13px}
+@media(max-width:1040px){nav{grid-template-columns:repeat(6,1fr)}nav button{flex-direction:row;gap:9px}nav b{font-size:16px}.facts{gap:8px 21px}}
+@media(max-width:800px){header small{display:none}.heading{margin-top:16px}.grid{grid-template-columns:1fr;gap:4px}figcaption{min-height:44px}.result{gap:8px}.intro,.note,#reason{font-size:14px}.stepbar{gap:8px}.arrows{gap:5px}.arrows button{padding:4px 8px}nav{gap:4px;margin:13px 0}nav button{flex-direction:column;gap:2px;padding:5px 1px}.facts{display:grid;grid-template-columns:1fr 1fr}.facts div{gap:5px}.facts div:first-child{grid-column:1 / -1}}
+@media(max-width:490px){nav span:before{width:6px;height:6px;margin-right:3px}nav span{font-size:11px}.tone{gap:7px}.stepbar .arrows{width:100%;display:grid;grid-template-columns:1fr 1fr}#mode{font-size:13px}.facts{gap:8px}header b span{padding-left:11px;margin-left:11px}#totals{font-size:14px}#totals b{font-size:16px}figcaption{font-size:14px}.toggle button{padding:5px 8px}}
+@media(max-width:345px){nav span:before{display:block;width:90%;height:3px;margin:0 auto 2px}h1{font-size:24px}.facts div{flex-direction:column;align-items:flex-start;gap:1px}}
+</style>
+</head>
+<body>
+<header><b>ReflexLoop<span>VISUAL RECALL</span></b><small>离线回放　/　合成赛后界面　/　真实浏览器输入</small></header>
+<main>
+<div class="row heading"><h1>按钮换了位置，还记得选什么吗？</h1><div id="totals"></div></div>
+<p class="intro">先看结算页，再选预览。消耗 0 张看回放 REPLAY，消耗 8 张查票券 TICKETS，出现确认弹窗则看圈速 LAPS。</p>
+<nav id="steps" aria-label="选择操作轮次"></nav>
+<div class="stepbar">
+<div class="tone" aria-live="polite"><h2 id="headline"></h2><b id="mode"></b></div>
+<div class="arrows"><button type="button" id="prev">← 上一轮</button><button type="button" id="next">下一轮 →</button></div>
+</div>
+<div class="grid">
+<figure><figcaption>刚才看到的结算页<div class="toggle"><button id="enlarge" type="button" aria-pressed="true">放大消耗</button></div></figcaption><div class="view"><img id="cue" width="960" alt="本轮选择之前出现的结算提示"><div id="spot" hidden></div><canvas id="lens" hidden width="168" height="40" aria-label="结算数字原图局部放大"></canvas></div></figure>
+<figure><figcaption>这一轮的预览选项<div class="toggle" role="group" aria-label="核对点击前后的变化"><button type="button" id="before">点击前</button><button type="button" id="after">点击后</button></div></figcaption>
+<div class="view"><img id="choice" width="960" alt="浏览器当前选项"><i id="cursor" hidden aria-hidden="true"></i></div></figure>
+</div>
+<div class="row result"><p id="reason"></p><button type="button" id="compare" hidden></button></div>
+<dl class="facts">
+<div><dt>点击坐标</dt><dd id="xy"></dd></div><div><dt>授权</dt><dd id="grant"></dd></div>
+<div><dt>发出点击</dt><dd id="dispatch"></dd></div><div><dt>收到点击</dt><dd id="clicks"></dd></div>
+<div><dt>独立验收</dt><dd id="accepted"></dd></div>
+</dl>
+<details><summary>查看本轮鼠标事件与全程识字次数</summary><pre id="events"></pre><p id="ocr"></p></details>
+<p class="note">粉圈标出实际落点。放大框只用于回看。本例中，脚本教师根据图像给出名称，Apple Vision 在本机识字，后台浏览器实际点击。只切换可逆预览，不消耗票券。未连接真实游戏或在线模型，不能由此推算模型提速。</p>
+</main>
+<footer><span>ReflexLoop　/　两屏选择回放</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+<script>
+'use strict';
+const data=__TRACE__;
+const {steps,pictures}=data;
+const el=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const actor=s=>s.route==='local'?'本地':'原代理';
+const notes={
+ learn:['首次学习','这个组合还没有可用记录。先由原代理选择，验收通过后记下目标名称。'],
+ shadow:['旁观核对','本地先预测选项，原代理独立选择。只有实际结果通过验收，才把这次核对计入学习。'],
+ local:['本地选择','本地认出了前一屏和这一组选项，按名称重新定位。点击前还要核对当前的按钮和操作权限。'],
+ disambiguate:['换位核对','按钮第一次换位时，原来的位置和记住的名称指向了不同选项。请原代理来判断该跟哪一个。'],
+ audit:['定期抽查','这轮交给原代理独立选择，对照已经学会的判断。'],
+ observe:['继续旁观','本轮由原代理做决定，本地只核对已有记录。'],
+ conflict:['记录冲突','同一组合曾出现不同结果，本地暂停复用。'],
+ capacity:['仅原代理','本地记录已满，这个组合仍由原代理处理。'],
+ paused:['暂停复用','当前画面需要重新判断，已交给原代理。']
+};
+const nav=el('steps');
+const local=steps.filter(s=>s.route==='local').length;
+for(const [value,label] of [[steps.length,' 轮　'],[local,' 次本地　'],[steps.length-local,' 次原代理']]){
+ const n=document.createElement('b');n.textContent=value;el('totals').append(n,label);
+}
+const shot=i=>'data:image/png;base64,'+pictures[i];
+const click=s=>s.taps.find(t=>t.type==='click');
+const yn=ok=>ok===true?'是':'否';
+let index=0,showAfter=true,zoom=true;
+function crop(){
+ const c=el('lens'),img=el('cue');
+ const dialog=steps[index].target==='LAPS';
+ el('enlarge').disabled=dialog;
+ el('enlarge').setAttribute('aria-pressed',String(!dialog&&zoom));
+ c.hidden=el('spot').hidden=dialog||!zoom||!img.complete||!img.naturalWidth;
+ if(!c.hidden)c.getContext('2d').drawImage(img,672,305,168,40,0,0,168,40);
+}
+el('cue').onload=crop;
+el('enlarge').onclick=()=>{zoom=!zoom;crop();};
+function compareView(after){
+ showAfter=after;
+ const s=steps[index];
+ el('before').setAttribute('aria-pressed',String(!after));
+ el('after').setAttribute('aria-pressed',String(after));
+ el('choice').src=shot(after?s.after:s.before);
+ el('choice').alt='第 '+(index+1)+' 轮点击'+(after?'后':'前')+'的预览选项';
+}
+function show(i){
+ if(i<0||i>=steps.length)return;
+ index=i;
+ const s=steps[i],hit=click(s);
+ [...nav.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ el('prev').disabled=i===0;el('next').disabled=i===steps.length-1;
+ el('headline').textContent='第 '+pad(i+1)+' 轮　'+s.target;
+ const [mode,description]=notes[s.mode]||['原代理判断','本轮由原代理选择。'];
+ el('mode').textContent=mode;el('mode').className=s.route==='local'?'local':'agent';
+ const image=el('cue'),src=shot(s.cue);
+ image.src=src;
+ el('lens').hidden=el('spot').hidden=true;
+ // Decode before presenting the magnification. A late load from an
+ // earlier navigation must never paint its crop on the current step.
+ if(image.complete&&image.naturalWidth)crop();
+ if(typeof image.decode==='function')image.decode().then(()=>{
+   if(index===i&&image.src===src)crop();
+ },()=>{});
+ compareView(showAfter);
+ const cursor=el('cursor');
+ cursor.hidden=!hit;
+ if(hit){cursor.style.left=hit.x/960*100+'%';cursor.style.top=hit.y/540*100+'%';}
+ el('xy').textContent=hit?'('+hit.x+', '+hit.y+')':'—';
+ el('grant').textContent=yn(s.granted);el('dispatch').textContent=yn(s.dispatched);
+ el('clicks').textContent=String(s.taps.filter(t=>t.type==='click').length);
+ el('accepted').textContent=s.accepted?'通过':'未通过';
+ el('events').textContent=s.taps.map(t=>t.type+'  ('+t.x+', '+t.y+')  isTrusted='+t.trusted).join('\n')||'本轮没有鼠标事件';
+ el('reason').textContent=description;
+ const other=hit?steps.findIndex((t,j)=>j<i&&t.target===s.target&&click(t)&&(click(t).x!==hit.x||click(t).y!==hit.y)):-1;
+ const button=el('compare');
+ button.hidden=other<0;
+ if(other>=0){button.textContent='对照第 '+pad(other+1)+' 轮的同名选项';button.onclick=()=>show(other);}
+}
+steps.forEach((s,i)=>{
+ const button=document.createElement('button'),n=document.createElement('b'),tag=document.createElement('span');
+ n.textContent=pad(i+1);tag.textContent=actor(s);button.type='button';
+ button.append(n,tag);button.className=s.route==='local'?'local':'agent';
+ button.title='第 '+(i+1)+' 轮 · '+actor(s)+' · '+s.target;
+ button.onclick=()=>show(i);nav.append(button);
+});
+el('ocr').textContent='全部 '+steps.length+' 轮共调用 Apple Vision '+data.scans+' 次，复用识字结果 '+data.reused+' 次。';
+el('before').onclick=()=>compareView(false);
+el('after').onclick=()=>compareView(true);
+el('prev').onclick=()=>show(index-1);
+el('next').onclick=()=>show(index+1);
+show(Math.max(0,steps.findIndex(s=>s.route==='local')));
+</script>
+</body>
+</html>
