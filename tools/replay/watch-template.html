@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src __HASHES__; style-src 'unsafe-inline'; connect-src 'none'; media-src blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ReflexLoop · 单窗口观察</title>
+<style>
+:root{--ink:#111310;--quiet:#575a53;--line:#c6c9be;--paper:#f6f6f2;--green:#c3ff42;--pink:#ff89b2;--neutral:#e8e9e4;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0 auto;width:min(92%,1280px);background:var(--paper);color:var(--ink);font:16px/1.6 'Helvetica Neue','PingFang SC','Microsoft YaHei',Arial,sans-serif;-webkit-font-smoothing:antialiased}
+header,nav,footer,.line,.bar,.tools,.title,.meta,.stats,.readout,.heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,.line,.bar,.title,.heading,.readout,.stats{justify-content:space-between}
+header{padding:17px 0;border-bottom:2px solid var(--ink)}
+.logo{font:800 25px/1.2 'Helvetica Neue',Arial,sans-serif;letter-spacing:-.065em}
+.logo small{font:600 14px var(--mono);letter-spacing:.05em;margin-left:16px;border-left:1px solid var(--line);padding-left:16px}
+button{appearance:none;background:transparent;color:inherit;line-height:1.45;font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;border:1px solid var(--ink);border-radius:0;min-height:41px;padding:8px 17px}
+button:hover:not(:disabled){background:var(--green);color:var(--ink)}
+button:focus-visible,summary:focus-visible,#preview:focus-visible{outline:3px solid #3658dc;outline-offset:4px}
+button:disabled{cursor:default;color:#767973;border-color:#cccfc8}
+#connect,#start{background:var(--ink);color:white}
+#connect:not(:disabled):hover,#start:not(:disabled):hover{background:var(--green);color:var(--ink)}
+#stop{background:var(--pink)}
+.title{padding:26px 0 22px;align-items:flex-end}
+h1,h2,p,dl,dd,ul,figure{margin:0}
+h1{font-size:clamp(1.75rem,3.24vw,3rem);line-height:1.22;letter-spacing:-.05em}
+h2{font-size:16px;line-height:1.4}
+.title p,.hint,.sub,dt,footer,summary,.meta,#region{font-size:14px;color:var(--quiet)}
+.title p{margin-top:8px}
+#phase{padding:4px 11px;background:var(--neutral);font-weight:650;font-size:14px}
+body[data-mode=live] #phase{background:var(--green)}
+body[data-mode=preview] #phase,body[data-mode=asking] #phase{background:var(--pink)}
+.desk{display:grid;grid-template-columns:minmax(0,1.86fr) minmax(320px,1fr);gap:34px}
+.desk>*{min-width:0}
+.bar{border-top:1px solid var(--ink);min-height:44px;padding:7px 0;font-size:14px}
+.mono,#clock,#rate,#next,.id,.tick{font-family:var(--mono)}
+#clock{font-size:15px}
+.frame{position:relative;background:#111}
+canvas{display:block;width:100%;aspect-ratio:16/9}
+#preview{outline-offset:2px}
+body[data-mode=preview] #preview{cursor:crosshair;touch-action:none}
+#selection,#lastChange{position:absolute;pointer-events:none;outline:1px solid #080808;border:2px solid var(--green)}
+#lastChange{border-color:var(--pink);width:5%;height:8%}
+#review{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:clamp(16px,4vw,62px);background:#101213;color:var(--paper);line-height:1.5}
+#review h2{color:var(--green);font-size:clamp(13px,1.25vw,19px)}
+#review b{font-size:clamp(19px,2.5vw,39px);line-height:1.2;margin:3% 0;letter-spacing:-.04em}
+#review p{max-width:34em;color:#d9dcd5;font-size:clamp(13px,1.15vw,18px)}
+.tools{margin-top:11px;gap:8px;justify-content:space-between}
+#whole,.small{min-height:32px;padding:5px 11px;font-size:13px}
+#instruction{font-size:14px;color:var(--quiet);margin-top:9px;min-height:3.2em}
+aside{display:flex;flex-direction:column}
+#state{font-size:14px}
+.readout{align-items:baseline;border-bottom:1px solid var(--line);padding:9px 0 15px}
+.id{font-size:clamp(4.35rem,7.5vw,7.1rem);font-weight:550;line-height:1;letter-spacing:-.08em}
+#familiar{font-size:15px;margin-left:auto}
+#callout{padding:15px 16px;background:var(--neutral);margin:16px 0 12px}
+#callout[data-tone=warn]{background:var(--pink)}
+#callout[data-tone=seen]{background:var(--green)}
+#result{font-size:20px;font-weight:650;line-height:1.35}
+#reason{font-size:15px;line-height:1.55;margin-top:5px}
+.forecast{font-size:15px;margin-bottom:18px}
+#next{font-size:19px;font-weight:650}
+.stats{margin-top:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:14px 0;border-block:1px solid var(--line)}
+.stats dd{font:600 clamp(25px,2.3vw,36px)/1.36 var(--mono);letter-spacing:-.055em}
+aside .sub{margin-top:12px}
+section.history{margin:18px 0 20px;padding:13px 0 15px;border-block:1px solid var(--ink)}
+#recent{display:flex;gap:6px;overflow:auto;list-style:none;padding:10px 0 4px;min-height:76px}
+#recent li{min-width:78px;padding:6px 9px;flex:1;border:1px solid var(--line);font:600 20px/1.25 var(--mono)}
+#recent small{display:block;font:400 12px/1.6 var(--mono);white-space:nowrap}
+#recent li.issue{border-color:var(--ink);background:var(--pink)}
+#recent li.now:not(.issue){background:var(--ink);color:white}
+#recent p{align-self:center}
+#log{list-style:none;font-size:14px;display:grid;gap:5px;padding:0}
+#log li{display:flex;gap:12px;align-items:baseline}
+.tick{font-size:13px;white-space:nowrap}
+#log:not(:empty){border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+details{margin:16px 0 22px}
+summary{font-weight:600;cursor:pointer;color:var(--ink)}
+.guide{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;font-size:14px;color:var(--quiet);padding-top:14px}
+.guide b{display:block;color:var(--ink);margin-bottom:4px}
+footer{border-top:1px solid var(--line);padding:15px 0 20px;font-size:13px}
+@media(max-width:970px){.desk{grid-template-columns:minmax(0,1.55fr) minmax(298px,1fr);gap:20px}.title{padding:19px 0}.id{font-size:68px}#result{font-size:18px}#callout{margin:12px 0;padding:12px}#reason{font-size:14px}.stats{padding:9px 0}}
+@media(max-width:790px){.desk,.guide{grid-template-columns:1fr;gap:14px}.title{gap:10px}.readout{padding:0 0 10px}.id{font-size:56px}.stats{margin-top:0}#instruction{min-height:0}.bar{min-height:36px}.forecast{margin-bottom:12px}aside .sub{margin-top:8px}}
+@media(max-width:540px){button{font-size:14px;min-height:39px;padding:8px 12px}header{padding:12px 0}nav{width:100%;gap:8px}nav button{flex:1}.title p,.sub,.hint,#instruction,.tools,#region,dt{font-size:13px}.title{padding:16px 0}#phase{font-size:13px}#familiar{font-size:14px}#log li{gap:8px}.heading{gap:7px}.small{padding:6px 9px}.bar{gap:5px}#recent{gap:4px}#recent li{min-width:66px;padding:5px}.stats{gap:4px}.logo{font-size:22px}}
+</style>
+</head>
+<body data-mode="idle">
+<header><div class="logo">ReflexLoop<small>WATCH</small></div><nav aria-label="画面来源">
+<button id="demo">播放合成示例</button><button id="connect">选择窗口</button><button id="start" hidden>开始观察</button><button id="stop" hidden>结束共享</button>
+</nav></header>
+<main>
+<div class="title"><div><h1>这一幕，和上次一样吗？</h1><p>观察重复画面，标出变化和分岔。只在本机处理，不录音、不代点。</p></div><span id="phase">尚未连接</span></div>
+<div class="desk">
+<section aria-label="图像预览">
+<div class="bar"><b id="source">合成示例 · 静帧</b><span id="clock">00:00.0</span></div>
+<div class="frame"><canvas width="960" height="540" id="preview" tabindex="0" aria-label="单窗口预览。预览期间可以拖动框选区域，也可使用整个窗口。"></canvas><div id="selection" hidden></div><div id="lastChange" hidden></div>
+<div id="review" hidden><h2 id="scope"></h2><b id="outcome"></b><p id="example"></p></div></div>
+<div class="tools"><span id="region">整个窗口</span><button id="whole" hidden>恢复整窗</button><span class="meta" id="rate">无输入</span></div>
+<p id="instruction"></p>
+</section>
+<aside aria-label="本地观察结果">
+<div class="bar"><b>当前画面编号</b><span id="state">等待开始</span></div>
+<div class="readout"><b class="id" id="current">—</b><span id="familiar">尚未登记画面</span></div>
+<div id="callout" role="status" aria-live="polite" data-tone="plain"><div id="result"></div><p id="reason"></p></div>
+<div class="line forecast"><span>下一幕预测</span><span id="next">—</span></div>
+<dl class="stats"><div><dt>有效采样</dt><dd id="samples">0</dd></div><div><dt>稳定画面</dt><dd id="eventsCount">0</dd></div><div><dt>变化提醒</dt><dd id="alertCount">0</dd></div></dl>
+<p class="sub" id="coverage">画面稳定后才编号。编号相同也可能需要重新判断。</p>
+</aside>
+</div>
+<section class="history"><div class="heading"><h2>最近出现的画面</h2><div class="line"><button class="small" id="download" disabled>导出数字记录</button><button class="small" id="clear" disabled>清空</button></div></div>
+<ul id="recent" aria-label="近期画面与时间"></ul>
+<ul id="log" aria-label="最近的提醒"></ul>
+</section>
+<details><summary>会保存哪些内容？为什么有时认不出画面？</summary>
+<div class="guide">
+<p><b>01　由你选择窗口</b>仅接受浏览器明确标为窗口的无声来源。先选窗口，再框选需要观察的部分。预览期间整窗已经共享，框外仍可能含有私人内容。开始前请隐藏聊天和账号信息。</p>
+<p><b>02　按新帧核对</b>每次最多观察五分钟。连续至少四帧、跨度达到 300 毫秒后才可能编号。画面动画、光标和网络延迟都可能干扰判断。只观察框选区域会漏掉框外变化。</p>
+<p><b>03　保留时间记录</b>停止时释放视频轨道，清除图像和画面记忆。页面保留本次的时间、编号、局部位置和计数，清空或关闭即可丢弃。不会向外部模型发图，导出文件仍可能透露操作习惯。</p>
+</div></details>
+</main><footer><span>ReflexLoop　/　单窗口观察</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+__SCRIPTS__
+</body></html>

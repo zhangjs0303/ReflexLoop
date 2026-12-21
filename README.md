@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**这一幕，和上次一样吗？**](tools/replay/ReflexLoop-Watch.html) · [单窗口观察和复盘](tools/replay/WATCH.md)
+
+下载 HTML 在本机打开。先播放 30 秒合成示例，看第 12 幕为什么编号猜对了仍需重新核对。也可以手动选择单个窗口，框住需要观察的区域，照常操作。页面只在本地观察，不发出点击。结束后可导出不带画面的数字记录。
+
 [**按钮换了位置，还记得选什么吗？**](tools/cue-choice/samples/variants.html) · [使用条件和接入方法](tools/cue-choice/VARIANTS.md)
 
 下载 HTML 离线打开，比较第 9、10 轮。刚才的提示只差 16 个像素，当前菜单完全相同。两次本地选择都点到了各自从未使用过的位置。第 11 轮见到新提示，交回脚本教师，第 12 轮恢复。合成界面用真实 Apple Vision 识字和后台浏览器点击，未测在线模型速度。
