@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';img-src data:;script-src 'sha256-__DIGEST__';base-uri 'none';form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReflexLoop · 两屏之间</title>
+<style>
+:root{--ink:#151614;--grey:#5c6057;--line:#c5c9be;--paper:#f7f7f4;--lime:#bdff42;--pink:#ff89b5;--sans:'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif;--mono:'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}
+body{font:16px/1.65 var(--sans);background:var(--paper);color:var(--ink);margin:0}
+main,header,footer{width:min(1160px,92%);margin:auto}
+header,.intro,.controls,.source,.explain,footer{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{padding:19px 0;border-bottom:2px solid}
+header strong{font-size:24px;line-height:1.2;letter-spacing:-1.2px}
+header span,footer{color:var(--grey);font-size:13px}
+header b{font:600 13px var(--mono);padding-left:16px;margin-left:16px;border-left:1px solid var(--line)}
+h1,h2,p,figure{margin:0}
+.intro{padding:29px 0 23px;align-items:flex-end}
+h1{font-weight:700;font-size:clamp(22px, min(7.1vw, 45px), 45px);letter-spacing:-.055em;line-height:1.28}
+.intro p{color:var(--grey);padding-top:9px;font-size:15px}
+button{font:600 14px/1.35 var(--sans);border:1px solid var(--ink);color:inherit;border-radius:0;padding:10px 15px;cursor:pointer;background:transparent}
+button:hover{background:#e1e3db}
+button:focus-visible{outline:3px solid #3756de;outline-offset:3px}
+[aria-pressed=true],button[aria-pressed=true]:hover{background:var(--ink);color:white}
+#hide{background:var(--lime);color:var(--ink);min-width:158px}
+#hide[aria-pressed=true]{background:var(--pink)}
+.controls{border-top:1px solid;padding:13px 0;flex-wrap:wrap}
+.controls h2{font-size:16px}
+.controls small,.note,summary,figcaption{font-size:13px;color:var(--grey)}
+#cases{display:flex;gap:6px;flex-wrap:wrap}
+#cases button{min-width:47px;padding:9px 12px;font-family:var(--mono)}
+#cases #duo{font-family:var(--sans)}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+#stage.single{grid-template-columns:minmax(0,680px);justify-content:center}
+section.show{background:white;min-width:0;border-top:2px solid var(--ink);border-bottom:1px solid var(--line)}
+.source{padding:12px 17px;gap:8px;border-bottom:1px solid #ddd}
+.source h2{font:650 19px var(--mono);letter-spacing:-.055em}
+.source span{font-size:14px;font-weight:600}
+.source span b{padding:3px 8px;background:var(--lime);font:600 13px var(--sans)}
+.source span.agent b{background:var(--pink)}
+.process{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:15px}
+figure{min-width:0}
+figcaption{text-align:center;margin:0 0 9px;font-size:14px}
+.shot{position:relative;display:block;width:100%;aspect-ratio:224/288;overflow:hidden;border:1px solid #d9dbd4;background:#fff}
+.shot img{display:block;width:100%}
+.zoom img{position:absolute;width:430.77%;left:-225%;top:-46%;image-rendering:pixelated}
+.zoom:after{content:"局部放大";position:absolute;left:0;bottom:9px;right:0;text-align:center;color:var(--grey);font-size:12px}
+.hidden .cue img,.hidden .zoom:after{display:none}
+.hidden .cue{background:#e9eae6;display:grid;place-content:center}
+.hidden .cue:before{content:'?';font:600 45px var(--mono);color:#787b73}
+input{accent-color:var(--ink);vertical-align:middle;width:16px;height:16px;margin:0 7px 1px 0}
+label{cursor:pointer;white-space:nowrap;font-weight:500}
+.press{position:absolute;width:10%;aspect-ratio:1;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:var(--lime);border:2px solid var(--ink);outline:1px solid white}
+.result{padding:0 17px 13px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.result b{font-size:21px;letter-spacing:-.025em}
+.result small{font:500 13px var(--mono);color:var(--grey)}
+.note{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0 18px}
+.explain{gap:24px;border-top:1px solid var(--ink);padding:18px 0;align-items:flex-start}
+.explain h2{font-size:20px;letter-spacing:-.035em;min-width:200px}
+.explain p{font-size:15px;flex:1}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.summary p{border-top:1px solid var(--line);font-size:14px;padding-top:10px;color:var(--grey)}
+.summary b{font-size:16px;color:var(--ink);display:block;margin-bottom:3px}
+details{margin:20px 0}
+summary{cursor:pointer;font-weight:600}
+details p{max-width:850px;font-size:14px;color:var(--grey);margin-top:10px;overflow-wrap:anywhere}
+code{font:12px/1.5 var(--mono)}
+footer{padding:15px 0 26px;border-top:1px solid var(--line);flex-wrap:wrap}
+@media(max-width:940px){#stage{gap:12px}.process{padding:10px;gap:6px}.source,.result{padding:12px}.result b{font-size:18px}.result small{font-size:12px}.intro{align-items:flex-start;flex-direction:column}.controls{gap:10px}.source h2{font-size:17px}}
+@media(max-width:760px){#stage,.summary{grid-template-columns:minmax(0,1fr)}.summary{gap:10px}.intro{padding:18px 0}.intro p,.explain p{font-size:14px}header b{display:none}header span{font-size:12px}header strong{font-size:21px}.explain{display:block}.explain h2{padding-bottom:6px}#cases{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));width:100%;gap:4px}#cases #duo{grid-column:1/-1}#cases button{min-width:0;padding:8px 3px}.note{align-items:flex-start;flex-direction:column}.source,.result{padding:9px 12px}figcaption{font-size:13px}.result{flex-wrap:wrap}.result b{font-size:16px}}
+</style></head>
+<body>
+<header><strong>ReflexLoop<b>CUE / CHOICE</b></strong><span>离线回放　·　合成 Canvas</span></header>
+<main>
+<div class="intro"><div><h1>列表没变，为什么换了一行？</h1><p>先看一眼提示图案。等提示消失，再从五行里选出它。第 6、7 次的列表一模一样。</p></div>
+<button id="hide" aria-pressed="false">遮住上一屏</button></div>
+<div class="controls"><h2>回看实际操作</h2><div id="cases"><button id="duo">对比 06 和 07</button></div></div>
+<div id="stage"></div>
+<div class="note"><label><input type="checkbox" id="full">查看完整提示屏</label><span>绿色圆点标出实际点击坐标，蓝色高亮来自点击后的浏览器截图。</span></div>
+<div class="explain"><h2 id="insight"></h2><p id="why" aria-live="polite"></p></div>
+<div class="summary">
+<p><b>01–02　看脚本教师怎么选</b>教师只收到两张截图和任务要求。学习器根据操作前后的变化找到选中行。</p>
+<p><b>03–04　先预测，再对答案</b>本地先猜一次，由教师实际操作。连续两次在新图案上通过核验，才开放本地选择。</p>
+<p><b>05–08　独立完成四次点击</b>四次都没有调用教师。每次仍要验证鼠标事件和选中结果。本例没有测量真实模型的速度。</p>
+</div>
+<details><summary>证据与限制</summary><p>第 6 和第 7 次的列表 PNG 在生成回放时已逐字节比对。原文件的 SHA-256 为 <code id="digest"></code>。演示共保留 8 组截图和点击记录。每次都在离线 Chromium 中核对了鼠标按下、松开和点击事件，结果与指定的那一行吻合。</p>
+<p>同一张图对应两个不同答案。只看当前图且不带任何历史的确定性策略，在这两次里至多能答对一次。另有配套测试让两份记忆经历完全一样的练习，随后仅换掉上一屏，选择也随之改变。利用历史还可以有其他做法。示例采用可重复的脚本教师和受控的翻页时机，宿主知道何时切屏，并独立验收。不代表已经识别实际游戏，也不能推出真实模型的净提速。</p></details>
+</main>
+<footer><span>ReflexLoop　/　两屏之间</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+<script>
+'use strict';
+const record=__RECORD__;
+const $=id=>document.getElementById(id),num=n=>String(n).padStart(2,'0');
+let selected=0;
+function panel(s){
+  const el=document.createElement('section');el.className='show';
+  const role=s.route==='local'?'本地执行':s.shadow?'教师执行 · 核对通过':'教师执行 · 学习';
+  el.innerHTML='<div class="source"><h2>'+num(s.n)+' / 08</h2><span class="'+s.route+'"><b>'+role+'</b></span></div>'+
+    '<div class="process"></div><div class="result"><b>选中第 '+s.row+' 行</b><small>('+112+', '+s.y+')　✓ 通过验收</small></div>';
+  for(const [id,desc,category] of [[s.a,'上屏提示','cue'],[s.b,'当前列表','list'],[s.c,'实际结果','after']]){
+    const fig=document.createElement('figure');
+    const label=document.createElement('figcaption');label.textContent=desc;
+    const shot=document.createElement('div');
+    shot.className='shot '+category+(category==='cue'&&!$('full').checked?' zoom':'');
+    const img=new Image();img.src='data:image/png;base64,'+record.pictures[id];img.alt=desc;
+    shot.append(img);
+    if(category==='after'){
+      const dot=document.createElement('i');dot.className='press';dot.style.top=(100*s.y/288)+'%';shot.append(dot);
+    }
+    fig.append(label,shot);el.querySelector('.process').append(fig);
+  }
+  return el;
+}
+function show(n){
+  selected=n;
+  const mask=$('hide').getAttribute('aria-pressed')==='true';
+  $('stage').className=(n?'single':'')+(mask?' hidden':'');
+  $('stage').replaceChildren(...(n?[record.steps[n-1]]:record.steps.slice(5,7)).map(panel));
+  for(const [i,b] of Array.from($('cases').children).entries())b.setAttribute('aria-pressed',String(n===i));
+  $('insight').textContent=n?'第 '+n+' 次操作':mask?'只看列表，信息够吗？':'有用的线索留在了上一屏';
+  const s=n&&record.steps[n-1];
+  $('why').textContent=n?(s.route==='local'?'上一屏的图案决定哪一行合适。当前列表上，本地给出第 '+s.row+' 行并接受了独立检查。':s.shadow?'本地预测与教师的选择在新图案上吻合。本次仍由脚本教师点击。':'这次由脚本教师执行。系统只在确认选择生效且选对之后，才把这条记录用于学习。'):
+    mask?'两张列表的 PNG 逐字节相同。没有历史信息，固定策略在这两次中最多只能选对一次。遮挡只改变回放显示，不会重跑代理。':
+    '第 6 次选第 1 行，第 7 次选第 4 行。两次都没问教师。遮住提示，再看两张列表，你还能判断该选哪行吗？';
+}
+for(let i=1;i<=8;i++){
+  const b=document.createElement('button');
+  b.textContent=num(i);b.onclick=()=>show(i);$('cases').append(b);
+}
+$('duo').onclick=()=>show(0);
+$('hide').onclick=()=>{
+  const hide=$('hide').getAttribute('aria-pressed')==='false';
+  $('hide').setAttribute('aria-pressed',String(hide));
+  $('hide').textContent=hide?'重新显示上一屏':'遮住上一屏';
+  $('full').disabled=hide;show(selected);
+};
+$('full').onchange=()=>show(selected);
+$('digest').textContent=record.identity;
+show(0);
+</script>
+</body></html>

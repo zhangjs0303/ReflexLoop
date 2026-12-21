@@ -1,0 +1,14 @@
+'use strict';
+// Use the adjacent source tree. No registry lookup or external tools.
+// Public checkouts have vision/; in the full developer tree it is kit/.
+const path=require('node:path');
+const fs=require('node:fs');
+const parent=path.resolve(__dirname,'../..');
+const root=path.join(parent,fs.existsSync(path.join(parent,'vision'))?'vision':'kit');
+const {rgbPlane,encodePlane}=require(path.join(root,'highlight.cjs'));
+const {createGate,scope}=require(path.join(root,'stream.cjs'));
+const {createAgentLoop}=require(path.join(root,'agent-loop.cjs'));
+const {createPixelPage}=require(path.join(root,'pixel-web.cjs'));
+const {armDispatch}=require(path.join(root,'dispatch-window.cjs'));
+module.exports=Object.freeze({rgbPlane,encodePlane,createGate,scope,createAgentLoop,armDispatch,createPixelPage,
+  fixture:()=>require(path.join(root,'test','visual-match.test.cjs'))});
