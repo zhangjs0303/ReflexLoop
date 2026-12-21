@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReflexLoop · 从已验证的变化学会切换</title>
+<style>
+:root{font:16px/1.6 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif;background:#f6f6f2;color:#151713;--line:#c9cac3;--lime:#bdf44b;--rose:#ff8bbc;--blue:#a6dcff;--mono:'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}body{margin:auto;width:min(92%,1140px)}
+header,.row,footer,figcaption,.key,dl{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{padding:14px 0;border-bottom:2px solid}
+header strong{font-size:24px;letter-spacing:-.05em}header span{font:600 13px var(--mono);margin-left:18px;padding-left:18px;border-left:1px solid var(--line);letter-spacing:0}
+figure,p,h1,h2,dl,dd{margin:0}h1{font-size:clamp(26px,3.5vw,44px);line-height:1.3;letter-spacing:-.055em}
+h2{font-size:clamp(20px,2.4vw,28px);line-height:1.3;letter-spacing:-.035em}
+small,footer,figcaption,p,dt,.key{font-size:14px;color:#555951}
+.intro{margin:23px 0 4px}#totals{font:600 16px var(--mono)}
+.key{justify-content:flex-start;gap:17px;margin-top:14px}
+.key i{font-style:normal}.key i::before{content:'';display:inline-block;vertical-align:baseline;width:10px;height:10px;background:var(--tone);border:1px solid #222;margin-right:6px}
+.agent{--tone:var(--rose)}.local{--tone:var(--lime)}.same{--tone:var(--blue)}.stop{--tone:#acafa9}
+nav{margin:8px 0 18px;display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+button{cursor:pointer;font:600 16px var(--mono);padding:8px 0;border:1px solid var(--line);background:none;color:inherit}
+button:focus-visible{outline:3px solid #3059ae}button:hover{border-color:currentColor}
+button::after{content:'';display:block;height:5px;margin:6px 14% 0;background:var(--tone)}
+button[aria-pressed=true]{background:#151713;color:white}
+#situation{border-bottom:1px solid;padding:0 0 10px}
+#outcome{background:var(--tone);font-size:15px;padding:2px 9px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+figcaption{padding:8px 0}figcaption span{font:500 13px var(--mono)}
+figure div{position:relative;background:#f6f6f2;border:1px solid var(--line)}img{width:100%;display:block;aspect-ratio:90/57}
+#cursor{position:absolute;background:none;outline:1px solid #171818;border:2px solid #ff83b5;border-radius:0;width:5.9%;min-width:10px;aspect-ratio:1;transform:translate(-50%,-50%)}
+#reason{font-size:17px;margin:15px 0 10px;color:#171813}
+dl{padding:10px 0;justify-content:start;border-block:1px solid var(--line);gap:8px 38px;margin-bottom:12px}
+dl div{display:flex;gap:8px;align-items:center}
+dd{font:600 16px var(--mono)}footer{padding:16px 0 18px}
+@media(max-width:760px){nav{grid-template-columns:repeat(4,1fr)}.grid{grid-template-columns:1fr;gap:7px}.key{gap:7px 12px}.key i{font-size:13px}header small{display:none}.intro{margin-top:18px}dl{display:grid;gap:7px;grid-template-columns:repeat(2,1fr)}dt{font-size:13px}#reason{font-size:15px}figcaption{padding:4px 0}.row{gap:5px}}
+</style>
+</head>
+<body>
+<header><strong>ReflexLoop<span>ACTION MEMORY</span></strong><small>离线回放　/　合成调音台　/　实测浏览器点击</small></header>
+<main>
+<div class="row intro"><h1>没点过这一行，也能一次选对吗？</h1><b id="totals"></b></div>
+<p>点选请求编号。前三次由脚本教师读图，第四次起本地处理。第八次在画面右上角增加了一个新提示。</p>
+<div class="key"><i class="agent">教师读图</i><i class="local">本地操作</i><i class="same">状态已满足</i><i class="stop">交还判断</i></div>
+<nav aria-label="选择请求"></nav>
+<div id="situation" class="row" aria-live="polite"><h2 id="goal"></h2><b id="outcome"></b></div>
+<div class="grid">
+<figure><figcaption>收到请求时<span>BEFORE</span></figcaption><div><img id="before" alt="收到当前请求时的原始画面"></div></figure>
+<figure><figcaption>处理后重新读取<span id="xy"></span></figcaption><div><img id="after" alt="处理后的原始画面"><i id="cursor" hidden></i></div></figure>
+</div>
+<p id="reason"></p>
+<dl>
+<div><dt>教师读图</dt><dd id="teacherReads"></dd></div>
+<div><dt>变化像素</dt><dd id="pixels"></dd></div>
+<div><dt>定位 OCR</dt><dd id="locatorScans"></dd></div>
+<div><dt>授权检查</dt><dd id="grants"></dd></div>
+<div><dt>鼠标点击</dt><dd id="clicks"></dd></div>
+</dl>
+<p>粉框标出浏览器实际收到的点击，变化像素只比较两张原始截图。教师用脚本和 Apple Vision 读图，计数不含在线模型调用。右上角的新提示出现在最后一次请求之前。</p>
+<footer><span>仅在宿主保证所有开关含义同向时使用。未接入在线模型或真实客户端。</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+</main>
+<script>
+'use strict';
+const {steps,pictures}=__TRACE__;
+const get=id=>document.getElementById(id);
+const why=[
+ '第一次打开 BASS。教师读图判断操作前后的状态，程序保留这次变化，尚未接管。',
+ '下一条请求刚好要求关闭 BASS。画面恢复，程序记住小框里哪些像素如何变化，等待另一行验证。',
+ '程序先预测 LEAD 打开后的样子，再由教师独立核对。实际变化符合预测，后续请求可以尝试本地处理。',
+ 'TONE 这行从未被点过。程序把第一行学到的颜色变化移到第三行，点击后逐像素核对，音量条保持原样。',
+ '又要求打开 TONE。小框已经亮着，本地重新读图确认目标已满足，没有多点一次。',
+ 'WAVE 也从未被点过。四行底色不同，程序只借用小框里发生变化的部分。',
+ '关闭 LEAD。其余行的开关保持原样，程序无须逐张存下所有亮灯组合。',
+ '右上角出现粉色新提示。它在学到的变化范围之外。程序停止复用并交回原代理，本次没有发出点击。'
+];
+const kind=s=>s.status==='already'?'same':s.status==='handoff'?'stop':s.route;
+const notes={agent:'教师核对后切换',local:'本地点击',same:'已经满足，未点击',stop:'画面变化，未点击'};
+get('totals').textContent=steps.length+' 次请求　/　'+steps.filter(s=>s.click).length+' 次点击';
+const nav=document.querySelector('nav');
+function show(i){
+ const s=steps[i];
+ [...nav.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+ get('goal').textContent='第 '+(i+1)+' 次　'+(s.on?'打开':'关闭')+'「'+s.text+'」';
+ get('outcome').className=kind(s);get('outcome').textContent=notes[kind(s)];
+ for(const id of ['before','after'])get(id).src='data:image/png;base64,'+pictures[s[id]];
+ get('xy').textContent=s.click?'('+s.click.x+', '+s.click.y+')':'NO CLICK';
+ const marker=get('cursor');
+ marker.hidden=!s.click;
+ if(s.click){marker.style.left=s.click.x/9+'%';marker.style.top=s.click.y/5.7+'%';}
+ for(const key of ['teacherReads','pixels','locatorScans','grants'])get(key).textContent=s[key];
+ get('clicks').textContent=Number(!!s.click);
+ get('reason').textContent=why[i];
+}
+steps.forEach((s,i)=>{
+ const b=document.createElement('button');
+ b.textContent=String(i+1).padStart(2,'0');b.className=kind(s);
+ b.title=notes[kind(s)];b.onclick=()=>show(i);nav.append(b);
+});
+show(3);
+</script>
+</body></html>

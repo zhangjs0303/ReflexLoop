@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**没点过这一行，也能一次选对吗？**](tools/cue-choice/samples/marked.html) · [怎样从已核对的操作里学](tools/cue-choice/MARKED.md)
+
+下载 HTML，依次看第 4、5、8 次请求。本地首次打开一行，重复要求时保持原样，出现新提示时停止。合成调音台使用脚本教师、本机 Apple Vision 和真实浏览器点击。
+
 [**一行标签，两边的图形各是什么？**](tools/cue-choice/NAMED-TARGETS.md#同一行有两种图形怎么办)
 
 在 Mac 上用 `node tools/cue-choice/inspect.cjs --rows-only source.png focused.html` 读取整张图，单独导出重复布局。工具会在标签两侧分别标出小框和长条，供你核对。它不读取开关状态，也不会点击。

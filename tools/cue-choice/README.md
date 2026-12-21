@@ -1,5 +1,9 @@
 # 两屏之间 · Cue choice
 
+[**没点过这一行，也能一次选对吗？**](samples/marked.html) · [怎样从已核对的操作里学](MARKED.md)
+
+下载 HTML，依次看第 4、5、8 次请求。本地首次打开一行，重复要求时保持原样，出现新提示时停止。合成调音台使用脚本教师、本机 Apple Vision 和真实浏览器点击。
+
 [**同一个标签两边各有一个图形，哪一个才是控件？**](NAMED-TARGETS.md#同一行有两种图形怎么办)　现在可以在 Mac 上用 `inspect.cjs --rows-only` 先读整图，再导出重复行供人核对。图形线索没有输入权限。
 
 [**按钮换了位置，还记得选什么吗？**](samples/variants.html) · [按提示和名称复用](VARIANTS.md)

@@ -1,5 +1,7 @@
 # 第一次见到一个开关，先弄清它现在的状态
 
+若每行还带有独立的长条，见 [小框状态切换](MARKED.md)。它需要宿主逐次确认小框可以独立操作。下面讲的是原有滑块模式。
+
 [单张截图识别](samples/switch-one.html) · [已有十步操作回放](samples/switch-demo.html) · [四图验收与学习机制](SWITCHES.md)
 
 先在本地试。完整仓库内的 Mac 用户可以双击 [inspect.command](inspect.command)，选一张只含开关和标签的 PNG，再选一个尚不存在的 HTML 输出位置。无需先切换一次。需要 Node 20 或以上、本机 Swift 和 Apple Vision。没有自动截屏、模型请求或鼠标输入。报告含原图和文字，请保存在私有目录。

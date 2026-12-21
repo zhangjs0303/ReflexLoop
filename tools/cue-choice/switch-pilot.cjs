@@ -48,9 +48,11 @@ const apart=(a,b)=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.
 const separate=(rows,area)=>!area||rows.every(r=>apart(r,area)&&apart(r.label,area));
 const controls=rows=>Object.freeze(rows.map(({x,y,width,height,text})=>Object.freeze({text,x,y,width,height})));
 function createSwitchPilot(options){
-  const config=fields(options,['host','decide','review','recognize','permit','readState'],'invalid-switch-pilot');
-  const {host,decide,review,recognize,permit,readState}=config;
+  const config=fields(options,['host','decide','review','recognize','permit','readState','pairedMarks'],'invalid-switch-pilot');
+  const {host,decide,review,recognize,permit,readState,pairedMarks=false}=config;
   const observing=Object.hasOwn(config,'readState');
+  need(typeof pairedMarks==='boolean'&&(!pairedMarks||observing&&!host?.cosmetic),'invalid-switch-pilot');
+  const marks=pairedMarks?require('./marked-map.cjs'):null;
   need(!observing||!Object.hasOwn(config,'decide')&&!Object.hasOwn(config,'review'),'invalid-switch-pilot');
   const teacher=observing?[readState]:[decide,review];
   need(host?.reversibleSurface===true&&host.guardedInput===true&&typeof host.sessionKey==='string'&&
@@ -79,6 +81,7 @@ function createSwitchPilot(options){
       let route='none',attempted=false,result,action,used;
       function guard(){
         win.guard();
+        need(!marks||!host.cosmetic,'mark-unstable-surface');
         need(!closed&&host.guardedInput===true&&host.reversibleSurface===true&&scope(host)===owner,
           'switch-session-changed');
       }
@@ -89,7 +92,7 @@ function createSwitchPilot(options){
         const before=pin(source),intent=Object.freeze({text,on});
         guard();
         let target,inventory,local=false,reached=false,observed,firstPanel;
-        const state=observing?require('./switch-state.cjs'):null;
+        const state=marks||(observing?require('./switch-state.cjs'):null);
         const locate=shot=>state.locate({shot,text,recognize,guard,signal:job.signal,decoration:host.cosmetic});
         async function observe(shot,second){
           guard();
@@ -97,7 +100,8 @@ function createSwitchPilot(options){
             intent,operation:'observe'}),opts);
           guard();
           const code='state-observation-not-permitted';
-          const consent=fields(answer,['allowed','uniformPolarity','allowObservation'],code);
+          const consent=fields(answer,['allowed','uniformPolarity','allowObservation',...(marks?['verifiedMarks']:[])],code);
+          need(!marks||consent.verifiedMarks===true,'mark-inventory-not-approved');
           need(consent.allowed===true&&consent.uniformPolarity===true&&consent.allowObservation===true,code);
           const live=await host.capture(opts);
           guard();same(live,shot);
@@ -127,13 +131,18 @@ function createSwitchPilot(options){
           action=reached?null:center(target);
         }else if(observing){
           route='agent';
-          firstPanel=await locate(before);
+          // Reuse a layout only under an exact frame or through the
+          // learned decoder that checks every out-of-pattern pixel.
+          if(marks&&model)firstPanel={rows:inventory,target};
+          else if(marks&&pending?.text===text&&pending.end.equals(before.clean))firstPanel=pending.panel;
+          else firstPanel=await locate(before);
           guard();
           const fresh=controls(firstPanel.rows);
           need(!inventory||isDeepStrictEqual(inventory,fresh),'switch-panel-changed');
           inventory=fresh;
           observed=await observe(before,false);
           guard();
+          if(marks&&firstPanel===pending?.panel)need(observed===pending.on,'switch-shadow-disagreement');
           if(target)need(reached===(observed===on),'switch-shadow-disagreement');
           action=observed===on?null:center(firstPanel.target);
         }else{
@@ -153,7 +162,8 @@ function createSwitchPilot(options){
           guard();
           const answer=await permit(Object.freeze({version:before.version,action,inventory,intent}),opts);
           guard();same(source,before);
-          const consent=fields(answer,['allowed','uniformPolarity'],'switch-not-permitted');
+          const consent=fields(answer,['allowed','uniformPolarity',...(marks?['verifiedMarks']:[])],'switch-not-permitted');
+          need(!marks||consent.verifiedMarks===true,'mark-inventory-not-approved');
           need(consent.allowed===true,'switch-not-permitted');
           need(consent.uniformPolarity===true,'switch-polarity-unknown');
         };
@@ -181,9 +191,14 @@ function createSwitchPilot(options){
           !before.clean.equals(after.clean),'switch-no-effect');
         if(target)need(model.verify(before.clean,after.clean,target),'switch-wrong-effect');
         if(!local&&observing){
-          const next=await locate(after);
-          guard();
-          state.singleChange(before,after,firstPanel,next);
+          // The marked reader checks the entire frame outside the target,
+          // including every label. Never let a new OCR box move the target.
+          if(marks)state.singleChange(before,after,firstPanel);
+          else{
+            const next=await locate(after);
+            guard();
+            state.singleChange(before,after,firstPanel,next);
+          }
           need(observed===!on&&await observe(after,true)===on,'switch-review-failed');
         }else if(!local){
           const first=Buffer.from(before.clean),last=Buffer.from(after.clean);
@@ -205,7 +220,9 @@ function createSwitchPilot(options){
             }
           }else if(pending&&pending.text===text&&pending.on!==on&&pending.end.equals(before.clean)&&
             pending.start.equals(after.clean)){
-            const learned=await learnSwitchMap({before:pending.start,changed:pending.end,
+            const learn=marks?marks.learnSwitchMap:learnSwitchMap;
+            const learned=await learn({before:pending.start,changed:pending.end,
+              panel:pending.panel,reverse:firstPanel,
               restored:after.clean,recognize,signal:job.signal,guard});
             guard();
             need(learned.origin.text===text&&inside(action,learned.origin)&&inside(pending.action,learned.origin)&&
@@ -216,7 +233,7 @@ function createSwitchPilot(options){
             pending.start.fill(0);pending.end.fill(0);pending=undefined;
           }else{
             clear();
-            pending={start:before.clean,end:after.clean,action,text,on};
+            pending={start:before.clean,end:after.clean,action,text,on,panel:marks?firstPanel:undefined};
           }
         }
         return {status:'changed'};
@@ -243,9 +260,9 @@ function createSwitchPilot(options){
   return Object.freeze({run,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
 }
 function createHarnessSwitchPilot(options){
-  const {host,recognize,permit,allowScreenshots}=fields(options,
-    ['host','recognize','permit','allowScreenshots'],'invalid-switch-pilot');
+  const {host,recognize,permit,allowScreenshots,pairedMarks}=fields(options,
+    ['host','recognize','permit','allowScreenshots','pairedMarks'],'invalid-switch-pilot');
   const {createSwitchReader}=require('./sdk.cjs');
-  return createSwitchPilot({host,recognize,permit,readState:createSwitchReader({allowScreenshots})});
+  return createSwitchPilot({host,recognize,permit,pairedMarks,readState:createSwitchReader({allowScreenshots})});
 }
 module.exports={createSwitchPilot,createHarnessSwitchPilot};
