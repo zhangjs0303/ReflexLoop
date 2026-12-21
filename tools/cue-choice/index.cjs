@@ -45,7 +45,7 @@ function stack(cue,current){
   return png;
 }
 const {createGrounding}=require('./targets.cjs');
-function createCueRouter(config){
+function createCueRouter(config,excluded){
   const c=data(config,['host','decide','checkOutcome','direct','auditEvery','shadowMatches','readTargets','pauseLocal']);
   const {host,decide,checkOutcome,readTargets,pauseLocal,direct=false,auditEvery=8,shadowMatches=2}=c;
   const guarded=Object.hasOwn(c,'pauseLocal');
@@ -91,14 +91,14 @@ function createCueRouter(config){
     }
     return gate.exclusive(host,{timeoutMs,signal},async job=>{
       const win=armDispatch(job,dispatchWithinMs);
-      let route='none',reason,crossed=false,attempted=false,dispatched=false,decisionMs=0,outcomeMs=0,turn;
+      let route='none',reason,crossed=false,attempted=false,decisionMs=0,outcomeMs=0,turn;
       let pausedLocal=false;
       function guard(){
         win.guard();
         need(host.guardedInput===true&&host.reversibleSurface===true&&text(host.sessionKey)&&
           identity(host)===owner,'authority-changed');
       }
-      const targeter=named?createGrounding({readTargets,guard,signal:job.signal,counts:totals}):null;
+      const targeter=named?createGrounding({readTargets,guard,signal:job.signal,counts:totals,excluded}):null;
       const read=()=>host.capture({signal:job.signal});
       async function operation(){
         guard();
@@ -144,11 +144,8 @@ function createCueRouter(config){
           }
           Object.freeze(action);
           attempted=true;
-          const receipt=await win.dispatch(commit=>host.act(live,action,{
-            signal:job.signal,commit:()=>{
-              const granted=commit();dispatched=true;return granted;
-            }
-          }),()=>{same(live,before);same(current,before);guard();});
+          const receipt=await win.dispatch(commit=>host.act(live,action,{signal:job.signal,commit}),
+            ()=>{same(live,before);same(current,before);guard();});
           guard();
           const after=pin(receipt);consume(after);
           const final=rgbPlane(after.png);
@@ -225,6 +222,7 @@ function createCueRouter(config){
         if(job.signal.aborted)reason=undefined;
       }
       const dispatch=win.close();
+      const dispatched=dispatch.committedMs!==null;
       return Object.freeze({...turn,route,reason:reason??turn.reason,attempted,dispatched,dispatch,
         ...(guarded?{pausedLocal}:{}),
         ...(targeter?{grounding:targeter.stats()}:{}),pendingHost:job.pending(),decisionMs,outcomeMs,elapsedMs:performance.now()-job.start});

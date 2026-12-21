@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; script-src 'sha256-nal7nqqwEXd65UvIAWdh7LtrQMM01CJy4ATmoVmbJcY='; style-src 'sha256-UfzYg2hs62T7+hnR9ZnRIb7a3qOkZSJtcAEl7cuVDLM='; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReflexLoop · 动画预检</title>
+<style>
+:root{--paper:#f6f6f2;--ink:#131412;--mute:#585b55;--line:#c4c6bf;--acid:#bafc42;--pink:#ff85b6;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace}
+*{box-sizing:border-box}
+body{margin:auto;width:min(92%,1160px);background:var(--paper);color:var(--ink);font:16px/1.6 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif}
+header,footer,nav,.actions,.bar,figcaption,.deck,dl>div{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:16px 0;border-bottom:2px solid}
+header strong{font-size:24px;letter-spacing:-.06em}
+header span{font:600 13px var(--mono);letter-spacing:.02em;margin-left:18px;padding-left:18px;border-left:1px solid var(--line)}
+header small,footer,figcaption,.note,.bar{font-size:14px;color:var(--mute)}
+h1,h2,p,figure,dl,dd{margin:0}
+h1{font-size:clamp(26px,3.6vw,44px);line-height:1.22;letter-spacing:-.06em;margin-bottom:6px}
+.intro{padding:24px 0 19px}
+.actions{justify-content:start;gap:6px}
+nav{border-top:1px solid;padding:14px 0}
+button,.load{font-family:inherit;font-weight:600;font-size:14px;line-height:1.6;cursor:pointer;padding:6px 13px;border:1px solid var(--ink);color:var(--ink);background:transparent;border-radius:0}
+button:hover,.load:hover{background:#e3e6df}
+[aria-pressed=true],.load{background:var(--ink);color:white}
+.load:hover,button[aria-pressed=true]:hover{background:#30312e}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#start{width:5.4em;padding:7px 4px;font:14px var(--mono);border:1px solid var(--line);background:white}
+button:focus-visible,.load:focus-within,input:focus-visible{outline:3px solid #155fe6;outline-offset:2px}
+button:disabled,fieldset:disabled .load{opacity:.6;cursor:wait}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+[hidden]{display:none!important}
+.view{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:26px}
+figure,aside,.strip{border-top:1px solid var(--ink)}
+figcaption,.bar{padding:9px 0}
+canvas{display:block;max-width:100%;max-height:54vh;margin:auto;object-fit:contain}
+.screen{background:#e3e5de}
+#marks{accent-color:var(--ink)}
+.legend{display:flex;gap:14px;flex-wrap:wrap}
+.key::before{display:inline-block;content:'';height:10px;width:10px;margin-right:7px;background:var(--acid);outline:1px solid var(--ink)}
+.warn::before{background:var(--pink)}
+.badge{display:inline-block;background:var(--ink);color:var(--paper);font-weight:600;padding:4px 9px;font-size:13px;letter-spacing:.03em;margin-top:16px}
+[data-state=match] .badge,[data-state=exception] .badge{background:var(--acid);color:var(--ink)}
+[data-state=exception] .badge{background:var(--pink)}
+h2{font-size:clamp(22px,2.25vw,30px);letter-spacing:-.04em;line-height:1.35;margin:8px 0}
+dl{margin-top:14px}
+dl>div{border-top:1px solid var(--line);padding:9px 0;font-size:14px}
+dd{font:600 14px var(--mono);text-align:right}
+#area{margin:6px 0}
+.strip{padding:12px 0 20px;margin-top:20px}
+#timeline{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}
+#timeline button{min-width:46px;font:600 14px var(--mono);padding:6px;border-color:var(--line)}
+#timeline span{font:12px var(--mono);display:block;margin-bottom:5px}
+#timeline .alert{background:var(--pink);color:var(--ink)}
+#timeline [aria-pressed=true]{outline:2px solid var(--ink);outline-offset:0}
+#error{border-top:1px solid;padding:20px 0}
+footer{border-top:1px solid var(--ink);padding:16px 0 26px}
+details{margin-top:10px}
+summary{cursor:pointer}
+@media(max-width:860px){.view{grid-template-columns:1fr;gap:12px}.intro{padding:18px 0}.strip{margin-top:12px}.badge{margin-top:12px}#source{width:100%}}
+@media(max-width:540px){header span{display:none}header small{font-size:12px}.actions{gap:5px}button,.load{font-size:13px;padding:6px 8px}.bar,figcaption,footer,.note{font-size:13px}body{font-size:15px}.legend{gap:10px}}
+</style>
+</head>
+<body>
+<header><strong>ReflexLoop<span>MOTION READER</span></strong><small>本机只读 · 素材不上传</small></header>
+<main>
+<section class="intro">
+<h1>画面在循环，还是有新变化？</h1>
+<p>选一段没有操作的录像，检查接下来 3 秒的画面。也可以选择 5–48 张同尺寸 PNG，按文件名中的数字排序。</p>
+</section>
+<nav aria-label="选择素材">
+<fieldset id="actions" class="actions">
+<label class="note">起始秒 <input id="start" type="number" value="0" step="0.1" min="0"></label>
+<label class="load">选择录像<input id="clip" type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"></label>
+<label class="load">选择 PNG 帧<input id="files" type="file" accept=".png,image/png" multiple></label>
+<button id="steady">规律循环</button><button id="surprise">加入干扰</button><button id="clear">清空</button>
+</fieldset>
+<div id="source" role="status" class="note"></div>
+</nav>
+<p id="video-note" class="note" hidden>录像按每秒 10 个时间点取样。压缩可能让静止的背景也产生像素差，取样也可能漏掉瞬间变化。请用原始 PNG 复核。</p>
+<p id="error" role="alert" hidden></p>
+<div id="report" hidden>
+<div class="view">
+<figure>
+<figcaption><strong id="frame"></strong><label><input type="checkbox" id="marks" checked> 标记变化范围</label></figcaption>
+<div class="screen"><canvas id="scene" aria-label="所选原图及整段素材的变化范围"></canvas></div>
+<div class="bar"><div class="legend"><span class="key" id="key">循环像素</span><span class="key warn">新增变化</span></div><span>框线汇总整段画面</span></div>
+</figure>
+<aside>
+<span class="badge" id="status"></span>
+<h2 id="title"></h2><p id="reason"></p>
+<dl>
+<div><dt>循环确认</dt><dd id="cycle"></dd></div>
+<div><dt>后续帧符合已知画面</dt><dd id="verified"></dd></div>
+<div><dt id="type">循环像素</dt><dd id="changed"></dd></div>
+<div><dt>最小外框</dt><dd id="box"></dd></div>
+</dl>
+<p id="area" class="note"></p>
+</aside>
+</div>
+<section class="strip">
+<div class="deck"><strong>逐帧检查</strong><span id="hint" class="note">点选帧号查看图片</span></div>
+<div id="timeline" role="group" aria-label="逐帧查看"></div>
+</section>
+</div>
+<footer>
+<p>循环只能说明像素重复。倒计时、按钮状态也可能重复。这里无法判断含义，不授予点击权限。</p>
+<details><summary>检查范围与文件限制</summary>
+<p>只读取本机所选文件。录像使用浏览器自带解码器，支持的编码因浏览器而异。请先设好起始秒，再选文件。最多 512 MiB，至少留出 0.5 秒，分辨率上限与 PNG 相同。每个时间点只检查浏览器呈现的帧。</p>
+<p>探测器先找两遍顺序相同、回到起点的循环，连续相同的帧只算一次。它最多记住 6 种画面。后续逐帧检查整套变化像素是否与其中一种完全一致，同时检查其他像素是否仍和首帧相同。</p>
+<p>图片按 PNG 内原始像素读取，忽略颜色配置与方向标记。变化像素最多为全图的 1/8，且不超过 65,536 个。覆盖它们的单个矩形也不能超过全图的 1/8。每张图片限 8 MiB、8,388,608 像素、单边 8,192 像素。请使用不透明、非交错的 8 位 RGB 或 RGBA 静态 PNG。仅在内存中处理。</p>
+</details>
+</footer>
+</main>
+<script>
+'use strict';
+'use strict';
+
+// Observe an idle, host-authorized interaction epoch. A passive repaint
+// must be one complete previously observed pattern. No wildcards or boxes.
+// This file is also used verbatim by the offline browser inspector.
+function paintBytes(data){return data instanceof Uint8Array||data instanceof Uint8ClampedArray;}
+function createPaintProbe(base){
+  const {width,height,pixels}=base,limit=Math.min(65536,Math.floor(width*height/8));
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||
+    width>8192||height>8192||width*height>8388608||!paintBytes(pixels)||
+    pixels.length!==width*height*3)throw Error('invalid-raster');
+  const color=(data,i)=>(data[i]<<16)|(data[i+1]<<8)|data[i+2];
+  const phases=[new Map()],points=new Set();
+  const matches=(a,b)=>{
+    if(a.size!==b.size)return false;
+    for(const [i,c] of a)if(b.get(i)!==c)return false;
+    return true;
+  };
+  let last=0,replay=0,done=false;
+  function reject(){done=true;return {status:'reject'};}
+  function finish(){
+    done=true;
+    const indices=Uint32Array.from(points).sort();
+    const patterns=phases.map(diff=>Uint32Array.from(indices,i=>diff.get(i)??color(pixels,i)));
+    return {status:'ready',book:{width,height,indices,patterns}};
+  }
+  function add(sample){
+    if(done||width!==sample.width||height!==sample.height||
+      !paintBytes(sample.pixels)||sample.pixels.length!==pixels.length)return reject();
+    const q=sample.pixels,diff=new Map();
+    for(let i=0;i<pixels.length;i+=3){
+      if(pixels[i]===q[i]&&pixels[i+1]===q[i+1]&&pixels[i+2]===q[i+2])continue;
+      points.add(i);
+      if(points.size>limit)return reject();
+      diff.set(i,color(q,i));
+    }
+    let id=phases.findIndex(d=>matches(d,diff));
+    if(id===last)return {status:'sampling'};
+    if(!replay){
+      if(id<0){
+        if(phases.length>=6)return reject();
+        id=phases.length;phases.push(diff);
+      }else if(id===0)replay=1;
+      else return reject();
+    }else{
+      if(id!==replay%phases.length)return reject();
+      if(id===0)return finish();
+      replay++;
+    }
+    last=id;
+    return {status:'sampling'};
+  }
+  return {add};
+}
+
+function phaseOf(book,frame){
+  if(frame.width!==book.width||frame.height!==book.height||!paintBytes(frame.pixels)||
+    frame.pixels.length!==book.width*book.height*3)return -1;
+  const p=frame.pixels;
+  phases:for(let k=0;k<book.patterns.length;k++){
+    const pattern=book.patterns[k];
+    for(let j=0;j<book.indices.length;j++){
+      const i=book.indices[j];
+      if(pattern[j]!==((p[i]<<16)|(p[i+1]<<8)|p[i+2]))continue phases;
+    }
+    return k;
+  }
+  return -1;
+}
+function readPaint(book,frame){
+  const phase=phaseOf(book,frame);
+  if(phase<0)return null;
+  if(!phase)return {phase,frame};
+  // Copy only after matching the entire joint state. Raw PNGs and the
+  // actual frame are kept separate for the model and the last input guard.
+  const pixels=frame.pixels.constructor.from(frame.pixels);
+  for(let j=0;j<book.indices.length;j++){
+    const i=book.indices[j],rgb=book.patterns[0][j];
+    pixels[i]=rgb>>>16;pixels[i+1]=(rgb>>>8)&255;pixels[i+2]=rgb&255;
+  }
+  return {phase,frame:{width:frame.width,height:frame.height,pixels}};
+}
+function outsidePaint(book,r){
+  for(const i of book.indices){
+    const x=(i/3)%book.width,y=Math.floor(i/3/book.width);
+    if(x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height)return false;
+  }
+  return true;
+}
+if(typeof module==='object'&&module.exports)module.exports={createPaintProbe,phaseOf,readPaint,outsidePaint};
+
+const $=id=>document.getElementById(id);
+const put=(id,text)=>{$(id).textContent=text;};
+const num=n=>String(n).padStart(2,'0');
+const letter=n=>String.fromCharCode(65+n);
+const pct=n=>100*n<.01&&n>0?'<0.01%':(100*n).toFixed(2)+'%';
+const limit=8388608;
+const check=(value,message='请使用完整的 8 位 RGB 或 RGBA 静态 PNG。')=>{if(!value)throw new Error(message);};
+const crc=Uint32Array.from({length:256},(_,n)=>{
+  for(let i=0;i<8;i++)n=n&1?(n>>>1)^0xedb88320:n>>>1;
+  return n;
+});
+// Compare stored RGB samples directly, without monitor colour conversion.
+async function readPNG(file){
+  check(file.size>=45&&file.size<=limit,'每张 PNG 不能超过 8 MiB，请检查文件是否完整。');
+  const source=new Uint8Array(await file.arrayBuffer()),view=new DataView(source.buffer);
+  const word=i=>view.getUint32(i);
+  check(word(0)===0x89504e47&&word(4)===0x0d0a1a0a);
+  let width,height,channels,end=false,n=0,closed=false;
+  const parts=[];
+  for(let p=8;p+12<=source.length;){
+    const length=word(p),start=p+8,stop=start+length;
+    check(++n<=4096&&stop+4<=source.length);
+    let c=0xffffffff;
+    for(let j=p+4;j<stop;j++)c=crc[(c^source[j])&255]^(c>>>8);
+    check((~c>>>0)===word(stop),'PNG 校验失败，请重新导出图片。');
+    const tag=String.fromCharCode(...source.subarray(p+4,start));
+    if(n===1){
+      check(tag==='IHDR'&&length===13);
+      width=word(start);height=word(start+4);
+      check(width>0&&height>0&&width<=8192&&height<=8192&&width*height<=limit,'图片分辨率过大或无效。');
+      const kind=source[start+9];
+      check(source[start+8]===8&&[2,6].includes(kind)&&!source[start+10]&&!source[start+11]&&!source[start+12]);
+      channels=kind===2?3:4;
+    }else if(tag==='IDAT'){
+      check(!closed);
+      parts.push(source.subarray(start,stop));
+    }else if(tag==='IEND'){
+      check(length===0&&parts.length&&stop+4===source.length);end=true;break;
+    }else{
+      check(['gAMA','cHRM','pHYs','sRGB','iCCP','tEXt','iTXt','zTXt','tIME','bKGD','sBIT','eXIf'].includes(tag));
+      if(parts.length)closed=true;
+    }
+    p=stop+4;
+  }
+  check(end);
+  check(typeof DecompressionStream==='function','浏览器不支持本地解压，请换用较新的浏览器。');
+  const stride=1+width*channels,raw=new Uint8Array(height*stride);
+  const stream=new Blob(parts).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  let used=0;
+  try{
+    for(;;){
+      const {done,value}=await stream.read();
+      if(done)break;
+      check(value.length<=raw.length-used);
+      raw.set(value,used);used+=value.length;
+    }
+  }finally{await stream.cancel().catch(()=>{});}
+  check(used===raw.length);
+  const pixels=new Uint8Array(width*height*3);
+  for(let y=0,i=0;y<height;y++){
+    const start=y*stride,mode=raw[start];
+    check(mode<=4);
+    for(let j=start+1;j<start+stride;j++){
+      const a=j>start+channels?raw[j-channels]:0,b=y?raw[j-stride]:0,d=y&&j>start+channels?raw[j-stride-channels]:0;
+      if(mode===4){
+        const u=Math.abs(b-d),v=Math.abs(a-d),w=Math.abs(a+b-2*d);
+        raw[j]+=u<=v&&u<=w?a:v<=w?b:d;
+      }else if(mode)raw[j]+=mode===1?a:mode===2?b:(a+b)>>>1;
+      if(channels===4&&(j-start)%4===0)check(raw[j]===255,'图片含透明像素，请先导出为不透明 PNG。');
+      else pixels[i++]=raw[j];
+    }
+  }
+  return {width,height,pixels};
+}
+function example(i,extra){
+  const canvas=document.createElement('canvas'),width=760,height=400;
+  canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext('2d');
+  function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
+  function label(s,x,y,font,color){ctx.font=font;ctx.fillStyle=color;ctx.fillText(s,x,y);}
+  rect(0,0,width,height,'#161a19');
+  label('SOUND   /   03',40,57,'600 19px monospace','#f7f7f2');
+  for(let j=0;j<3;j++)rect(625+j*30,35,20,20,j===i%3?'#fff':'#616560');
+  ['背景音乐','音效','语音'].forEach((s,j)=>{
+    const y=89+94*j,active=j!==1||extra&&i===7;
+    rect(38,y,684,1,'#65695f');
+    label(s,42,y+59,'600 30px sans-serif','#f7f7f2');
+    rect(579,y+26,100,41,active?'#bafc42':'#656960');
+    rect(584+(active?59:0),y+31,31,31,'#171819');
+  });
+  const rgba=ctx.getImageData(0,0,width,height).data,pixels=new Uint8Array(width*height*3);
+  for(let p=0,k=0;p<rgba.length;p+=4){pixels[k++]=rgba[p];pixels[k++]=rgba[p+1];pixels[k++]=rgba[p+2];}
+  return {width,height,pixels};
+}
+function bounds(width,height){
+  let x=width,y=height,right=-1,bottom=-1,count=0;
+  return {add(i){
+    const a=i%width,b=Math.floor(i/width);count++;
+    x=Math.min(x,a);y=Math.min(y,b);right=Math.max(right,a);bottom=Math.max(bottom,b);
+  },get(){return count?{x,y,w:right-x+1,h:bottom-y+1,count}:null;}};
+}
+function analyse(base){
+  const {width,height,pixels}=base,total=width*height;
+  const probe=createPaintProbe(base),union=new Uint8Array(total),extra=new Uint8Array(total);
+  const states=['·'],transitions=[0],motion=bounds(width,height),outside=bounds(width,height);
+  let book,last=pixels,learned=0,firstBad=0,issue='',rejected=0,verified=0;
+  function add(frame){
+    check(frame.width===width&&frame.height===height,'图片尺寸与首帧不一致，请使用相同的截取区域。');
+    const q=frame.pixels,num=states.length+1;
+    let other=false;
+    for(let i=0,j=0;i<pixels.length;i+=3,j++){
+      if(pixels[i]===q[i]&&pixels[i+1]===q[i+1]&&pixels[i+2]===q[i+2])continue;
+      if(!book){
+        if(!union[j]){motion.add(j);union[j]=1;}
+      }else if(!union[j]){
+        other=true;
+        if(!extra[j]){extra[j]=1;outside.add(j);}
+      }
+    }
+    if(book){
+      const id=phaseOf(book,frame);
+      if(id<0){
+        for(const i of book.indices){
+          const j=i/3;
+          if(!extra[j]){extra[j]=1;outside.add(j);}
+        }
+      }
+      if(id<0||other){
+        if(!firstBad){
+          firstBad=num;
+          issue=other?'本应静止的像素变了。':'变化像素组成了没见过的画面。';
+        }
+        states.push('!');
+      }else{verified++;states.push(letter(id));}
+    }else if(!rejected){
+      const result=probe.add(frame);
+      const delta=q.some((v,j)=>v!==last[j]);
+      transitions.push(transitions.at(-1)+Number(delta));
+      last=q;
+      if(result.status==='reject'){rejected=num;states.push('!');return;}
+      states.push('·');
+      if(result.status==='ready'){
+        book=result.book;learned=num;
+        // A successful probe guarantees the phase order, allowing repeats.
+        for(let i=0;i<learned;i++)states[i]=letter(transitions[i]%book.patterns.length);
+        last=null;
+      }
+    }else states.push('·');
+  }
+  return {add,finish:()=>({width,height,total,states,union,extra,box:motion.get(),alert:outside.get(),
+    phases:book?.patterns.length||0,learned,firstBad,issue,rejected,verified})};
+}
+let current,reading=0;
+function draw(data,frame){
+  const {width:w,height:h,union,extra}=data,canvas=$('scene');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d'),image=ctx.createImageData(w,h),rgba=image.data;
+  const marked=$('marks').checked;
+  const pink=[255,133,182],lime=[186,252,66];
+  for(let i=0,j=0;i<w*h;i++,j+=4){
+    const accent=marked&&(extra[i]?pink:union[i]?lime:null);
+    for(let k=0;k<3;k++)rgba[j+k]=accent?(accent[k]+frame.pixels[i*3+k])>>1:frame.pixels[i*3+k];
+    rgba[j+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+  if(marked)for(const [r,color] of [[data.box,'#bafc42'],[data.alert,'#ff85b6']]){
+    if(!r)continue;
+    const size=Math.max(1,Math.ceil(w/520));
+    for(const [tone,scale] of [['#141514',3],[color,1]]){
+      ctx.lineWidth=size*scale;ctx.strokeStyle=tone;
+      const x=Math.max(size,r.x-3*size),y=Math.max(size,r.y-3*size);
+      ctx.strokeRect(x,y,Math.min(w-size,r.x+r.w+3*size)-x,Math.min(h-size,r.y+r.h+3*size)-y);
+    }
+  }
+}
+function clear(){
+  current?.dispose?.();
+  current=null;reading++;
+  $('scene').width=1;$('scene').height=1;
+  $('report').hidden=true;$('error').hidden=true;
+  $('timeline').replaceChildren();
+  $('files').value='';$('clip').value='';$('video-note').hidden=true;
+  for(const id of ['steady','surprise'])$(id).setAttribute('aria-pressed','false');
+  put('source','待选素材');
+}
+function error(i,e){
+  clear();$('error').hidden=false;
+  put('error',(i?'第 '+i+' 帧无法读取。':'')+(e instanceof TypeError?'请检查文件格式和内容。':e.message));
+}
+async function select(i){
+  const token=++reading,{load,data}=current;
+  try{
+    const image=i?await load(i):current.base;
+    check(image.width===data.width&&image.height===data.height,'画面尺寸发生变化，请重新选择。');
+    if(token!==reading)return;
+    current.image=image;
+    draw(data,image);
+    put('frame',(i?'第 '+(i+1)+' 帧':'首帧')+'　'+(current.time?current.time(i)+' s　':'')+data.width+' × '+data.height);
+    [...$('timeline').children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+  }catch(e){if(token===reading)error(i+1,e);}
+}
+function present(data){
+  const {learned,phases,firstBad,issue,rejected,states,verified,box,total}=data;
+  const count=states.length-learned,wide=box&&box.w*box.h*8>total;
+  const ok=learned&&!wide&&!firstBad;
+  const excessive=box&&box.count>Math.min(65536,Math.floor(total/8));
+  $('report').dataset.state=ok?'match':firstBad||wide||rejected?'exception':'undetermined';
+  put('status',ok?'素材中有重复循环':firstBad||wide||rejected?'检测到例外':'证据不足');
+  put('title',firstBad?'第 '+firstBad+' 帧有新变化':excessive?'变化像素过多':wide?'变化范围过大':rejected?'循环未能成立':
+    !box?'画面保持静止':!learned?'还没看到两个完整循环':count?'后续 '+count+' 帧都能解释':'两个循环已出现');
+  put('reason',firstBad?issue+'点选粉色帧号核对原图。':excessive?'全部变化像素的并集超过探测上限。':
+    wide?'即使只框住变化像素，单个矩形也超过了全图的 1/8。':
+    rejected?'第 '+rejected+' 帧未通过顺序、画面种类或变化数量检查。':
+    !box?'这组图片没有显示动画。':!learned?'请保持同一界面，继续采集到画面再次回到起点。':
+    count?'每帧的变化像素都组成了见过的整套图案。其余像素与首帧一致。':'还没有额外的图片可检验后续变化。');
+  put('cycle',learned?'第 '+learned+' 帧 · '+phases+' 种画面':'未确认');
+  put('verified',learned&&count?verified+' / '+count:'—');
+  for(const id of ['type','key'])put(id,learned?'循环像素':'变化像素');
+  put('changed',box?box.count+' · '+pct(box.count/total):'0');
+  put('box',box?box.w+' × '+box.h+' · '+pct(box.w*box.h/total):'—');
+  put('area',box?'左上角 ('+box.x+', '+box.y+')，'+(wide?'超出':'未超出')+'单框 1/8 限制。'+
+    (data.alert?'粉色标记后续异常区域。':''):'没有变化区域。');
+  put('hint',learned?'相同字母代表相同画面　! 例外':'· 仅观察　! 探测中断');
+  states.forEach((s,i)=>{
+    const b=document.createElement('button'),n=document.createElement('span');
+    n.textContent=num(i+1);b.append(n,s);
+    b.setAttribute('aria-label','第 '+(i+1)+' 帧 '+s);
+    if(s==='!')b.className='alert';
+    b.addEventListener('click',()=>select(i));$('timeline').append(b);
+  });
+  $('report').hidden=false;
+}
+async function inspectSeries({load,count,label,kind,time,dispose}){
+  clear();$('actions').disabled=true;$('marks').checked=true;
+  let n=0;
+  try{
+    check(Number.isInteger(count)&&count>=5&&count<=48,'请选择 5–48 张同尺寸静态 PNG。');
+    n=1;
+    const base=await load(0),reader=analyse(base);
+    for(n=2;n<=count;n++){
+      put('source','正在检查 '+n+' / '+count);
+      reader.add(await load(n-1));
+    }
+    const data=reader.finish();
+    current={data,load,base,image:base,time,dispose};
+    $('video-note').hidden=!time;
+    if(kind==='steady'||kind==='surprise')$(kind).setAttribute('aria-pressed','true');
+    put('source',label+' · '+count+' 帧');
+    present(data);
+    await select(data.firstBad?data.firstBad-1:0);
+  }catch(e){if(!current)dispose?.();error(n,e);}
+  finally{$('actions').disabled=false;}
+}
+function run(kind){
+  return inspectSeries({load:i=>example(i,kind==='surprise'),count:10,label:'合成示例',kind});
+}
+function mediaEvent(video,event,set){
+  return new Promise((resolve,reject)=>{
+    const fail=()=>done(new Error('浏览器无法读取这段录像，请尝试其他编码或 PNG 帧。'));
+    const ok=()=>done();
+    const timer=setTimeout(fail,9000);
+    function done(err){
+      clearTimeout(timer);
+      video.removeEventListener('error',fail);
+      video.removeEventListener(event,ok);
+      if(err)reject(err);else resolve();
+    }
+    video.addEventListener('error',fail);
+    video.addEventListener(event,ok);
+    try{set();}catch{fail();}
+  });
+}
+async function clip(file,start){
+  clear();$('actions').disabled=true;
+  const video=document.createElement('video'),canvas=document.createElement('canvas');
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  let url,closed=false;
+  const dispose=()=>{
+    if(closed)return;
+    closed=true;
+    video.removeAttribute('src');video.load();
+    if(url)URL.revokeObjectURL(url);
+    canvas.width=canvas.height=1;
+  };
+  try{
+    check(Number.isFinite(start)&&start>=0,'请输入有效的起始秒。');
+    check(file&&file.size>0&&file.size<=512*1024*1024,'请选择不超过 512 MiB 的本机录像。');
+    put('source','正在本机解码');
+    url=URL.createObjectURL(file);
+    video.muted=true;video.playsInline=true;video.preload='auto';
+    await mediaEvent(video,'loadedmetadata',()=>{video.src=url;});
+    // Streamed WebM files often omit duration. A seek to the end lets
+    // the local decoder index them without playing the clip.
+    if(video.duration===Infinity){
+      await mediaEvent(video,'seeked',()=>{video.currentTime=1e9;});
+      check(Number.isFinite(video.duration),'录像缺少时长，请先导出为带时长的本地视频。');
+    }
+    const width=video.videoWidth,height=video.videoHeight;
+    check(width>0&&height>0&&width<=8192&&height<=8192&&width*height<=8388608,'请截取较小的画面范围。');
+    check(Number.isFinite(video.duration)&&video.duration-start>=.5,'从起始位置算起，录像需至少剩余 0.5 秒。');
+    canvas.width=width;canvas.height=height;
+    const count=Math.min(30,Math.floor((video.duration-start)*10+1e-6));
+    const time=i=>(start+i/10).toFixed(2);
+    // A video element has one seek cursor. Serialize scrubbing and avoid
+    // retaining the entire clip as uncompressed frames.
+    let pending=Promise.resolve();
+    async function sample(i){
+      check(!closed,'已清空素材。');
+      await mediaEvent(video,'seeked',()=>{video.currentTime=start+i/10;});
+      check(!closed&&video.readyState>=2&&width===video.videoWidth&&height===video.videoHeight,
+        '该时间点没有稳定画面，请换用 PNG 帧。');
+      ctx.drawImage(video,0,0,width,height);
+      const rgba=ctx.getImageData(0,0,width,height).data,pixels=new Uint8Array(3*width*height);
+      for(let k=0,j=0;k<rgba.length;k+=4){
+        pixels[j++]=rgba[k];pixels[j++]=rgba[k+1];pixels[j++]=rgba[k+2];
+      }
+      return {width,height,pixels};
+    }
+    function load(i){
+      const task=pending.then(()=>sample(i));
+      pending=task.catch(()=>{});
+      return task;
+    }
+    await inspectSeries({load,count,time,dispose,label:'本机录像 '+time(0)+'–'+time(count-1)+' s'});
+  }catch(e){dispose();error(0,e);}
+  finally{$('actions').disabled=false;}
+}
+$('clip').addEventListener('change',e=>{if(e.target.files.length)clip(e.target.files[0],$('start').valueAsNumber);});
+$('files').addEventListener('change',e=>{
+  const sorter=new Intl.Collator('zh-CN',{numeric:true});
+  const files=[...e.target.files].sort((a,b)=>sorter.compare(a.name,b.name));
+  return inspectSeries({load:i=>readPNG(files[i]),count:files.length,label:'本地图片'});
+});
+$('marks').addEventListener('change',()=>{if(current)draw(current.data,current.image);});
+for(const name of ['steady','surprise'])$(name).addEventListener('click',()=>run(name));
+$('clear').addEventListener('click',clear);
+run('steady');
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReflexLoop · 点击前的两帧</title>
+<style>
+:root{font:16px/1.55 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif;background:#f6f6f2;color:#131412;--edge:#c9cac3;--mono:'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}body{margin:auto;width:min(92%,1120px)}
+header,.line,.choice,figcaption,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:14px 0;border-bottom:2px solid}
+header strong{font-size:24px;letter-spacing:-.05em}header span{font:600 13px var(--mono);margin-left:18px;padding-left:18px;border-left:1px solid var(--edge);letter-spacing:0}
+figure,p,h1,h2{margin:0}h1{font-size:clamp(26px,3.6vw,44px);letter-spacing:-.06em;line-height:1.3}
+select{background:transparent;font:inherit;color:inherit;padding:6px 9px;border:1px solid #777}#runs{margin-top:12px;font-size:14px}
+h2{font-size:clamp(19px,2.4vw,26px);letter-spacing:-.025em}
+small,footer,figcaption span,p{color:#545950;font-size:14px}
+.line{margin:24px 0 6px}#count{font:600 16px var(--mono)}
+nav{margin:18px 0;display:grid;grid-template-columns:repeat(10,1fr);gap:5px}
+button{cursor:pointer;font:600 16px var(--mono);padding:8px 0;border:1px solid var(--edge);background:none;color:inherit}
+button:focus-visible{outline:3px solid #3059c8}button:hover{border-color:currentColor}
+button::after{content:'';display:block;height:5px;margin:6px 14% 0;background:#ff8fbf}
+button.local::after{background:#bafa46}button[aria-pressed=true]{background:#131412;color:white}
+.choice{border-bottom:1px solid;padding-bottom:8px}
+.grid{display:grid;gap:18px;grid-template-columns:repeat(3,minmax(0,1fr))}
+figcaption{font-size:15px;padding:8px 0}figcaption span{font-family:var(--mono)}
+figure div{position:relative}img{width:100%;display:block;aspect-ratio:1;outline:1px solid var(--edge)}
+#point{position:absolute;border:2px solid #121311;background:#ff87bd;outline:2px solid #fff;border-radius:50%;width:4%;aspect-ratio:1;transform:translate(-50%,-50%)}
+#explain{font-size:16px;color:inherit;margin:14px 0 6px}footer{margin:20px 0 15px;border-top:1px solid var(--edge);padding-top:9px}
+@media(max-width:700px){nav{grid-template-columns:repeat(5,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}figure:last-child{grid-column:1/-1;width:75%;margin:auto}figcaption{font-size:13px}header small{display:none}.choice{gap:4px}header span{margin-left:12px;padding-left:12px}}
+</style></head>
+<body>
+<header><strong>ReflexLoop<span>FRAME CHECK</span></strong><small>离线回放　/　合成 Canvas　/　真实浏览器鼠标事件</small></header>
+<main>
+<div class="line"><h1>画面动了，还能点吗？</h1><b id="count"></b></div>
+<p>看左上角的绿块，再核对选中的词。绿条代表本地选择，粉条代表脚本教师。切换第 7、8 轮可以看到同一个词换了位置。</p>
+<div id="runs" hidden><label>查看记录　<select id="batch"></select></label></div>
+<nav aria-label="选择回合"></nav>
+<div class="choice" aria-live="polite"><h2 id="summary"></h2><b id="diff"></b></div>
+<div class="grid">
+<figure><figcaption>记录落点时<span>01 / PIN</span></figcaption><div><img id="pin" alt="决定落点时的原始画面"></div></figure>
+<figure><figcaption>发出点击前<span>02 / CHECK</span></figcaption><div><img id="final" alt="点击前最后一次截图"></div></figure>
+<figure><figcaption>点击后读回<span id="xy"></span></figcaption><div><img id="receipt" alt="点击后的高亮行"><i id="point"></i></div></figure>
+</div>
+<p id="explain"></p><p id="fact"></p>
+</main>
+<footer><span>Apple Vision 识字，脚本教师示范。未测在线模型或实际游戏速度。</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+<script>
+'use strict';
+const {runs,frames}=__TRACE__;
+const get=id=>document.getElementById(id);
+const nav=document.querySelector('nav');
+let turns;
+function select(i){
+ const t=turns[i];
+ [...nav.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ for(const id of ['pin','final','receipt'])get(id).src='data:image/png;base64,'+frames[t[id]];
+ get('summary').textContent='第 '+(i+1)+' 轮　'+(t.route==='local'?'本地':'教师')+'选中 '+t.label+'　·　第 '+Math.floor(t.y/80)+' 行';
+ get('diff').textContent='点前相差 '+t.diff+' 像素';
+ get('xy').textContent='('+t.x+', '+t.y+')';
+ get('point').style.left=t.x/4.8+'%';get('point').style.top=t.y/4.8+'%';
+ get('explain').textContent=t.diff?'绿块移到了另一侧，变化的每个像素都符合校准时见过的完整图案。按钮、文字和其余背景逐像素相同，授权也未变化。':'动画一直运行，这两次截图恰好落在相同画面。仅凭这一轮无法说明系统能处理点击前的动画变化。';
+}
+function display(n){
+ const {calibration,motion}=runs[n];
+ turns=runs[n].turns;
+ nav.replaceChildren();
+ get('count').textContent='点前两帧有变化　'+motion.crossPhase+' / '+motion.dispatched;
+ get('fact').textContent='校准时连续采集 '+calibration.samples+' 帧，确认 '+calibration.phases+' 种图案按次序重复两轮。仅允许这块装饰按已知图案变化。粉色圆点标出浏览器收到的落点，蓝色是页面实际画出的选中行。';
+ turns.forEach((t,i)=>{
+   const b=document.createElement('button');
+   b.textContent=String(i+1).padStart(2,'0');
+   b.className=t.route;
+   b.title=t.diff?'两帧有变化':'两帧相同';
+   b.onclick=()=>select(i);nav.append(b);
+ });
+ const local=turns.findIndex(t=>t.diff&&t.route==='local');
+ select(local>=0?local:Math.max(0,turns.findIndex(t=>t.diff)));
+}
+runs.forEach(({motion},i)=>{
+ const opt=document.createElement('option');
+ opt.textContent='第 '+(i+1)+' 次运行　·　'+(motion.crossPhase?'点前换帧 '+motion.crossPhase+' 次':'未遇到点前换帧');
+ get('batch').append(opt);
+});
+get('runs').hidden=runs.length<=1;
+get('batch').onchange=()=>display(get('batch').selectedIndex);
+display(0);
+</script></body></html>

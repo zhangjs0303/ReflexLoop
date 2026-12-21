@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**画面动了，还能点吗？**](tools/cue-choice/samples/motion.html) · [本机检查短录像或 PNG](tools/cue-choice/Motion-Reader.html) · [接入条件](tools/cue-choice/MOTION.md)
+
+在两次十轮的离线浏览器回放里，共三次在点击前遇上装饰换帧。打开第一份记录的第 8 轮，看左上角绿块移动和列表倒序后的实际落点。仅对宿主确认的纯装饰区启用。未知图案、额外的像素变化和过期授权都会拦住点击。下载原始 HTML 后可离线查看。
+
 [**十轮实际点击回放**](tools/cue-choice/samples/word-route.html) · [两张图之间](tools/cue-choice/samples/compare.html) · [局部识字与接入方法](tools/cue-choice/REGIONS.md)
 
 第 7 和第 8 轮，同一个提示对应的目标从第二行移到第四行。第 10 轮出现新词，只对变动的一行重新识字。回放记录了离线 Canvas、Apple Vision、脚本教师和实际浏览器鼠标事件，没有在线模型提速结论。下载原始 HTML 后可在本机打开。

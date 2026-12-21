@@ -9,7 +9,33 @@ const {createMacRegionTargets}=require('./regions.cjs');
 const {createCuePageRouter}=require('./page.cjs');
 const {pairTargetTeacher}=require('./teacher.cjs');
 const {rgbPlane,encodePlane}=require('./sdk.cjs');
-async function record(){
+// An opaque strip with no pointer events, controls, text or application
+// state. Its paint clock runs independently of screenshots and decisions.
+async function decorate(page){
+  const area={x:14,y:14,width:76,height:24};
+  await page.evaluate(({x,y,width,height})=>{
+    const stripe=document.createElement('canvas');
+    stripe.width=width;stripe.height=height;
+    Object.assign(stripe.style,{position:'absolute',top:y+'px',left:x+'px',pointerEvents:'none'});
+    document.body.append(stripe);
+    const g=stripe.getContext('2d',{alpha:false});
+    let tick=0;
+    function draw(){
+      g.fillStyle='#252b31';g.fillRect(0,0,width,height);
+      g.fillStyle='#bdff40';g.fillRect(tick++%2?54:4,3,18,18);
+    }
+    draw();window.rev++;setInterval(draw,125);
+  },area);
+  // Test observer only. No phase is available to the router or teacher.
+  const shots=[],capture=page.screenshot.bind(page);
+  page.screenshot=async options=>{
+    const raw=await capture(options);
+    shots.push(Buffer.from(raw));
+    return raw;
+  };
+  return {area,shots};
+}
+async function record({animated=false}={}){
   const {chromium}=require('playwright');
   const cleanups=[],steps=[],pictures=[];
   function picture(png){
@@ -57,6 +83,7 @@ async function record(){
         window.rev++;row(i,true);
       };
     });
+    const diary=animated?await decorate(page):null;
     let grants=0,decisions=0,word,items,observation;
     const worker=createMacOCRWorker();
     const readTargets=createMacRegionTargets({ttlMs:60000,regions(){
@@ -76,6 +103,7 @@ async function record(){
     }});
     const router=createCuePageRouter({
       page,context:'word-preview',reversibleSurface:true,authority:()=> 'offline-canvas',
+      ...(diary?{cosmetic:diary.area}:{}),
       epoch:()=>page.evaluate(()=>window.rev),
       awaitChoice:()=>page.evaluate(words=>window.choose(words),items),
       permit:({action})=>action.x===240&&action.y>=80&&action.y<h,
@@ -88,6 +116,13 @@ async function record(){
       }
     });
     cleanups.push(()=>router.close());
+    let calibration;
+    if(diary){
+      const cycle=await router.calibrate({signal:AbortSignal.timeout(15000)});
+      assert.deepEqual(cycle,{phases:2,points:648});
+      calibration={...cycle,samples:diary.shots.length};
+      diary.shots.length=0;
+    }
     const original=['ORANGE','LEMON','MANGO','PEACH','GRAPE'];
     const changed=[...original].reverse();
     async function preview(request,order,goal='Preview the word shown previously.'){
@@ -101,6 +136,17 @@ async function record(){
       steps.push({...observation,route:run.route,goal,scans:end.scans-start.scans,
         reused:end.reused-start.reused,checks:grants-permissions,
         calls:decisions-teacher,shadow:run.shadowAccepted===true});
+      if(diary){
+        // Cue, choice, fresh pin, final recheck, receipt, verification.
+        assert.equal(diary.shots.length,6);
+        const [,,pin,final,receipt]=diary.shots;
+        const phase=png=>rgbPlane(png).pixels.readUIntBE(3*(24*w+26),3)===0xbdff40?'A':'B';
+        const change=phase(pin)!==phase(final);
+        assert.equal(!rgbPlane(pin).pixels.equals(rgbPlane(final).pixels),change);
+        steps.at(-1).animation={pin:picture(pin),final:picture(final),receipt:picture(receipt),
+          first:phase(pin),last:phase(final),change};
+        diary.shots.length=0;
+      }
       return run;
     }
     for(const name of original)await preview(name,original);
@@ -131,7 +177,11 @@ async function record(){
     assert.notEqual(steps[7].goal,steps[8].goal);
     assert.ok(steps.every(s=>s.checks===2&&s.scans+s.reused===5&&s.calls===(s.route==='agent'?1:0)));
     assert.deepEqual(requests,[]);
-    return {steps,pictures};
+    if(!diary)return {steps,pictures};
+    const motion=router.motion();
+    assert.equal(motion.dispatched,steps.length);
+    assert.equal(motion.crossPhase,steps.filter(s=>s.animation.change).length);
+    return {steps,pictures,calibration,motion};
   }finally{
     for(const close of cleanups.reverse())await close();
   }

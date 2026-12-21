@@ -12,15 +12,16 @@ function createCuePageRouter(options){
   check(options&&typeof options==='object'&&!isProxy(options)&&Object.getPrototypeOf(options)===Object.prototype);
   const fields=Object.getOwnPropertyDescriptors(options);
   const allowed=['page','context','reversibleSurface','authority','epoch','awaitChoice','permit',
-    'decide','checkOutcome','direct','shadowMatches','auditEvery','readTargets','pauseLocal'];
+    'decide','checkOutcome','direct','shadowMatches','auditEvery','readTargets','pauseLocal','cosmetic'];
   for(const k of Reflect.ownKeys(fields)){
     check(allowed.includes(k)&&fields[k].enumerable&&Object.hasOwn(fields[k],'value'));
   }
-  const {page,context,reversibleSurface,authority,epoch,awaitChoice,permit,...config}=options;
+  const {page,context,reversibleSurface,authority,epoch,awaitChoice,permit,cosmetic,...config}=options;
+  check(!Object.hasOwn(fields,'cosmetic')||cosmetic!==undefined&&typeof config.readTargets==='function');
   check([authority,epoch,awaitChoice,permit].every(f=>typeof f==='function')&&reversibleSurface===true);
   let latest=0,pin,saved,closed=false;
   const bridge=createPixelPage({
-    page,context,reversibleSurface,authority,
+    page,context,reversibleSurface,authority,cosmetic,
     async authorize({signal}){
       const n=await epoch({page,signal});
       check(Number.isSafeInteger(n)&&n>0&&n>=latest,'invalid-page-epoch');
@@ -59,11 +60,12 @@ function createCuePageRouter(options){
       check(allowed===true,'point-not-permitted');
       // Existing bridge captures again and compares the exact authorized
       // epoch, extent, session and pixels before synchronous commit().
+      // Optional paint normalization never permits a hit in that region.
       return publish(await bridge.act(saved,action,{signal,commit}));
     }
   };
   let router;
-  try{router=createCueRouter({...config,host});}
+  try{router=createCueRouter({...config,host},bridge.cosmetic);}
   catch(e){bridge.close();throw e;}
   function release(){pin=saved=undefined;}
   function close(){
@@ -79,6 +81,7 @@ function createCuePageRouter(options){
     if(!answer.pendingHost)release();
     return answer;
   }
-  return Object.freeze({run,counts:router.counts,forget(){router.forget();release();},close});
+  return Object.freeze({run,counts:router.counts,forget(){router.forget();release();},close,
+    ...(cosmetic?{calibrate:bridge.calibrate,motion:bridge.motion}:{})});
 }
 module.exports={createCuePageRouter};

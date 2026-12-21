@@ -32,7 +32,7 @@ function label(value){
 function inside(p,b){
   return p.x>=b.x&&p.x<b.x+b.width&&p.y>=b.y&&p.y<b.y+b.height;
 }
-function inventory(value,width,height){
+function inventory(value,width,height,excluded){
   check(!isProxy(value)&&Array.isArray(value)&&Object.getPrototypeOf(value)===Array.prototype&&
     value.length>=2&&value.length<=128&&Reflect.ownKeys(value).length===value.length+1);
   const out=[],seen=new Set();
@@ -47,11 +47,13 @@ function inventory(value,width,height){
     const id=text.normalize('NFKC').replace(/\s+/gu,' ');
     check(!seen.has(id),'ambiguous-label');
     check(!out.some(p=>p.x<x+w&&p.y<y+h&&x<p.x+p.width&&y<p.y+p.height),'overlap');
+    if(excluded)check(x+w<=excluded.x||y+h<=excluded.y||x>=excluded.x+excluded.width||
+      y>=excluded.y+excluded.height,'overlap');
     out.push(row);seen.add(id);
   }
   return Object.freeze(out);
 }
-function createGrounding({readTargets,guard,signal,counts}){
+function createGrounding({readTargets,guard,signal,counts,excluded}){
   let status='not-requested',reads=0,elapsedMs=0;
   function fail(code){
     status=code;
@@ -81,7 +83,7 @@ function createGrounding({readTargets,guard,signal,counts}){
       }catch{return fail('targets-unavailable');}
       guard();
       if(!png.equals(before.png))return fail('reader-modified-frame');
-      try{return inventory(raw,width,height);}
+      try{return inventory(raw,width,height,excluded);}
       catch(e){return fail(['ambiguous-label','overlap'].includes(e.status)?e.status:'invalid-inventory');}
     }finally{elapsedMs+=performance.now()-started;}
   }

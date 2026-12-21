@@ -34,6 +34,7 @@
     "pixel-factors.cjs",
     "pixel-habits.cjs",
     "pixel-motion.cjs",
+    "pixel-paint.cjs",
     "pixel-web.cjs",
     "screen-only.yml",
     "selection-proof.cjs",

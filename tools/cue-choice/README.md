@@ -1,5 +1,7 @@
 # 两屏之间 · Cue choice
 
+[**点击前的两帧**](samples/motion.html) · [本机检查短录像](Motion-Reader.html) · [页面持续播放动画时的接入条件](MOTION.md)
+
 [**十轮实际点击**](samples/word-route.html) · [**两张图对照**](samples/compare.html) · [局部识字与接入方法](REGIONS.md)
 
 [**暂停本地选择与 Mac 预读**](ANTICIPATE.md) · 遇到已知分岔，单独交回原代理一轮。预测到熟悉画面时可提前做本机 OCR。
