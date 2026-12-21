@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {rgbPlane,encodePlane}=require('../sdk.cjs');
-const {pairTeacher}=require('../teacher.cjs');
+const {pairTeacher,pairTargetTeacher}=require('../teacher.cjs');
 
 const stop={op:'stop'},click=(x,y)=>({op:'click',x,y});
 const signal=()=>new AbortController().signal;
@@ -126,6 +126,90 @@ test('abort and frame drift invalidate an otherwise valid late decision',async()
     else f[change][0]^=1;
     resolve(click(3,4));
     assert.deepEqual(await pending,stop);
+    assert.equal(n,1);
+  }
+});
+
+const select=text=>({op:'select',text});
+test('the label teacher gets the same clean pixels as the point teacher in an independent request',async()=>{
+  const f=frame(),calls=[],sig=signal();
+  f.cue=annotate(f.cue,'secret-history');
+  f.png=annotate(f.png,'secret-now');
+  f.expected='secret-label';
+  f.inventory=['secret-choice'];
+  const adapter=response=>({async decide(...args){calls.push(args);return response;}});
+  assert.deepEqual(await pairTeacher(adapter(click(1,4)))(f),click(1,1));
+  const original=Object.freeze(select('E\u0301lan  一·二.wav'));
+  const reply=await pairTargetTeacher(adapter(original))(f,{signal:sig,reference:'secret-reference'});
+  assert.deepEqual(reply,original);
+  assert.notEqual(reply,original);
+  assert.equal(calls.length,2);
+  const [[point],[view,opts]]=calls;
+  assert.equal(calls[1].length,2);
+  assert.deepEqual(Reflect.ownKeys(view).sort(),['goal','height','png','width']);
+  assert.deepEqual(Reflect.ownKeys(opts),['signal']);
+  assert.equal(opts.signal,sig);
+  assert.deepEqual([view.width,view.height],[7,8]);
+  assert.deepEqual(view.png,point.png);
+  assert.notEqual(view.png.buffer,point.png.buffer);
+  assert.equal(view.png.length,view.png.buffer.byteLength);
+  assert(!view.png.includes('secret')&&!view.png.includes('tEXt'));
+  assert.match(view.goal,/top 3 rows.*previous screen.*read-only.*bottom 5 rows.*current screen.*exact full label/);
+  assert.doesNotMatch(view.goal,/secret|coordinates|click|x=|y=|inventory/i);
+  assert(view.goal.endsWith(f.goal));
+});
+
+test('selection preserves label text literally and rejects out-of-contract strings without retrying',async()=>{
+  for(const text of ['a'.repeat(256),'Case  Sensitive!','e\u0301','é','🐟','甲　乙','A.B — 04']){
+    const decide=pairTargetTeacher({decide:()=>select(text)});
+    assert.deepEqual(await decide(frame()),select(text));
+  }
+  for(const text of [null,undefined,{},[],99,true,new String('a'),'',' ',' a','a ','\u00a0a','a\u3000',
+    'a'.repeat(257),'a\0b','a\tb','a\nb','a\rb','a\u007fb','a\u0085b','a\u200bb','a\u202db',
+    'a\u2067b','a\ufeffb','a\ud800b','a\udfffb','a\u2028b','a\u2029b']){
+    let calls=0;
+    const decide=pairTargetTeacher({decide(){calls++;return select(text);}});
+    assert.deepEqual(await decide(frame()),stop);
+    assert.equal(calls,1);
+  }
+});
+
+test('label protocol rejects getters, extra keys, alternative actions and non-record replies',async()=>{
+  const record=select('Example');
+  let reads=0;
+  const trap=()=>{reads++;return 'Example';};
+  for(const raw of [stop,click(1,4),null,JSON.stringify(record),[record],Object.create(record),
+    Object.assign(Object.create(null),record),{op:'select'},{op:'type',text:'Example'},
+    {...record,x:1},{...record,[Symbol('private')]:1},Object.defineProperty({...record},'hidden',{value:1}),
+    Object.defineProperty({...record},'text',{get:trap}),Object.defineProperty({...record},'op',{get:trap}),
+    Object.defineProperty({...record},'then',{get:trap}),
+    new Proxy(record,{get:trap,ownKeys:trap,getPrototypeOf:trap})]){
+    let calls=0;
+    const decide=pairTargetTeacher({decide(){calls++;return raw;}});
+    assert.deepEqual(await decide(frame()),stop);
+    assert.equal(calls,1);
+  }
+  assert.equal(reads,0);
+});
+
+test('a label cannot survive an invalid image, cancellation, changed input, or failed request',async()=>{
+  let calls=0;
+  const request=pairTargetTeacher({decide(){calls++;return select('A');}});
+  assert.deepEqual(await request(frame(),{signal:AbortSignal.abort()}),stop);
+  assert.deepEqual(await request({...frame(),cue:picture(6,3,1)}),stop);
+  assert.deepEqual(await request({...frame(),png:Buffer.alloc(64)}),stop);
+  assert.equal(calls,0);
+  for(const mode of ['abort','cue','png','failure']){
+    const f=frame(),ctl=new AbortController();
+    let n=0;
+    const decide=pairTargetTeacher({async decide(){
+      n++;
+      if(mode==='abort')ctl.abort();
+      else if(mode==='failure')throw Error('unavailable');
+      else f[mode][0]^=1;
+      return select('A');
+    }});
+    assert.deepEqual(await decide(f,{signal:ctl.signal}),stop);
     assert.equal(n,1);
   }
 });

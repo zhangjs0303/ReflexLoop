@@ -1,6 +1,6 @@
 'use strict';
-// This adapter proposes one point only. The caller owns both screenshot
-// grants, checks current identity and safety, and handles any later input.
+// Each adapter proposes a single point or label only. The caller owns both
+// screenshot grants, checks identity and safety, and handles any later input.
 const {isPromise,isProxy}=require('node:util/types');
 const {rgbPlane,encodePlane}=require('./sdk.cjs');
 const limit=8*1024*1024;
@@ -28,7 +28,18 @@ function translate(reply,width,offset,height){
   return {op:'click',x,y:y-offset};
 }
 
-function pairTeacher(vision){
+function exactLabel(reply){
+  if(!plain(reply))return stop();
+  const d=Object.getOwnPropertyDescriptors(reply);
+  if(Reflect.ownKeys(d).length!==2||!data(d.op)||!data(d.text)||d.op.value!=='select')return stop();
+  const text=d.text.value;
+  if(typeof text!=='string'||!text.length||text.length>256||/^\s|\s$|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text))
+    return stop();
+  // The caller must still match this exact label to one authorized current row.
+  return {op:'select',text};
+}
+
+function teacher(vision,byLabel){
   return async function decide(frame,options={}){
     try{
       if(!plain(options))return stop();
@@ -43,10 +54,14 @@ function pairTeacher(vision){
       const top=rgbPlane(past),bottom=rgbPlane(current),offset=top.height,full=offset+height;
       if(top.width!==width||bottom.width!==width||bottom.height!==height||full>8192||width*full>limit)
         return stop();
-      const task='The attached image stacks two unscaled screenshots vertically. '+
+      const instruction=byLabel?
+        'The top '+offset+' rows show the previous screen, read-only evidence. '+
+        'Only the bottom '+height+' rows show the current screen. '+
+        'Select one visible enabled option on the current screen by its exact full label, preserving case, spacing and punctuation. ':
         'The top (y=0..'+(offset-1)+') is the previous screen, read-only evidence. '+
         'Only the bottom (y='+offset+'..'+(full-1)+') is the current screen. '+
-        'Return integer coordinates in the full image from its top left, including the top screen in y. '+
+        'Return integer coordinates in the full image from its top left, including the top screen in y. ';
+      const task='The attached image stacks two unscaled screenshots vertically. '+instruction+
         'Stop if uncertain. '+goal;
       if(task.length>1000)return stop();
       // Re-encode just the RGB planes. Use a private backing store even for
@@ -62,8 +77,10 @@ function pairTeacher(vision){
       const latest=snapshot(frame);
       if(!latest||latest.cue!==cue||latest.png!==png||latest.width!==width||latest.height!==height||
         latest.goal!==goal||!past.equals(cue)||!current.equals(png)||!clean.equals(stacked))return stop();
-      return translate(reply,width,offset,full);
+      return byLabel?exactLabel(reply):translate(reply,width,offset,full);
     }catch{return stop();}
   };
 }
-module.exports={pairTeacher};
+function pairTeacher(vision){return teacher(vision,false);}
+function pairTargetTeacher(vision){return teacher(vision,true);}
+module.exports={pairTeacher,pairTargetTeacher};

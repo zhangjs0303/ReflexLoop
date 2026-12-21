@@ -6,6 +6,8 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**Mac 读图与两屏文字定位**](tools/cue-choice/NAMED-TARGETS.md) · [中文样例](tools/cue-choice/samples/chinese.html) · [换行后拒判](tools/cue-choice/samples/swapped.html) · 本机识别不上传图片。对比文字框与候选控件框。实际输入另需宿主授权。
+
 [**两屏之间 · 交互回放**](tools/cue-choice/Two-Screens.html) · [接入方式与代码](tools/cue-choice/README.md) · 在相同的候选列表上，根据上一屏闪过的图案改选不同行。下载原始 HTML 即可查看后台 Chromium 的实际点击。合成页面与脚本教师，无在线模型速度结论。
 
 [**Replay · 单文件录像观察器**](tools/replay/ReflexLoop-Replay.html) · [打开方法与示例](tools/replay/README.md) · 下载原始 HTML 后在本机打开。用重复的画面预测下一幕，保留猜错和停猜的位置。这个独立预览工具不上传录像，也不控制应用。
