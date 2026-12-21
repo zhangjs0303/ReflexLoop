@@ -162,3 +162,4 @@ async function learnSwitchMap({before,changed,restored,recognize,signal,guard}){
     close(){closed=true;cache.clear();}});
 }
 module.exports={learnSwitchMap,textKey};
+Object.defineProperties(module.exports,{inventory:{value:inventory},snapshot:{value:snapshot}});

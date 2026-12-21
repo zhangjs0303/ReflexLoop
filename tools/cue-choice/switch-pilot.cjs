@@ -6,6 +6,7 @@ const {isProxy}=require('node:util/types');
 const {performance}=require('node:perf_hooks');
 const {createGate,scope,armDispatch,rgbPlane,encodePlane}=require('./sdk.cjs');
 const {learnSwitchMap,textKey}=require('./switch-map.cjs');
+const {isDeepStrictEqual}=require('node:util');
 const need=(ok,code='invalid-switch-request')=>{if(!ok)throw Object.assign(Error(code),{code});};
 function fields(value,keys,code){
   need(value&&!isProxy(value)&&Object.getPrototypeOf(value)===Object.prototype,code);
@@ -47,10 +48,13 @@ const apart=(a,b)=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.
 const separate=(rows,area)=>!area||rows.every(r=>apart(r,area)&&apart(r.label,area));
 const controls=rows=>Object.freeze(rows.map(({x,y,width,height,text})=>Object.freeze({text,x,y,width,height})));
 function createSwitchPilot(options){
-  const {host,decide,review,recognize,permit}=fields(options,
-    ['host','decide','review','recognize','permit'],'invalid-switch-pilot');
+  const config=fields(options,['host','decide','review','recognize','permit','readState'],'invalid-switch-pilot');
+  const {host,decide,review,recognize,permit,readState}=config;
+  const observing=Object.hasOwn(config,'readState');
+  need(!observing||!Object.hasOwn(config,'decide')&&!Object.hasOwn(config,'review'),'invalid-switch-pilot');
+  const teacher=observing?[readState]:[decide,review];
   need(host?.reversibleSurface===true&&host.guardedInput===true&&typeof host.sessionKey==='string'&&
-    host.sessionKey.length>0&&[host.capture,host.act,decide,review,recognize,permit].every(
+    host.sessionKey.length>0&&[host.capture,host.act,...teacher,recognize,permit].every(
       f=>!isProxy(f)&&typeof f==='function'),'invalid-switch-pilot');
   const gate=createGate(),owner=scope(host);
   let pending,model,stateB,active=false,blocked=false,closed=false;
@@ -84,7 +88,29 @@ function createSwitchPilot(options){
         guard();
         const before=pin(source),intent=Object.freeze({text,on});
         guard();
-        let target,inventory,local=false,reached=false;
+        let target,inventory,local=false,reached=false,observed,firstPanel;
+        const state=observing?require('./switch-state.cjs'):null;
+        const locate=shot=>state.locate({shot,text,recognize,guard,signal:job.signal,decoration:host.cosmetic});
+        async function observe(shot,second){
+          guard();
+          const answer=await permit(Object.freeze({version:shot.version,action:null,inventory,
+            intent,operation:'observe'}),opts);
+          guard();
+          const code='state-observation-not-permitted';
+          const consent=fields(answer,['allowed','uniformPolarity','allowObservation'],code);
+          need(consent.allowed===true&&consent.uniformPolarity===true&&consent.allowObservation===true,code);
+          const live=await host.capture(opts);
+          guard();same(live,shot);
+          const png=Buffer.from(shot.clean);
+          const checkpoint=()=>{same(live,shot);guard();};
+          checkpoint();
+          totals[second?'reviews':'decisions']++;
+          const reply=await readState(Object.freeze({png,text}),
+            Object.freeze({signal:job.signal,guard:checkpoint}));
+          checkpoint();
+          need(png.equals(shot.clean),'switch-frame-changed');
+          return state.stateOf(reply,text);
+        }
         if(model){
           const scan=await model.read(before.clean,{...opts,guard});
           guard();
@@ -99,6 +125,17 @@ function createSwitchPilot(options){
         if(local){
           route='local';
           action=reached?null:center(target);
+        }else if(observing){
+          route='agent';
+          firstPanel=await locate(before);
+          guard();
+          const fresh=controls(firstPanel.rows);
+          need(!inventory||isDeepStrictEqual(inventory,fresh),'switch-panel-changed');
+          inventory=fresh;
+          observed=await observe(before,false);
+          guard();
+          if(target)need(reached===(observed===on),'switch-shadow-disagreement');
+          action=observed===on?null:center(firstPanel.target);
         }else{
           route='agent';
           const png=Buffer.from(before.clean);
@@ -126,6 +163,10 @@ function createSwitchPilot(options){
         await authorize();
         same(live,before);
         if(!action){
+          if(!local){
+            need(observing&&await observe(before,true)===on,'switch-review-failed');
+            guard();
+          }
           // No input. Require a stable independent read AFTER the last grant.
           const checked=await host.capture(opts);
           guard();same(checked,before);
@@ -139,7 +180,12 @@ function createSwitchPilot(options){
         need(before.version!==after.version&&before.width===after.width&&before.height===after.height&&
           !before.clean.equals(after.clean),'switch-no-effect');
         if(target)need(model.verify(before.clean,after.clean,target),'switch-wrong-effect');
-        if(!local){
+        if(!local&&observing){
+          const next=await locate(after);
+          guard();
+          state.singleChange(before,after,firstPanel,next);
+          need(observed===!on&&await observe(after,true)===on,'switch-review-failed');
+        }else if(!local){
           const first=Buffer.from(before.clean),last=Buffer.from(after.clean);
           guard();
           totals.reviews++;
@@ -196,4 +242,10 @@ function createSwitchPilot(options){
   }
   return Object.freeze({run,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
 }
-module.exports={createSwitchPilot};
+function createHarnessSwitchPilot(options){
+  const {host,recognize,permit,allowScreenshots}=fields(options,
+    ['host','recognize','permit','allowScreenshots'],'invalid-switch-pilot');
+  const {createSwitchReader}=require('./sdk.cjs');
+  return createSwitchPilot({host,recognize,permit,readState:createSwitchReader({allowScreenshots})});
+}
+module.exports={createSwitchPilot,createHarnessSwitchPilot};

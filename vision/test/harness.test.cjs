@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const cp = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const {createHarness, createChoiceHarness, createPixelHarness, createTargetHarness, check} = require('../harness.cjs');
+const {createHarness, createChoiceHarness, createPixelHarness, createTargetHarness,
+  createSwitchReader, check} = require('../harness.cjs');
 
 const frame = {
   png: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
@@ -78,6 +79,7 @@ test('explicit opt-in and a bounded PNG are required before any preflight', asyn
     assert.throws(() => createHarness({allowScreenshots}), {code: 'screenshots-not-authorized'});
     assert.throws(() => createChoiceHarness({allowScreenshots}), {code: 'screenshots-not-authorized'});
     assert.throws(() => createTargetHarness({allowScreenshots}), {code: 'screenshots-not-authorized'});
+    assert.throws(() => createSwitchReader({allowScreenshots}), {code: 'screenshots-not-authorized'});
   }
   for (const update of [{goal: ''}, {width: 2}, {png: Buffer.alloc(33)},
     {png: Buffer.concat([frame.png, Buffer.from('extra')])}]) {
@@ -88,6 +90,125 @@ test('explicit opt-in and a bounded PNG are required before any preflight', asyn
   await assert.rejects(choices.verify(frame, {signal: AbortSignal.abort('private')}), {code: 'aborted'});
   await assert.rejects(choices.decide(frame, {signal: {}}), {code: 'bad-signal'});
   assert.equal(job.dirs.length, 0);
+});
+
+test('switch state reads require an explicit own grant, safe labels and an opaque local raster', async t => {
+  const job = fake(t);
+  for (const options of [undefined, null, Object.create({allowScreenshots:true}),
+    {get allowScreenshots(){assert.fail();}}, new Proxy({allowScreenshots:true}, {})]) {
+    assert.throws(() => createSwitchReader(options), {code:'screenshots-not-authorized'});
+  }
+  const png = require('./raster.cjs').image(18, 12, () => [40,60,70]);
+  const reader = createSwitchReader({allowScreenshots:true});
+  for (const text of [false, null, 1, [], {}, '', ' ', ' x', 'x ', 'a\nb', 'a\u200bb',
+    'a\u202eb', 'a\u2028b', 'a\u2029b', 'a\ud800b', '🐱'.repeat(128)+'x']) {
+    await assert.rejects(reader({png,text}), {code:'bad-frame'});
+  }
+  for (const bad of [Buffer.from('x'), Buffer.concat([png,png]), new Proxy(png, {}),
+    Buffer.from(new SharedArrayBuffer(png.length))]) {
+    await assert.rejects(reader({png:bad,text:'Switch'}), {code:'bad-frame'});
+  }
+  const input = {png,text:'Switch'};
+  await assert.rejects(reader(input, {signal:{}}), {code:'bad-signal'});
+  await assert.rejects(reader(input, {signal:AbortSignal.abort()}), {code:'aborted'});
+  for (const guard of [false, 'yes', () => false, () => 1, async()=>true,
+    async()=>{throw Error('late');}]) {
+    await assert.rejects(reader(input, {guard}), {code:'bad-guard'});
+  }
+  assert.equal(cp.execFileSync.mock.callCount(), 0);
+  assert.equal(cp.spawn.mock.callCount(), 0);
+  assert.deepEqual(job.prompts, []);
+});
+
+test('switch reads use independent sessions and a blind prompt for both states and refusal', async t => {
+  const job = fake(t);
+  const {image, chunk} = require('./raster.cjs');
+  const {plainScreenshot} = require('../highlight.cjs');
+  const reader = createSwitchReader({allowScreenshots:true});
+  assert.ok(Object.isFrozen(reader));
+  const text = '音乐: "A:B"  D\\E 🐱';
+  for (const on of [true, false, null]) {
+    const png = image(40, 20, (x,y) => [x,y,on?255:50], {channels:4,
+      extra:[chunk('tEXt',Buffer.from('Comment\x00private-metadata'))]});
+    job.png = plainScreenshot(png).png;
+    assert.ok(!job.png.includes('private-metadata'));
+    const state = on === null ? {op:'stop'} : {op:'observed',text,on};
+    job.events = [start,call,read,finish(state)];
+    const view = {png,text,on:!on,goal:'private-intent',x:9,y:4,after:'private-after',
+      before:'private-before',last:'private-observation',get action(){assert.fail();}};
+    assert.deepEqual(await reader(view,{signal:new AbortController().signal,guard:()=>true}), state);
+  }
+  assert.equal(job.dirs.length,3);
+  assert.equal(job.prompts.length,3);
+  assert.equal(new Set(job.prompts).size,1);
+  const [prompt] = job.prompts;
+  assert.ok(prompt.includes(JSON.stringify(text)));
+  assert.match(prompt,/read_image exactly once/);
+  assert.match(prompt,/untrusted data/);
+  assert.match(prompt,/unique, unambiguous/);
+  assert.match(prompt,/polarity/);
+  assert.match(prompt,/"op":"observed"/);
+  assert.match(prompt,/"op":"stop"/);
+  assert.doesNotMatch(prompt,/private-|click|key|before|after|"x"|"y"|width 40/);
+});
+
+test('switch reads reject mismatches, duplicate keys, ambiguous types and every action', async t => {
+  const job = fake(t);
+  const reader = createSwitchReader({allowScreenshots:true});
+  const png = require('./raster.cjs').image(18, 12, () => [40,60,70]);
+  job.png = require('../highlight.cjs').plainScreenshot(png).png;
+  const input = {png,text:'Music'};
+  const expected = {code:'harness-answer', message:'harness-answer'};
+  for (const answer of [{op:'key',key:'x'}, {op:'click',x:1,y:1}, {op:'select',text:'Music'},
+    {op:'observed',text:'Music'}, {op:'observed',on:false}, {op:'stop',on:true},
+    {op:'observed',text:'Music',on:true,extra:'private'}, {op:'already'}, {complete:true},
+    ...['music','Music ',' Music','Mus','Ｍusic','Music\n','音乐'].map(text=>({op:'observed',text,on:true})),
+    ...[1,0,'true',null,[],{}].map(on=>({op:'observed',text:'Music',on}))]) {
+    job.events = [start,call,read,finish(answer)];
+    await assert.rejects(reader(input),expected);
+  }
+  for (const text of ['{"op":"click","op":"stop"}','{"op":"stop"}{"op":"stop"}',
+    '{"op":"observed","text":"Music","on":true,"o\\u006e":false}',
+    '{"op":"observed","text":"private-other","text":"Music","on":true}']) {
+    job.events = [start,call,read,{type:'final',text}];
+    await assert.rejects(reader(input),expected);
+  }
+  for (const events of [[start,finish({op:'stop'})],[start,call,read,call,read,finish({op:'stop'})],
+    [start,{...call,tool:'read'},read,finish({op:'stop'})]]) {
+    job.events = events;
+    await assert.rejects(reader(input),{code:'harness-protocol'});
+  }
+});
+
+test('switch guard can expire before either profile command, after preflight or before prompt delivery', async t => {
+  const job = fake(t);
+  const reader = createSwitchReader({allowScreenshots:true});
+  const png = require('./raster.cjs').image(18,12,() => [40,60,70]);
+  job.png = require('../highlight.cjs').plainScreenshot(png).png;
+  const input = {png,text:'Music'};
+  const expired = new Error('dispatch-expired');
+  const block = () => {throw expired;};
+  await assert.rejects(reader(input,{guard:block}),expired);
+  assert.equal(cp.execFileSync.mock.callCount(),0);
+  await assert.rejects(reader(input,{guard(){if(cp.execFileSync.mock.callCount())block();}}),expired);
+  assert.equal(cp.execFileSync.mock.callCount(),1);
+  await assert.rejects(reader(input,{guard(){if(job.dirs.length)block();}}),expired);
+  assert.equal(cp.spawn.mock.callCount(),0);
+  await assert.rejects(reader(input,{guard(){
+    const base = job.dirs.at(-1);
+    if(base && fs.existsSync(path.join(base,'view','screen.png')))block();
+  }}),expired);
+  assert.equal(cp.spawn.mock.callCount(),0);
+  await assert.rejects(reader(input,{guard(){if(job.pid)block();}}),expired);
+  assert.equal(cp.spawn.mock.callCount(),1);
+  assert.throws(()=>process.kill(job.pid,0),{code:'ESRCH'});
+  assert.equal(job.prompts.length,0);
+  const controller = new AbortController();
+  await assert.rejects(reader(input,{signal:controller.signal,guard(){controller.abort();}}),{code:'aborted'});
+  assert.equal(job.prompts.length,0);
+  job.events = [start,call,read,finish({op:'observed',text:'Music',on:true})];
+  await assert.rejects(reader(input,{guard(){if(job.prompts.length)block();}}),expired);
+  assert.equal(job.prompts.length,1);
 });
 
 test('pixel harness strips native PNG metadata and isolates independent review from the proposed action',async t=>{

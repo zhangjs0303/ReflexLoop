@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {rgbPlane,encodePlane,createOCRTargets}=require('./sdk.cjs');
 const {proposeRectangles}=require('./rectangles.cjs');
+const {discoverSwitches,sideOf}=require('./switch-geometry.cjs');
 const {createMacOCRWorker}=require('./macos/ocr-worker.cjs');
 function check(ok){if(!ok)throw Error('invalid-inspection');}
 const examples=new Map([['--demo',['ORANGE','GREEN']],['--swapped',['GREEN','ORANGE']],
@@ -54,7 +55,7 @@ async function render(raw,scan,isDemo=false){
 }
 async function renderClean({png,width,height},scan,isDemo){
   check(scan.width===width&&scan.height===height&&Array.isArray(scan.lines)&&scan.lines.length<=512);
-  const rects=proposeRectangles(png)||[];
+  let rects=proposeRectangles(png)||[];
   const lines=scan.lines.map(l=>{
     check(l&&[l.x,l.y,l.width,l.height].every(Number.isSafeInteger)&&l.x>=0&&l.y>=0&&
       l.width>=1&&l.height>=1&&l.x+l.width<=width&&l.y+l.height<=height&&
@@ -68,8 +69,17 @@ async function renderClean({png,width,height},scan,isDemo){
     const dry=createOCRTargets({regions:()=>rects,recognize:()=>({width,height,lines})});
     try{matches=(await dry({png,width,height,version:1})).length===rects.length;}catch{}
   }
+  let switches=false;
+  if(!rects.length){
+    try{
+      rects=discoverSwitches(png,{width,height,lines});
+      switches=matches=true;
+    }catch{} // The text report remains useful when there is no reliable panel.
+  }
   const low=lines.filter(l=>l.confidence<.9).length;
-  const explanation=matches?
+  const explanation=switches?
+    ['标签与滑块逐行对应','每一行都找到一个同款开关。左右只表示滑块位置，不能据此判断功能是否开启。没有发出点击。']:
+    matches?
     ['文字与矩形能对应','每个矩形内都有一个不同的文字标签，识别分数均达到 0.90。仍需应用确认哪些控件可用，以及操作是否达成目标。']:
     !rects.length?['没有可靠的矩形布局','这里仅展示识别到的文字。复杂背景、附加图标、圆角或不完整的边界都可能让几何检查停下。']:
     low?['有低分文字，整组未通过','有 '+low+' 行文字低于 0.90 门槛。保留原始读数，不把这些矩形交给执行器。']:
@@ -81,12 +91,16 @@ async function renderClean({png,width,height},scan,isDemo){
   const fields={SOURCE:isDemo?'合成示例':'本地图片',DISABLED:rects.length?'':'disabled',PNG:png.toString('base64'),
     SIZE:width+' × '+height,LINES:markers(lines,'text'),RECTS:markers(rects,'rect'),
     N:lines.length,M:rects.length,BOUND:matches?'通过':'未通过',SUMMARY:explanation[0],DETAIL:explanation[1],
+    INK:switches?'':'checked',SHAPE:switches?'checked':'',
+    METHOD:switches?'Apple Vision 先读文字，再从文字框外的像素中找轨道和滑块。':'Apple Vision 读文字，另一路只看边缘和底色。',
     RECORDS:lines.map((l,i)=>'<div class="label"><span class="id">'+number(i)+'</span><strong><bdi>'+
-      escape(l.text)+'</bdi></strong><small>'+(l.confidence<.9?'低于门槛　':'')+
+      escape(l.text)+'</bdi></strong><small>'+(switches?(sideOf(rects[i])==='left'?'滑块在左　':'滑块在右　'):'')+
+      (l.confidence<.9?'低于门槛　':'')+
       l.confidence.toFixed(3)+'</small></div>').join('')||'<p>未读到可靠文字。</p>'};
   const html=fs.readFileSync(path.join(__dirname,'inspect.html'),'utf8')
     .replace(/__([A-Z]+)__/g,(_,k)=>{check(Object.hasOwn(fields,k));return fields[k];});
-  return {html,summary:{lines:lines.length,rectangles:rects.length,low,matched:matches}};
+  return {html,summary:{lines:lines.length,rectangles:rects.length,low,matched:matches,
+    ...(switches?{switches:rects.length}:{})}};
 }
 async function inspect(input,out){
   check(process.platform==='darwin'&&typeof out==='string'&&/\.html$/i.test(out)&&!fs.existsSync(out));

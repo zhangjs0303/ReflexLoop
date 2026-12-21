@@ -1,5 +1,7 @@
 # 同一句“打开”，第二次需要点吗？
 
+如果还没有切换记录，先试 [单张截图识别](samples/switch-one.html)。[只读教师接口](SWITCH-READER.md) 说明如何区分“已经满足”和“无法判断”，以及何时才允许本地复用。
+
 [十个请求的操作回放](samples/switch-demo.html) · [四张截图的核对结果](samples/switch-check.html) · [识字分数不足的例子](samples/switch-low.html)
 
 在 GitHub 中点 **Download raw file**，把 HTML 下载后用浏览器打开。回放里的十个请求都是合成的。鼠标事件来自离线 Chromium，识字使用本机 Apple Vision，冷启动时的教师是脚本。没有访问真实账号或测量在线模型提速。

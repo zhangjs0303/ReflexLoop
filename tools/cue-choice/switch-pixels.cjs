@@ -153,3 +153,4 @@ function learnPair(first,second,back){
   return pair;
 }
 module.exports={learnPair};
+Object.defineProperty(module.exports,'effect',{value:effect});

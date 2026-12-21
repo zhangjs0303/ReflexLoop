@@ -1,5 +1,7 @@
 # 两屏之间 · Cue choice
 
+[**一张图能看出什么？**](samples/switch-one.html) · [在 Mac 上检查自己的 PNG](NAMED-TARGETS.md) · [用 Harness 只读确认开关状态](SWITCH-READER.md)
+
 [**重复请求与开关状态**](samples/switch-demo.html) · [四图核对](samples/switch-check.html) · [识字不足的样例](samples/switch-low.html) · [把开关验收接到代理](SWITCHES.md)
 
 [**点击前的两帧**](samples/motion.html) · [本机检查短录像](Motion-Reader.html) · [页面持续播放动画时的接入条件](MOTION.md)

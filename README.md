@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**一张图能看清哪些开关？**](tools/cue-choice/samples/switch-one.html) · [Mac 本机检查 PNG](tools/cue-choice/NAMED-TARGETS.md) · [接入 Harness 只读观察](tools/cue-choice/SWITCH-READER.md)
+
+在 Mac 上双击完整仓库中的 `tools/cue-choice/inspect.command`，选一张只含几行标签和开关的 PNG。工具在本机标出候选位置和滑块方向，不上传图片、不控制鼠标。另行接入 Harness 后，教师可报告当前状态，目标值与落点留在本机。新接口的离线测试使用模拟回复，尚未测量真实模型的准确率或速度。
+
 [**再说一次「打开」，AI 还会点吗？**](tools/cue-choice/samples/switch-demo.html) · [四张图核对状态](tools/cue-choice/samples/switch-check.html) · [一次低分拒绝](tools/cue-choice/samples/switch-low.html) · [接入说明](tools/cue-choice/SWITCHES.md)
 
 第 3 次打开角色语音。第 4 次收到相同请求，重新确认后没有再点。十个合成请求中，脚本教师操作三次，本地操作四次，另有两次状态已满足、一次同名拒绝。依赖已获授权且开关含义同向的可撤销面板。未测在线模型速度。下载原始 HTML 后可离线查看。
