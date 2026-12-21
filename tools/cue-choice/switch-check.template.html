@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'sha256-__HASH__'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReflexLoop · 四图核对</title>
+<style>
+:root{--paper:#f6f6f2;--ink:#131412;--muted:#53574e;--line:#c4c6bf;--acid:#bafc42;--pink:#ff90b9;--mono:'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}
+body{width:min(92%,1140px);margin:auto;color:var(--ink);background:var(--paper);font:16px/1.6 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif}
+header,footer,.bar,.legend,figcaption,.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding:15px 0;border-bottom:2px solid}
+header strong{font-size:24px;letter-spacing:-.06em}
+header span{font:600 13px var(--mono);margin-left:18px;padding-left:18px;border-left:1px solid var(--line);letter-spacing:.02em}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(25px,3.1vw,40px);line-height:1.3;letter-spacing:-.05em}
+h2{font-size:18px;line-height:1.4}
+.intro{padding:20px 0 16px}
+.intro p{margin-top:6px}
+.heading{align-items:baseline}
+.heading strong{font:600 clamp(21px,2.6vw,36px) var(--mono);letter-spacing:-.055em}
+bdi{overflow-wrap:anywhere}
+small,.note,footer{font-size:14px;color:var(--muted)}
+.bar{border-top:1px solid;border-bottom:1px solid var(--line);padding:10px 0}
+label{position:relative;font-size:14px;font-weight:600;cursor:pointer}
+input{accent-color:var(--ink);vertical-align:middle}
+.legend{font-size:14px;gap:16px}
+.legend span::before{content:'';display:inline-block;width:10px;height:10px;margin-right:6px;border:1px solid var(--ink);background:var(--fill,var(--paper))}
+.A{--fill:var(--acid);--edge:#3e7100}
+.B{--fill:var(--pink);--edge:#be1c59}
+.caption{--edge:var(--ink);--fill:white}
+.present,.history{display:grid;gap:24px}
+.present{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);padding:16px 0}
+.history{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px}
+.image{position:relative;outline:1px solid var(--line)}
+img{display:block;width:100%;height:auto}
+.mark{position:absolute;outline:2px solid var(--edge);box-shadow:0 0 0 4px var(--fill);pointer-events:none}
+.mark.caption{outline-width:1px;box-shadow:0 0 0 2px var(--fill)}
+body:has(#raw:checked) .mark{display:none}
+table{border-collapse:collapse;width:100%;font-size:15px;table-layout:fixed}
+th,td{text-align:left;border-bottom:1px solid var(--line);padding:6px 2px;vertical-align:middle}
+th small{display:block;font-weight:400;font-size:13px}
+th:first-child{width:42px}th:nth-child(3){width:84px}th:last-child{width:44px}
+th:last-child,td:last-child{text-align:right}
+thead th{padding-top:0;font-size:14px;color:var(--muted)}
+td{font:14px var(--mono)}
+tr.origin th{font-weight:800}
+.state{font:600 15px var(--mono);display:inline-block;min-width:32px;text-align:center;padding:3px 7px;background:var(--fill);border:1px solid var(--ink)}
+.note{margin-top:11px}
+.history-title{padding:15px 0 4px;border-top:1px solid}
+figcaption{padding:6px 0 9px}
+figcaption b{font-size:14px}
+footer{border-top:1px solid var(--ink);padding:13px 0 20px}
+@media(max-width:840px){.present{grid-template-columns:1fr}.history,.present{gap:14px}.intro{padding:14px 0}.heading{gap:5px}}
+@media(max-width:600px){.history{grid-template-columns:1fr}header span{display:none}header small{font-size:12px}.legend{gap:10px}body{font-size:15px}.bar{gap:7px}th:first-child{width:32px}th:nth-child(3){width:72px}th:last-child{width:36px}.mark{outline-width:1px;box-shadow:0 0 0 2px var(--fill)}}
+__BOXES__
+</style>
+</head>
+<body>
+<header><strong>ReflexLoop<span>SWITCH CHECK</span></strong><small>__SOURCE__</small></header>
+<main>
+<section class="intro">
+<div class="heading"><h1>第 __ROW__ 行「<bdi>__NAME__</bdi>」发生了变化</h1><strong>A → B → A</strong></div>
+<p>第三张已逐像素恢复到第一张。__NOW__</p>
+</section>
+<div class="bar">
+<h2>04　当前画面 · __TOTAL__ 行</h2>
+<div class="legend"><span>标签</span><span class="A">外观 A × __A__</span><span class="B">外观 B × __B__</span></div>
+<label><input type="checkbox" id="raw"> 只看原图</label>
+</div>
+<section class="present" aria-label="第四张图的识别结果">
+<figure>__CURRENT__</figure>
+<div>
+<table aria-label="按画面从上至下列出每一行">
+<thead><tr><th>行</th><th>文字</th><th>识字分数</th><th>外观</th></tr></thead>
+<tbody>__ROWS__</tbody></table>
+<p class="note">__OCR__ 识字分数只描述文字识别。行号对照依据完整标签，不能证明同名控件功能相同。</p>
+<p class="note">A 指第一张中发生变化前的图案，B 指第二张中变化后的图案。两种外观的实际含义需要另行确认。</p>
+</div>
+</section>
+<section aria-label="前三张图的可逆变化">
+<h2 class="history-title">回看第 __ROW__ 行的变化</h2>
+<p class="note">首图识字分数 __CONFIDENCE__。对照三张图中的标记，只有这一项的像素发生了变化。</p>
+<div class="history">__SAMPLES__</div>
+</section>
+</main>
+<footer><span>__WIDTH__ × __HEIGHT__　·　Apple Vision　·　只读核对</span><span>报告包含四张图的像素与识别文字，请妥善保管。</span></footer>
+</body>
+</html>

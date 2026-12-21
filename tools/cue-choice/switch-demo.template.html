@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReflexLoop · 开关只点一次</title>
+<style>
+:root{font:16px/1.6 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif;background:#f6f6f2;color:#151713;--line:#c9cac3;--lime:#bdf44b;--rose:#ff8bbc;--blue:#a6dcff;--mono:'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}body{margin:auto;width:min(92%,1140px)}
+header,.row,footer,figcaption,.key,dl{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{padding:14px 0;border-bottom:2px solid}
+header strong{font-size:24px;letter-spacing:-.05em}header span{font:600 13px var(--mono);margin-left:18px;padding-left:18px;border-left:1px solid var(--line);letter-spacing:0}
+figure,p,h1,h2,dl,dd{margin:0}h1{font-size:clamp(26px,3.5vw,44px);line-height:1.3;letter-spacing:-.055em}
+h2{font-size:clamp(20px,2.4vw,28px);line-height:1.3;letter-spacing:-.035em}
+small,footer,figcaption,p,dt,.key{font-size:14px;color:#555951}
+.intro{margin:23px 0 4px}#totals{font:600 16px var(--mono)}
+.key{justify-content:flex-start;gap:17px;margin-top:14px}
+.key i{font-style:normal}.key i::before{content:'';display:inline-block;vertical-align:baseline;width:10px;height:10px;background:var(--tone);border:1px solid #222;margin-right:6px}
+.agent{--tone:var(--rose)}.local{--tone:var(--lime)}.same{--tone:var(--blue)}.stop{--tone:#acafa9}
+nav{margin:8px 0 18px;display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
+button{cursor:pointer;font:600 16px var(--mono);padding:8px 0;border:1px solid var(--line);background:none;color:inherit}
+button:focus-visible{outline:3px solid #3059ae}button:hover{border-color:currentColor}
+button::after{content:'';display:block;height:5px;margin:6px 14% 0;background:var(--tone)}
+button[aria-pressed=true]{background:#151713;color:white}
+#situation{border-bottom:1px solid;padding:0 0 10px}
+#outcome{background:var(--tone);font-size:15px;padding:2px 9px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+figcaption{padding:8px 0}figcaption span{font:500 13px var(--mono)}
+figure div{position:relative;background:#f6f6f2;border:1px solid var(--line)}img{width:100%;display:block;aspect-ratio:82/54}
+#cursor{position:absolute;background:#ff83b5;outline:2px solid #fff;border:2px solid #151713;border-radius:50%;width:3.5%;min-width:12px;aspect-ratio:1;transform:translate(-50%,-50%)}
+#reason{font-size:17px;margin:15px 0 10px;color:#171813}
+dl{padding:10px 0;justify-content:start;border-block:1px solid var(--line);gap:8px 38px;margin-bottom:12px}
+dl div{display:flex;gap:8px;align-items:center}
+dd{font:600 16px var(--mono)}footer{padding:16px 0 18px}
+@media(max-width:760px){nav{grid-template-columns:repeat(5,1fr)}.grid{grid-template-columns:1fr;gap:7px}.key{gap:7px 12px}.key i{font-size:13px}header small{display:none}.intro{margin-top:18px}dl{display:grid;gap:7px;grid-template-columns:repeat(2,1fr)}dt{font-size:13px}#reason{font-size:15px}figcaption{padding:4px 0}.row{gap:5px}}
+</style>
+</head>
+<body>
+<header><strong>ReflexLoop<span>STATE CHECK</span></strong><small>离线回放　/　中文自绘页面　/　实测浏览器点击</small></header>
+<main>
+<div class="row intro"><h1>再说一次「打开」，AI 还会点吗？</h1><b id="totals"></b></div>
+<p>先看第 3、4 次，同一个请求连续到来。再看第 6、7 次，目标换行，还多了一个从没见过的选项。</p>
+<div class="key"><i class="agent">脚本教师操作</i><i class="local">本地操作</i><i class="same">状态已满足</i><i class="stop">交还判断</i></div>
+<nav aria-label="选择请求"></nav>
+<div id="situation" class="row" aria-live="polite"><h2 id="goal"></h2><b id="outcome"></b></div>
+<div class="grid">
+<figure><figcaption>收到请求时<span>BEFORE</span></figcaption><div><img id="before" alt="收到当前请求时的原始画面"></div></figure>
+<figure><figcaption>处理后重新读取<span id="xy"></span></figcaption><div><img id="after" alt="处理后的原始画面"><i id="cursor" hidden></i></div></figure>
+</div>
+<p id="reason"></p>
+<dl>
+<div><dt>教师决策</dt><dd id="decisions"></dd></div>
+<div><dt>独立复核</dt><dd id="reviews"></dd></div>
+<div><dt>本地识字</dt><dd id="scans"></dd></div>
+<div><dt>授权检查</dt><dd id="grants"></dd></div>
+<div><dt>鼠标点击</dt><dd id="clicks"></dd></div>
+</dl>
+<p>数字只统计当前请求。粉点标出浏览器收到的实际点击。本地识字统计学习器调用 Apple Vision 的次数，脚本教师每次决策另读一次图。前三次的独立复核由页面检查真实开关状态。之后本地核对画面变化，测试程序另行检查每项结果。</p>
+<footer><span>仅在宿主保证所有开关含义同向时使用。未接入在线模型或真实客户端。</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+</main>
+<script>
+'use strict';
+const {steps,pictures}=__TRACE__;
+const get=id=>document.getElementById(id);
+const why=[
+ '教师在第一行打开音乐。程序先保留这次经过独立核对的前后画面，暂不复用。',
+ '收到关闭请求，教师把音乐恢复到原样。两次操作只有同一块图案变化，程序记住两种外观。开关含义来自核验记录。',
+ '程序先独立预测第二行的位置和应有的变化，随后与教师的实际操作和页面复核结果对照。通过这一次后才允许本地接手。',
+ '和上一次的请求完全相同。角色语音已经开启，本地重新读图确认状态，没再点。多点一次就会把它关掉。',
+ '此前没有动过战斗振动。本地识别出同一种开关，发现它还关着，点击后核对只有第三行发生了预期变化。',
+ '背景音乐从第一行移到第三行。本地重新识别文字，再次确认各行的开关状态，按当前行操作。',
+ '列表从三行变成四行，还出现了新选项“消息提醒”。本地重新匹配四行标签，关闭第二行，并核对其他行未变。',
+ '消息提醒已经关闭。第二次收到关闭请求，本地再次查看实际状态，保留现状。',
+ '相同布局下，程序只复用文字和位置的对应关系，开关状态仍逐个重读。第四行的角色语音被关闭。',
+ '现在两行都叫背景音乐，而且状态不同。单凭请求无法确定是哪一行。程序丢弃这次复用机会，没有发出鼠标事件。'
+];
+const kind=s=>s.status==='already'?'same':s.status==='handoff'?'stop':s.route;
+const notes={agent:'教师点击',local:'本地点击',same:'已经满足，未点击',stop:'同名冲突，未点击'};
+get('totals').textContent=steps.length+' 次请求　/　'+steps.filter(s=>s.click).length+' 次点击';
+const nav=document.querySelector('nav');
+function show(i){
+ const s=steps[i];
+ [...nav.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+ get('goal').textContent='第 '+(i+1)+' 次　'+(s.on?'打开':'关闭')+'「'+s.text+'」';
+ get('outcome').className=kind(s);get('outcome').textContent=notes[kind(s)];
+ for(const id of ['before','after'])get(id).src='data:image/png;base64,'+pictures[s[id]];
+ get('xy').textContent=s.click?'('+s.click.x+', '+s.click.y+')':'NO CLICK';
+ const marker=get('cursor');
+ marker.hidden=!s.click;
+ if(s.click){marker.style.left=s.click.x/8.2+'%';marker.style.top=s.click.y/5.4+'%';}
+ for(const key of ['decisions','reviews','scans','grants'])get(key).textContent=s[key];
+ get('clicks').textContent=Number(!!s.click);
+ get('reason').textContent=why[i];
+}
+steps.forEach((s,i)=>{
+ const b=document.createElement('button');
+ b.textContent=String(i+1).padStart(2,'0');b.className=kind(s);
+ b.title=notes[kind(s)];b.onclick=()=>show(i);nav.append(b);
+});
+show(3);
+</script>
+</body></html>

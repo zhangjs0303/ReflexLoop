@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**再说一次「打开」，AI 还会点吗？**](tools/cue-choice/samples/switch-demo.html) · [四张图核对状态](tools/cue-choice/samples/switch-check.html) · [一次低分拒绝](tools/cue-choice/samples/switch-low.html) · [接入说明](tools/cue-choice/SWITCHES.md)
+
+第 3 次打开角色语音。第 4 次收到相同请求，重新确认后没有再点。十个合成请求中，脚本教师操作三次，本地操作四次，另有两次状态已满足、一次同名拒绝。依赖已获授权且开关含义同向的可撤销面板。未测在线模型速度。下载原始 HTML 后可离线查看。
+
 [**画面动了，还能点吗？**](tools/cue-choice/samples/motion.html) · [本机检查短录像或 PNG](tools/cue-choice/Motion-Reader.html) · [接入条件](tools/cue-choice/MOTION.md)
 
 在两次十轮的离线浏览器回放里，共三次在点击前遇上装饰换帧。打开第一份记录的第 8 轮，看左上角绿块移动和列表倒序后的实际落点。仅对宿主确认的纯装饰区启用。未知图案、额外的像素变化和过期授权都会拦住点击。下载原始 HTML 后可离线查看。
