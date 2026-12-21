@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TtbLq3Z2uaefE1nd075yOU5am9XnJs9LrIPF8XvfvJ8=' 'sha256-O1lSyTM6NoZ0ogMJ1RFq1oxaf9nvUzv7AS+tog7fhdQ=' 'sha256-GkuesfqhYsTaQHKdielAKAeTJmSNCwcte8KP1PGT9dY=' 'sha256-izUPGSmJvMYsPdTstprX0B+jspzWgx3yu2AOgesYpJQ='; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReflexLoop · 录像观察台</title>
+<style>
+:root{--paper:#f6f6f2;--ink:#121311;--mute:#555850;--rule:#c9cac3;--acid:#c3ff3f;--pink:#ff7da8;--tint:#e7e8e2;--unit:8px;--wide:1360px;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;--sans:'Helvetica Neue','PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+main,header,footer{width:min(92%,var(--wide));margin:0 auto}
+header,nav,.lane,.head,.follow,.transport,.heading,footer{display:flex;align-items:center;gap:calc(2 * var(--unit))}
+header,footer,.heading,.head,.follow{justify-content:space-between}
+header{padding:21px 0;border-bottom:2px solid var(--ink)}
+.brand{font-size:1.5rem;line-height:1.25;letter-spacing:-.065em;font-weight:750}
+.brand b{font:600 .875rem/1.2 var(--mono);letter-spacing:.02em;margin-left:14px;border-left:1px solid var(--rule);padding-left:14px}
+nav{gap:10px}
+button,.file{display:inline-flex;align-items:center;justify-content:center;font:600 .875rem/1.4 var(--sans);cursor:pointer;min-height:42px;padding:8px 16px;background:none;border:1px solid var(--ink);border-radius:0;color:var(--ink)}
+button:disabled,.file:has(input:disabled){opacity:.55;cursor:default}
+button:not(:disabled):hover,.file:hover{background:var(--tint)}
+button.dark,.file{background:var(--ink);color:white}
+button.dark:not(:disabled):hover,.file:hover{background:var(--acid);color:var(--ink)}
+button:focus-visible,input:focus-visible,summary:focus-visible,.file:focus-within{outline:3px solid #2b52e3;outline-offset:4px}
+input[type=file]{position:absolute;width:1px;height:1px;clip-path:inset(100%)}
+.heading{padding:28px 0 22px;align-items:flex-end;flex-wrap:wrap;gap:8px}
+h1,h2,p,dl,dd{margin:0}
+h1{font-size:clamp(1.75rem,3.15vw,2.8rem);line-height:1.22;letter-spacing:-.045em}
+h2{font-size:1rem;line-height:1.5}
+.subtle,.heading p,footer{font-size:.875rem;color:var(--mute)}
+.heading p{max-width:40em}
+.desk{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(335px,1fr);gap:32px}
+.desk>*{min-width:0}
+.head{padding:9px 0;font:500 .8125rem/1.5 var(--mono);border-top:1px solid var(--ink);gap:12px}
+.head b{font-family:var(--sans);font-size:.9375rem}
+#source{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#clock{white-space:nowrap}
+canvas{display:block;aspect-ratio:16/9;width:100%;background:#121312}
+.transport{gap:8px;margin-top:6px;flex-wrap:wrap}
+.transport button{padding:7px 12px;min-height:38px}
+#scan{border-color:var(--ink);background:var(--acid);margin-left:auto}
+#scan:hover:not(:disabled){background:#abe227}
+#play{min-width:78px}
+body[data-mode=done] #scan{background:var(--tint);color:var(--mute);border-color:var(--rule);opacity:1}
+body[data-mode=done] #play{background:var(--acid);color:var(--ink)}
+#seek{display:block;width:100%;height:26px;accent-color:var(--ink);margin:4px 0;cursor:pointer}
+.status{padding:1px 8px;font:600 .8125rem/1.7 var(--sans);background:var(--tint)}
+.status[data-kind="miss"],.mark.miss{background:var(--pink)}
+.status[data-kind="hit"],.mark.hit{background:var(--acid)}
+.summary{display:flex;flex-direction:column}
+.signal{padding:12px 0 16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;border-bottom:1px solid var(--rule)}
+.signal dt,.totals dt{font-size:.875rem;color:var(--mute)}
+.signal canvas{margin-top:4px;background:var(--tint)}
+.signal dd{font:550 clamp(2.1rem,3.6vw,3.65rem)/1.16 var(--mono);letter-spacing:-.07em}
+.signal dd.weak{color:#72756b}
+#explain{padding:12px 0;font-size:clamp(.9375rem,1.19vw,1.13rem);line-height:1.75;min-height:5.5em}
+.follow{background:var(--tint);padding:14px 16px;gap:8px;font-size:.9375rem}
+#future{font:600 1.125rem var(--mono);text-align:right}
+.totals{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--ink);border-bottom:1px solid var(--rule);margin-top:auto;padding:12px 0;gap:10px}
+.totals dd{font:600 clamp(1.375rem,2.1vw,1.875rem)/1.5 var(--mono);letter-spacing:-.055em}
+.summary .subtle{margin:12px 0 0;font-size:.8125rem}
+#notice{margin:12px 0 0;padding:9px 14px;border-left:4px solid var(--ink);background:var(--tint);overflow-wrap:anywhere}
+body[data-mode=error] #notice{border-left-color:#9c1843}
+section.tape{margin:25px 0 22px}
+#coverage{width:100%;height:9px;aspect-ratio:auto;background:var(--tint);margin:16px 0 6px}
+.coverage-key{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:.8125rem;color:var(--mute)}
+.coverage-key b{font-weight:500;white-space:nowrap}
+.coverage-key b::before{content:'';display:inline-block;vertical-align:1px;width:9px;height:9px;background:var(--ink);margin-right:6px}
+.coverage-key b:nth-child(2)::before{background:#bdbeb9}
+.coverage-key b:nth-child(3)::before{background:var(--pink)}
+.coverage-key span{margin-left:auto}
+@media(max-width:610px){.coverage-key{gap:5px 12px}.coverage-key span{width:100%}}
+#events{display:flex;overflow:auto;gap:6px;padding:7px 5px 12px;margin:0 -5px;min-height:84px}
+#events button{flex:1 0 70px;display:grid;gap:3px;grid-template-rows:1fr auto;border:1px solid var(--rule);text-align:center;padding:7px 6px 5px;background:transparent;min-height:67px}
+#events button:hover{border-color:var(--ink)}
+#events b{font:600 1.125rem/1.25 var(--mono)}
+#events small{font:normal .75rem/1.5 var(--mono);color:var(--mute)}
+#events button[aria-current=true]{background:var(--ink);color:white;border-color:var(--ink)}
+#events button[aria-current=true] small{color:white}
+#events button[aria-current=true] .mark{background:white}
+.mark{font-size:.6875rem;line-height:1.4;color:var(--ink);margin-left:4px;display:inline-block;min-width:1.5em;text-align:center}
+#events button[aria-current=true] .mark.miss{background:var(--pink)}
+#events button[aria-current=true] .mark.hit{background:var(--acid)}
+#events p{margin:16px 0}
+.lane{justify-content:space-between;gap:12px;flex-wrap:wrap}
+.lane .subtle{flex:1;min-width:min(21em,100%)}
+#miss{min-height:32px;padding:4px 10px;font-size:.8125rem}
+details{margin-top:16px;border-top:1px solid var(--rule);padding:16px 0}
+summary{cursor:pointer;font-weight:600;font-size:.9375rem}
+.guide{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:16px;font-size:.9375rem}
+.guide p{margin-top:6px;color:var(--mute)}
+footer{border-top:1px solid var(--rule);padding:18px 0 28px;font-size:.8125rem;flex-wrap:wrap;gap:8px}
+@media(max-width:1020px){.desk{grid-template-columns:minmax(0,1.65fr) minmax(310px,1fr);gap:24px}.signal,.totals{padding:11px 0}#explain{padding:12px 0;min-height:5.5em}.follow{padding:10px 12px}.summary .subtle{margin-top:8px}}
+@media(max-width:830px){.desk,.guide{grid-template-columns:1fr}.desk{gap:22px}.guide{gap:14px}.signal{padding:8px 0}.signal dd{font-size:2.55rem}.heading{padding:20px 0 16px}.heading p{font-size:.8125rem}.totals{margin-top:16px}#explain{min-height:0}.brand b{display:none}}
+@media(max-width:610px){header{flex-wrap:wrap;gap:12px;padding:14px 0}nav{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}nav button,.file{font-size:.8125rem;padding:8px 4px;white-space:nowrap}.brand b{display:inline}.transport button{padding:6px 9px;font-size:.8125rem}.head{gap:8px}.totals dt,.signal dt,.subtle{font-size:.8125rem}.summary .head b{font-size:.875rem}}
+@media(max-width:400px){.transport{gap:6px}#play{min-width:60px}.head,#clock{font-size:.75rem}.head b{font-size:.875rem}.transport button{font-size:.75rem;padding:6px 8px}.signal{gap:8px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+</style></head>
+<body data-mode="loading">
+<header><div class="brand">ReflexLoop<b>REPLAY</b></div>
+<nav aria-label="片源和导出">
+<label class="file">打开录像<input type="file" id="file" accept="video/mp4,video/webm,video/quicktime,.m4v"></label>
+<button id="demo">内置示例</button><button id="download" disabled>导出记录</button>
+</nav></header>
+<main>
+<div class="heading"><h1>能猜到下一幕吗？</h1><p>先记下预测，等下一幕稳定后核对。录像只在本机读取。</p></div>
+<div class="desk">
+<section aria-label="画面与进度"><div class="head"><b id="source">内置示例 · 音轨编辑器</b><span id="clock">00:00.0 / 00:30.0</span></div>
+<canvas id="preview" width="960" height="540" aria-label="离线录像当前帧，仅供观察"></canvas>
+<input id="seek" aria-label="查看已分析的时间点" type="range" min="0" max="30000" step="100" value="0">
+<div class="transport"><button id="play" class="dark">播放</button><button id="reset">从头开始</button><button id="scan">分析到结尾</button></div>
+</section>
+<section class="summary" aria-label="预测与结果"><div class="head"><b id="position">当前画面</b><span class="status" id="status">等待观察</span></div>
+<dl class="signal"><div><dt>此前预测</dt><dd id="expected">—</dd><dd><canvas id="expectedShot" width="320" height="180" aria-label="此前预测的画面样本"></canvas></dd></div><div><dt>实际画面</dt><dd id="actual">—</dd><dd><canvas id="actualShot" width="320" height="180" aria-label="当前画面缩略图"></canvas></dd></div></dl>
+<p id="explain">第一次遇到画面时，观察器只记下它的样子。</p>
+<div class="follow"><span>此刻对下一幕的预测</span><b id="future">—</b></div>
+<dl class="totals"><div><dt>稳定画面</dt><dd id="count">0</dd></div><div><dt>命中 / 已核对</dt><dd id="hits">0 / 0</dd></div><div><dt>未预测</dt><dd id="skipped">0</dd></div></dl>
+<p id="denominator" class="subtle">未出现下一幕的预测不计入分母。</p>
+</section>
+</div>
+<div role="status" id="notice" hidden></div>
+<section class="tape" aria-label="稳定事件时间线">
+<div class="head"><h2>逐幕回看</h2><button id="miss" disabled>跳到下一处猜错</button></div>
+<div id="events" aria-label="按事件定位"></div>
+<div class="lane"><p class="subtle">相同编号表示画面相似。✓ 命中　× 猜错　· 未预测。时间为稳定确认时刻。</p><span id="progress" class="subtle" aria-live="off"></span></div>
+<canvas id="coverage" width="1400" height="9" aria-label="已分析时段内每个采样点的识别状态"></canvas>
+<div class="coverage-key"><b>已编号</b><b>等待稳定</b><b>无法区分</b><span id="availability"></span></div>
+</section>
+<details><summary>怎么读结果？哪些变化可能漏掉？</summary>
+<div class="guide"><div><b>01　先等画面稳定</b><p>每 100 毫秒取一帧，连续四帧与起始帧接近才登记。比较 128 × 72 缩略图的整体和局部颜色。小字、细小图标和两帧之间的瞬间变化仍可能丢失。下方细条覆盖已分析的部分，灰色包含动画和等待确认的时间。</p></div>
+<div><b>02　按过去的走向预测</b><p>优先看最近两幕。相同上下文至少两次指向同一画面且没有分歧才预测。转场太长或画面身份不确定就断开。回看只读当时的记录，不重新计分。</p></div>
+<div><b>03　只观察，不接管</b><p>可选浏览器支持的本地 MP4、WebM 或 MOV。静音、无上传、无桌面输入。编号不代表按钮可用或任务正确。导出只含时间、编号、预测和统计，不保存文件名和画面。</p></div></div>
+</details>
+</main>
+<footer><span>ReflexLoop　/　离线录像观察器</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+<script>'use strict';
+
+// One visit per externally confirmed event, never a speculative action.
+// The caller marks discontinuities with gap() and starts a new book when
+// identifiers or their meaning change. A forecast grants no input authority.
+function createTransitionBook() {
+  const size = 64;
+  // Prefix 0 is reserved for one-event histories. A pair always gets its
+  // own row. At most 4,160 rows of 64 saturating counters, allocated lazily.
+  const rows = new Array((size + 1) * size).fill(null);
+  const key = (a, b) => a * size + b - 1;
+  let previous = 0, current = 0, pending = null;
+
+  function learn(a, b, id) {
+    const index = key(a, b);
+    const row = rows[index] ??= new Uint32Array(size);
+    if (row[id - 1] < 0xffffffff) row[id - 1]++;
+  }
+
+  function visit(id) {
+    if (!Number.isInteger(id) || id < 1 || id > size) throw new RangeError('invalid-transition-id');
+
+    // Score only the prediction committed before this observation. Even
+    // self-transitions cannot retroactively earn credit for the current id.
+    const expected = pending;
+    const verdict = expected === null ? 'none' : expected === id ? 'hit' : 'miss';
+    if (current) {
+      learn(0, current, id);
+      if (previous) learn(previous, current, id);
+    }
+    previous = current;
+    current = id;
+
+    // Once two events are available, require evidence for that exact pair.
+    // Never back off to a shorter context, even for an unseen pair. A known
+    // pair may disambiguate a branching one-event history.
+    const row = rows[key(previous, current)];
+    let support = 0, kinds = 0, candidate = null;
+    if (row) {
+      for (let i = 0; i < size; i++) {
+        if (!row[i]) continue;
+        kinds++;
+        candidate = i + 1;
+        support = Math.max(support, row[i]);
+      }
+    }
+    // A single contradiction vetoes this context for the book's lifetime.
+    // The largest observed count remains available for diagnostics.
+    pending = kinds === 1 && support >= 2 ? candidate : null;
+    const order = pending === null ? 0 : previous ? 2 : 1;
+    return Object.freeze({expected, verdict, next: pending, support, order});
+  }
+
+  function gap() {
+    previous = current = 0;
+    pending = null;
+  }
+  return Object.freeze({visit, gap});
+}
+
+if (typeof module !== 'undefined' && module && module.exports) module.exports = {createTransitionBook};
+</script>
+<script>'use strict';
+
+// Observation only. A stable image can be an idle menu, a frozen stream,
+// or part of a cutscene. This component does not infer click permission.
+function createScreenSequence(){
+  const {createTransitionBook:make}=typeof module==='object'&&module.exports?
+    require('./transition-book.cjs'):{createTransitionBook};
+  const book=make(),views=[];
+  const width=128,height=72,bytes=width*height*4;
+  let time=-1,start=-1,anchor,quiet=false,hold=0,previous=null,decision=null;
+  let frames=0,events=0,edges=0,hits=0,misses=0,breaks=0,rejected=0;
+  let motionSince,extended=false;
+  const totals=()=>Object.freeze({frames,states:views.length,events,edges,hits,misses,breaks,rejected});
+  // RGB on a fixed 128 x 72 grid. Check local changes as well as the full
+  // frame. A small foreground change should not vanish in a global average.
+  function same(a,b){
+    let sum=0;
+    for(let y=0;y<height;y+=4)for(let x=0;x<width;x+=4){
+      let local=0;
+      for(let j=0;j<4;j++)for(let i=4*((y+j)*width+x),k=i+16;i<k;i+=4){
+        const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));
+        if(d>64)return false;
+        local+=d;
+      }
+      if(local>12*16)return false;
+      sum+=local;
+    }
+    return sum<=4*width*height;
+  }
+  function sever(){
+    if(previous!==null)breaks++;
+    previous=null;decision=null;book.gap();
+  }
+  function gap(){
+    sever();anchor=undefined;quiet=false;hold=0;motionSince=undefined;extended=false;
+  }
+  function observe({atMs,rgba}={}){
+    if(!Number.isSafeInteger(atMs)||atMs<=time||atMs<0)throw Error('nonmonotone-time');
+    if(!(rgba instanceof Uint8Array||rgba instanceof Uint8ClampedArray)||rgba.byteLength!==bytes||
+       (typeof SharedArrayBuffer!=='undefined'&&rgba.buffer instanceof SharedArrayBuffer))
+      throw Error('invalid-raster');
+    const sample=new Uint8Array(rgba);
+    for(let i=3;i<bytes;i+=4)if(sample[i]!==255)throw Error('nonopaque-raster');
+    if(time>=0&&atMs-time>250)gap();
+    time=atMs;frames++;
+    const result=(status,event=null)=>Object.freeze({status,event,atMs,holdMs:atMs-start,
+      id:status==='stable'?previous:null,next:status==='stable'?decision:null});
+    if(!anchor||!same(sample,anchor)){
+      if(quiet||!anchor)motionSince=atMs;
+      quiet=false;hold=1;anchor=sample;start=atMs;
+    }else hold++;
+    if(!extended&&motionSince!==undefined&&atMs-motionSince>=2000){
+      // Do not train a transition across long motion or a missing capture.
+      sever();extended=true;
+    }
+    if(hold<4||atMs-start<300)return result('moving');
+    if(quiet)return result(previous===null?'uncertain':'stable');
+    quiet=true;motionSince=undefined;extended=false;
+    let id=null,partial=false;
+    for(let j=0;j<views.length;j++){
+      const first=same(views[j],anchor),last=same(views[j],sample);
+      if(!first&&!last)continue;
+      if(!first||!last||id!==null){partial=true;break;}
+      id=j+1;
+    }
+    // Never silently recycle an old ID or pick the nearest of two aliases.
+    if(partial||id===null&&views.length===64){
+      rejected++;sever();return result('uncertain');
+    }
+    const novel=id===null;
+    if(novel){views.push(anchor);id=views.length;}
+    if(id===previous)return result('stable');
+    const from=previous;
+    if(from!==null)edges++;
+    const p=book.visit(id);
+    if(p.verdict==='hit')hits++;
+    if(p.verdict==='miss')misses++;
+    previous=id;decision=p.next;
+    const event=Object.freeze({index:++events,atMs,startMs:start,id,from,novel,...p});
+    return result('stable',event);
+  }
+  return Object.freeze({observe,gap,totals});
+}
+if(typeof module==='object'&&module.exports)module.exports={createScreenSequence};
+</script>
+<script>'use strict';
+
+// Self-contained, silent drawing source. The only output is the canvas.
+function drawReplayDemo(ctx,ms){
+  const black='#0d0f10',base='#17191b',surface='#202225',edge='#383b3e',grid='#2c2f32';
+  const white='#f4f5f2',silver='#c2c6c8',muted='#9da2a6',lime='#caff51',pink='#ff75ad';
+  const mono='Menlo, Consolas, monospace',sans='Arial, Helvetica, sans-serif';
+  const tau=Math.PI*2;
+  function box(x,y,w,h,color){
+    ctx.fillStyle=color;ctx.fillRect(x,y,w,h);
+  }
+  function text(s,x,y,size,color=white,weight=400,align='left',family=sans){
+    ctx.font=weight+' '+size+'px '+family;ctx.textAlign=align;ctx.fillStyle=color;
+    ctx.fillText(s,x,y);
+  }
+  function number(s,x,y,align='left',color=silver,size=13){
+    text(s,x,y,size,color,400,align,mono);
+  }
+  function path(points,color,thick=1.5,fill=false){
+    ctx.beginPath();
+    for(let i=0;i<points.length;i+=2){
+      if(i)ctx.lineTo(points[i],points[i+1]);else ctx.moveTo(points[i],points[i+1]);
+    }
+    if(fill){ctx.fillStyle=color;ctx.fill();}
+    else{ctx.strokeStyle=color;ctx.lineWidth=thick;ctx.stroke();}
+  }
+  function circle(x,y,r,color){
+    ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fillStyle=color;ctx.fill();
+  }
+  function outline(x,y,w,h,color=edge){
+    ctx.strokeStyle=color;ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,w-1,h-1);
+  }
+  function chevron(x,y,color=muted){
+    path([x-4,y-2,x,y+2,x+4,y-2],color);
+  }
+  function fileIcon(x,y,color){
+    path([x,y,x+10,y,x+15,y+5,x+15,y+19,x,y+19,x,y],color);
+    path([x+10,y,x+10,y+6,x+15,y+6],color);
+  }
+  function waveformIcon(x,y,color){
+    [5,11,17,8,13,5].forEach((h,i)=>box(x+i*3,y-Math.floor(h/2),1.7,h,color));
+  }
+  function play(x,y,size,color){
+    path([x,y-size,x+size*1.6,y,x,y+size],color,1,true);
+  }
+  function arrow(x,y,color){
+    path([x-6,y+6,x+6,y-6],color,2);
+    path([x-4,y-6,x+6,y-6,x+6,y+4],color,2);
+  }
+  function meter(x,y,width,levels){
+    for(let j=0;j<2;j++)for(let i=0;i<32;i++){
+      const block=Math.floor(width/32);
+      box(x+i*block,y+j*7,block-1,5,i>=levels[j]?edge:i>=22?lime:silver);
+    }
+  }
+  function chrome(active){
+    box(0,0,960,540,base);
+    box(0,0,960,57,black);
+    for(let i=0;i<4;i++)path([23+i*6,36,29+i*6,20],i===3?lime:white,3);
+    text('Mica Bay',65,29,18,white,700);
+    chevron(161,29);
+    box(283,15,1,26,edge);
+    path([322,21,311,28,322,35],silver,1.7,true);box(309,21,2,14,silver);
+    box(348,22,12,12,silver);
+    play(390,28,8,white);
+    circle(435,28,6,muted);
+    number('017.01.00',476,29,'left',white,17);
+    box(603,15,1,26,edge);
+    number('124.0',634,29,'left',white,15);text('BPM',685,29,11,muted,700);
+    number('4/4',755,29,'left',white,15);
+    box(817,15,1,26,edge);
+    number('48 kHz',891,29,'center',silver,14);
+    box(0,57,960,42,'#141618');
+    box(0,98,960,1,edge);
+    ['Tracks','Mixer','Export'].forEach((s,i)=>{
+      const x=25+i*126,c=active===i?white:muted;
+      if(i===0)waveformIcon(x,78,c);
+      if(i===1)for(let j=0;j<3;j++){
+        box(x+j*6,70,1,16,c);box(x+j*6-2,[74,80,72][j],5,3,c);
+      }
+      if(i===2)arrow(x+7,78,c);
+      text(s,x+26,79,15,c,600);
+      if(active===i)box(x,96,88,3,lime);
+    });
+    text('SESSION',817,79,11,muted,700);
+    number('04',935,79,'right',silver);
+    box(0,500,960,40,black);
+    box(0,500,960,1,edge);
+    circle(27,520,3.5,lime);text('Audio engine',42,521,13,silver,600);
+    number('128 samples',159,521,'left',muted,12);
+    text('Stereo out',607,521,13,silver,600);
+    meter(691,514,160,[25,23]);number('−3.2 dB',935,521,'right',silver);
+  }
+  // A rhythmic envelope and fixed harmonics produce the same stereo peaks
+  // at any frame rate. There is no temporal dithering or external audio.
+  function wave(x,y,w,h,channel,played=0){
+    const accents=[1,.45,.72,.34,.85,.58,.44,.81,.97,.47,.73,.36,.88,.62,.83,.38];
+    for(let j=0;j<w;j++){
+      const phase=j*16/w,b=Math.floor(phase),u=phase-b;
+      const energy=accents[b]*(.2+.8*Math.exp(-u*2.7))+
+        .15*Math.pow(Math.sin(phase*2.9),2)+.05;
+      const z=phase+channel*.081;
+      const teeth=.63+.14*Math.sin(z*77)+.16*Math.cos(z*193)+.07*Math.sin(z*43);
+      const top=Math.ceil(h*energy*teeth);
+      const bottom=Math.ceil(h*energy*(teeth*.85+.13+.08*Math.sin(z*151)));
+      box(x+j,y-top,1,top+bottom,j<played?lime:white);
+    }
+  }
+  function graph(x,y,w,h,divisions){
+    box(x,y,w,h,black);
+    for(let i=1;i<divisions*2;i++){
+      box(x+Math.floor(i*w/(divisions*2)),y,1,h,i%2?surface:grid);
+    }
+    for(let i=1;i<8;i++)box(x,y+Math.floor(i*h/8),w,1,i%2?surface:grid);
+  }
+  function library(){
+    chrome(0);
+    box(0,99,236,401,'#141618');box(235,99,1,401,edge);
+    text('Audio files',24,135,22,white,600);
+    number('06',209,135,'right',muted);
+    ['Soft kick','Trace clap','Low tide','Blue glass','Sea foam','Room print'].forEach((s,i)=>{
+      const y=183+41*i,active=i===3,c=active?lime:silver;
+      if(active){box(12,y-19,211,38,'#293028');box(12,y-19,3,38,lime);}
+      waveformIcon(26,y,c);text(s,58,y+1,15,c,active?700:400);
+      number(['0:02','0:01','0:16','0:08','0:12','0:24'][i],209,y+1,'right',active?lime:muted,12);
+    });
+    outline(24,436,187,38,'#55595e');
+    text('+   Import audio',117,456,14,white,600,'center');
+    text('Blue glass.wav',264,134,24,white,600);
+    number('Stereo   /   48 kHz   /   24 bit',265,160,'left',muted,12);
+    box(795,121,140,38,lime);text('+   Add track',865,141,15,black,700,'center');
+    const x=264,w=672;
+    for(let i=0;i<=8;i++)number(i+'s',x+84*i,193,i===8?'right':'left',muted,11);
+    graph(x,207,w,214,8);
+    for(let i=0;i<2;i++){
+      const y=260+107*i;
+      box(x,y,w,1,edge);
+      wave(x,y,w,50,i,154);
+      text(i?'R':'L',271,222+107*i,11,muted,700);
+    }
+    box(x,314,w,1,edge);
+    box(x+154,205,1,216,lime);
+    path([x+149,204,x+160,204,x+154,212],lime,1,true);
+    circle(282,457,17,surface);play(278,457,6,white);
+    number('00:01.833',315,458,'left',white,16);
+    number('/  00:08.000',413,458,'left',muted);
+    text('Gain',779,458,14,muted,500);
+    box(824,440,112,34,surface);
+    number('0.0 dB',880,458,'center',white,14);
+  }
+  function pan(x,y,angle){
+    circle(x,y,18,black);circle(x,y,15,'#35383b');circle(x,y,13,'#2a2c2f');
+    path([x+Math.sin(angle)*5,y-Math.cos(angle)*5,x+Math.sin(angle)*13,y-Math.cos(angle)*13],white,2);
+    box(x-1,y-22,2,3,muted);
+  }
+  function mixer(){
+    chrome(1);
+    text('Mix console',24,134,24,white,600);
+    text('Routing',744,135,14,muted,600);
+    box(810,116,126,34,surface);text('Stereo out',823,134,14,white,600);chevron(918,133);
+    const tracks=['Kick','Clap','Bass','Glass','Pad','Air','Room','Master'];
+    const level=[34,24,30,37,26,18,22,39],db=['−4.0','−9.6','−5.8','−2.5','−8.0','−13.1','−10.0','0.0'];
+    tracks.forEach((name,i)=>{
+      const selected=i===3,master=i===7,x=24+114*i+(master?8:0),w=master?106:108;
+      const c=selected||master?lime:white;
+      box(x,169,w,312,selected?'#292e2b':master?'#25282b':surface);
+      box(x,169,w,2,selected?lime:master?white:'#46494d');
+      text(name,x+12,192,16,selected?lime:white,600);
+      number(master?'Σ':'0'+(i+1),x+w-11,192,'right',muted,11);
+      pan(x+32,234,[0,.25,0,-.8,.63,-.4,1.05,0][i]);
+      number(['C','R8','C','L24','R18','L12','R32','C'][i],x+78,234,'center',silver,12);
+      const top=265;
+      box(x+26,top,10,136,black);
+      for(let j=0;j<=16;j++)box(x+42,top+Math.round(j*8.4),j%4?5:11,1,j%4?'#51555a':muted);
+      for(let ch=0;ch<2;ch++)for(let j=0;j<45;j++){
+        const lit=j<level[i]-(ch?(i%3+1):0);
+        box(x+67+ch*9,top+133-3*j,7,2,lit?(selected||master?lime:j>30?white:'#b7bec1'):black);
+      }
+      const f=top+127-Math.round(level[i]*2.65);
+      box(x+16,f-11,30,25,black);
+      box(x+17,f-10,28,21,c);
+      box(x+17,f-9,28,7,selected||master?'#e1ff9c':'#d2d5d7');
+      box(x+17,f,28,2,black);
+      number(db[i]+' dB',x+w/2,421,'center',c,13);
+      if(master){
+        box(x+11,442,w-22,25,black);text('OUT',x+w/2,455,12,white,700,'center');
+      }else for(let j=0;j<2;j++){
+        box(x+12+44*j,442,40,25,black);text(j?'S':'M',x+32+44*j,455,12,silver,700,'center');
+      }
+    });
+  }
+  function exportView(){
+    chrome(2);
+    text('Export audio',25,134,25,white,700);
+    text('FULL SESSION',932,134,12,muted,700,'right');
+    box(24,171,514,307,surface);
+    fileIcon(46,196,silver);text('Mica Bay.wav',77,207,21,white,600);
+    number('24.6 MB',515,207,'right',muted);
+    graph(45,243,472,109,8);wave(45,297,472,48,1);
+    number('00:00.000',45,369,'left',muted,12);
+    number('01:29.600',517,369,'right',muted,12);
+    box(45,395,472,1,edge);
+    text('Save to',46,436,15,muted,500);
+    box(133,417,384,37,black);
+    path([150,442,150,429,157,429,160,432,168,432,168,442,150,442],silver);
+    text('Exports',183,436,15,white,600);chevron(497,436);
+    const x=573;
+    text('File format',x,185,15,silver,600);
+    ['WAV','AIFF','MP3'].forEach((v,i)=>{
+      const l=x+121*i;
+      box(l,207,118,38,i?surface:white);
+      text(v,l+59,227,15,i?muted:black,700,'center');
+    });
+    ['Sample rate','Bit depth','Channels'].forEach((s,i)=>{
+      const y=280+i*47;
+      text(s,x,y,15,silver,500);
+      text(['48 kHz','24 bit','Stereo'][i],905,y,15,white,600,'right');
+      chevron(923,y);
+      box(x,y+23,360,1,edge);
+    });
+    box(x,427,360,51,lime);
+    text('Export audio',x+20,453,17,black,700);arrow(905,452,black);
+  }
+  function confirmView(){
+    exportView();
+    box(0,0,960,540,'rgba(0,0,0,.76)');
+    box(220,141,520,258,'#222527');outline(220,141,520,258,'#595c60');
+    fileIcon(253,177,pink);
+    text('FILE CONFLICT',281,187,12,pink,700);
+    text('Replace existing file?',251,232,28,white,700);
+    text('Mica Bay.wav already exists in Exports.',252,270,17,white,500);
+    text('Replacing it will overwrite the previous mix.',252,296,16,silver);
+    outline(442,332,116,41,'#6a6e72');text('Cancel',500,353,15,white,600,'center');
+    box(570,332,138,41,pink);text('Replace',639,353,15,black,700,'center');
+  }
+  const sequence=[library,mixer,exportView,library,mixer,exportView,library,mixer,exportView,
+    library,mixer,confirmView,library,mixer,exportView];
+  const time=Math.max(0,Math.min(Number.isFinite(ms)?ms:0,30000));
+  const index=Math.min(sequence.length-1,Math.floor(time/2000));
+  const phase=(time-index*2000)/300;
+  ctx.save();
+  try{
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.filter='none';
+    ctx.shadowColor='transparent';ctx.setLineDash([]);ctx.lineJoin='round';ctx.lineCap='butt';
+    ctx.direction='ltr';ctx.textBaseline='middle';
+    if(phase>=1)sequence[index]();
+    else{
+      if(index)sequence[index-1]();else box(0,0,960,540,black);
+      const x=-140+1240*phase*phase*(3-2*phase);
+      ctx.save();
+      ctx.beginPath();ctx.rect(-160,0,x+160,540);ctx.clip();
+      sequence[index]();
+      ctx.restore();
+      const shade=ctx.createLinearGradient(x-140,0,x+140,0);
+      shade.addColorStop(0,'rgba(0,0,0,0)');shade.addColorStop(.39,'black');
+      shade.addColorStop(.61,'black');shade.addColorStop(1,'rgba(0,0,0,0)');
+      box(x-140,0,280,540,shade);
+    }
+  }finally{ctx.restore();}
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
+</script>
+<script>'use strict';
+(()=>{
+  const $=id=>document.getElementById(id);
+  const canvas=$('preview'),ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+  const tiny=document.createElement('canvas');
+  tiny.width=128;tiny.height=72;
+  const raster=tiny.getContext('2d',{alpha:false,willReadFrequently:true});
+  raster.imageSmoothingQuality='high';
+  const step=100,limit=3600000;
+  let mode,source='demo',video,objectURL,span=30000,last=29900,seq,events,track,frontier,pos,focus;
+  let counts,painted;
+  const thumbs=new Map();
+  function coverage(){
+    if(painted===track.length)return;
+    painted=track.length;
+    const bar=$('coverage'),g=bar.getContext('2d'),width=bar.width,n=track.length;
+    g.clearRect(0,0,width,bar.height);
+    if(!n){$('availability').textContent='等待采样';return;}
+    // In a long recording each column can represent multiple samples.
+    // Show uncertainty first, then motion, then stable matches.
+    let color;
+    for(let x=0;x<width;x++){
+      const begin=Math.floor(x*n/width),end=Math.max(begin+1,Math.floor((x+1)*n/width));
+      let state='stable';
+      for(let j=begin;j<end;j++){
+        const s=track[j].status;
+        if(s==='uncertain'){state=s;break;}
+        if(s==='moving')state=s;
+      }
+      if(color!==state){
+        color=state;g.fillStyle=state==='stable'?'#121311':state==='uncertain'?'#ff7da8':'#bdbeb9';
+      }
+      g.fillRect(x,0,1,bar.height);
+    }
+    $('availability').textContent='已编号 '+counts.stable+' / '+n+' 个采样点　·　等待 '+counts.moving+'　·　无法区分 '+counts.uncertain;
+  }
+  let generation=0,signal=new AbortController();
+  const active=()=>mode==='running'||mode==='scanning';
+  const clock=ms=>[Math.floor(ms/60000),Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':')+'.'+Math.floor(ms%1000/100);
+  const name=id=>id===null?'—':String(id).padStart(2,'0');
+  const kind={miss:'猜错',hit:'命中',none:'未预测'};
+  function notice(text){
+    $('notice').textContent=text;
+    $('notice').hidden=!text;
+  }
+  function controls(value){
+    mode=value;document.body.dataset.mode=mode;
+    const busy=mode==='loading'||mode==='error';
+    $('play').textContent=active()?'暂停':pos===last&&frontier===last?'重播':'播放';
+    $('play').disabled=busy;
+    $('scan').textContent=frontier>=0&&frontier===last?'已分析完':mode==='scanning'?'正在分析…':'分析到结尾';
+    $('scan').disabled=busy||mode==='scanning'||frontier===last;
+    $('reset').disabled=busy;
+    $('download').disabled=busy||active()||frontier<0;
+    $('seek').disabled=busy||frontier<=0;
+    $('miss').disabled=busy||!events.some(e=>e.verdict==='miss');
+  }
+  function cancel(){
+    signal.abort();signal=new AbortController();return ++generation;
+  }
+  function unload(){
+    if(video){video.pause();video.removeAttribute('src');video.load();video=null;}
+    if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
+  }
+  function clear(){
+    painted=-1;counts={stable:0,moving:0,uncertain:0};thumbs.clear();seq=createScreenSequence();events=[];track=[];frontier=-step;pos=0;focus=null;
+    $('events').replaceChildren();
+    const p=document.createElement('p');
+    p.textContent='播放或分析录像后，这里会按时间列出稳定画面。';p.className='subtle';
+    $('events').append(p);$('seek').value='0';
+    $('source').textContent=source==='demo'?'内置示例 · 音轨编辑器':'我的录像 · 仅限本机';
+    $('count').textContent=$('skipped').textContent='0';$('hits').textContent='0 / 0';
+    ctx.fillStyle='#141414';ctx.fillRect(0,0,canvas.width,canvas.height);
+    notice('');controls('loading');present();
+  }
+  function fail(gen){
+    if(gen!==generation)return;
+    cancel();unload();clear();controls('error');
+    notice('无法完成解码。请重新选择可在本机浏览器中播放的 MP4、WebM 或 MOV，时长不超过一小时。');
+  }
+  function wait(media,type,abort){
+    return new Promise((resolve,reject)=>{
+      function finish(ok){
+        clearTimeout(timer);
+        media.removeEventListener(type,done);media.removeEventListener('error',error);
+        abort.removeEventListener('abort',error);
+        if(ok)resolve();else reject(Error('read-failed'));
+      }
+      const done=()=>finish(true),error=()=>finish(false),timer=setTimeout(error,15000);
+      if(abort.aborted||media.error)return error();
+      media.addEventListener(type,done);media.addEventListener('error',error);
+      abort.addEventListener('abort',error,{once:true});
+    });
+  }
+  async function frame(at,g){
+    if(g!==generation)return false;
+    if(source==='demo')drawReplayDemo(ctx,at);
+    else{
+      const v=video;
+      if(v.seeking||Math.abs(v.currentTime-at/1000)>.0001){
+        const ready=wait(v,'seeked',signal.signal);
+        v.currentTime=at/1000;await ready;
+      }
+      if(g!==generation)return false;
+      if(v.readyState<2)await wait(v,'loadeddata',signal.signal);
+      if(g!==generation)return false;
+      if(!v.videoWidth||!v.videoHeight||v.seeking||Math.abs(v.currentTime-at/1000)>.06)throw Error('frame-time');
+      const k=Math.min(960/v.videoWidth,540/v.videoHeight);
+      const w=Math.round(v.videoWidth*k),h=Math.round(v.videoHeight*k);
+      ctx.fillStyle='#101010';ctx.fillRect(0,0,960,540);
+      ctx.drawImage(v,Math.floor((960-w)/2),Math.floor((540-h)/2),w,h);
+    }
+    return true;
+  }
+  async function open(file,prime=false){
+    const g=cancel();unload();source=file?'file':'demo';span=file?0:30000;last=span-step;
+    clear();
+    try{
+      if(file){
+        const v=video=document.createElement('video');
+        v.muted=true;v.playsInline=true;v.preload='auto';
+        objectURL=URL.createObjectURL(file);v.src=objectURL;
+        if(v.readyState<2)await wait(v,'loadeddata',signal.signal);
+        if(g!==generation)return;
+        span=Math.floor(v.duration*1000);
+        if(!Number.isSafeInteger(span)||span<step||span>limit)throw Error('duration');
+        last=Math.floor((span-1)/step)*step;
+      }
+      if(!await frame(0,g)||g!==generation)return;
+      if(prime)return run(true,true);
+      controls('idle');present();
+    }catch{fail(g);}
+  }
+  function item(e){
+    const button=document.createElement('button'),key=document.createElement('b'),time=document.createElement('small');
+    const marker=document.createElement('span');
+    marker.className='mark '+e.verdict;
+    marker.textContent=e.verdict==='hit'?'✓':e.verdict==='miss'?'×':'·';
+    button.dataset.event=String(e.index);button.setAttribute('aria-current','false');
+    button.setAttribute('aria-label','第 '+e.index+' 幕，'+clock(e.atMs)+'，画面 '+name(e.id)+'，'+kind[e.verdict]);
+    key.textContent=name(e.id);key.append(marker);time.textContent=clock(e.atMs);
+    button.append(key,time);button.addEventListener('click',()=>jump(e.atMs));
+    if(e.index===1)$('events').replaceChildren();
+    $('events').append(button);
+  }
+  function drawSmall(out,src){
+    const small=out.getContext('2d',{alpha:false});
+    if(src){
+      small.imageSmoothingQuality='high';
+      small.drawImage(src,0,0,out.width,out.height);
+    }else{
+      small.fillStyle='#e7e8e2';small.fillRect(0,0,out.width,out.height);
+      small.fillStyle='#767872';small.fillRect(144,89,32,2);
+    }
+  }
+  function keepVisible(){
+    if(!focus)return;
+    const strip=$('events'),b=focus.getBoundingClientRect(),r=strip.getBoundingClientRect();
+    if(b.left<r.left||b.right>r.right)strip.scrollLeft+=b.left-r.left-(r.width-b.width)/2;
+  }
+  window.addEventListener('resize',keepVisible);
+  function present(){
+    const data=track[pos/step],e=data?.id?events[data.index-1]:undefined;
+    $('seek').max=String(Math.max(step,frontier));$('seek').value=String(pos);
+    $('seek').setAttribute('aria-valuetext',clock(pos));
+    $('clock').textContent=clock(pos)+' / '+clock(span);
+    $('position').textContent=e?'第 '+e.index+' 幕　/　'+clock(e.atMs):'当前画面';
+    $('expected').textContent=name(e?.expected??null);
+    $('actual').textContent=name(e?.id??null);
+    $('expected').className=e?.expected?'':'weak';
+    $('actual').className=e?'':'weak';
+    drawSmall($('expectedShot'),e?.expected?thumbs.get(e.expected):null);
+    drawSmall($('actualShot'),e?canvas:null);
+    $('future').textContent=e?.next?'画面 '+name(e.next):'暂不预测';
+    $('status').dataset.kind=e?.verdict||'none';
+    $('status').textContent=e?kind[e.verdict]:data?.status==='uncertain'?'无法区分':data?'等待稳定':'尚未分析';
+    let text='播放录像或选择“分析到结尾”，观察器会按时间顺序读取画面。';
+    if(e){
+      const pair=e.from?name(e.from)+' → '+name(e.id):name(e.id);
+      if(e.verdict==='miss')text='上一幕预期会进入 '+name(e.expected)+'，实际出现 '+name(e.id)+'。相同上下文已有两种走向，下次会停猜。';
+      else if(e.next)text='在此之前，'+pair+' 之后有 '+e.support+' 次都出现 '+name(e.next)+'。先记下这个预测，等下一幕再核对。';
+      else if(e.support>=2)text='此前在 '+pair+' 之后出现过不同画面，即使其中一种更常见，也不再猜。';
+      else text=(e.verdict==='hit'?'这次猜对了。':'')+'过去在 '+pair+' 之后有 '+e.support+' 次可参考的相同走向。至少要两次一致才预测。';
+    }else if(data)text=data.status==='uncertain'?'多种画面都相似，或已达到 64 种画面的记忆上限。这次不登记，也不跨过它继续预测。':'正在等画面稳定。短暂的过渡不会单独记成一个新画面。';
+    $('explain').textContent=text;
+    const selected=e?$('events').children[e.index-1]:null;
+    if(focus!==selected){
+      focus?.setAttribute('aria-current','false');focus=selected;
+      if(focus){
+        focus.setAttribute('aria-current','true');
+        keepVisible();
+      }
+    }
+    coverage();
+    const s=seq.totals(),checked=s.hits+s.misses;
+    $('count').textContent=s.events;
+    $('hits').textContent=s.hits+' / '+checked;
+    $('skipped').textContent=s.edges-checked;
+    $('denominator').textContent='已分析部分共 '+s.edges+' 次连续转场。未预测不计入命中分母，断点不连算。';
+    $('progress').textContent= '已分析 '+clock(frontier>=0&&frontier===last?span:Math.max(0,frontier))+'　·　'+s.states+' 种画面　·　'+s.breaks+' 处中断';
+  }
+  async function jump(t){
+    if(mode==='loading'||mode==='error')return;
+    const g=cancel(),at=Math.min(frontier,Math.max(0,Math.round(t/step)*step));
+    controls('paused');
+    try{
+      if(at<0||!await frame(at,g)||g!==generation)return;
+      pos=at;present();controls(frontier===last?'done':'paused');
+    }catch{fail(g);}
+  }
+  async function reset(){
+    if(mode==='error'||mode==='loading')return;
+    const g=cancel();
+    clear();
+    try{
+      if(!await frame(0,g)||g!==generation)return;
+      controls('idle');present();
+    }catch{fail(g);}
+  }
+  async function run(fast,prime=false){
+    const g=cancel();controls(fast?'scanning':'running');
+    notice('');
+    let at=fast?frontier+step:frontier<0||pos===last?0:pos+step;
+    try{
+      let update=performance.now();
+      while(at<=last){
+        const start=performance.now();
+        if(!await frame(at,g)||g!==generation)return;
+        pos=at;
+        if(at>frontier){
+          if(at!==frontier+step)throw Error('invalid-prefix');
+          raster.drawImage(canvas,0,0,128,72);
+          const row=seq.observe({atMs:at,rgba:raster.getImageData(0,0,128,72).data});
+          if(row.event){
+            if(row.event.novel){
+              const thumb=document.createElement('canvas');thumb.width=320;thumb.height=180;
+              drawSmall(thumb,canvas);thumbs.set(row.event.id,thumb);
+            }
+            events.push(row.event);item(row.event);
+          }
+          counts[row.status]++;
+          track.push({index:events.length,id:row.id,status:row.status});
+          frontier=at;
+        }
+        if(!fast||start-update>=80){
+          present();controls(fast?'scanning':'running');update=start;
+          if(fast)await new Promise(res=>setTimeout(res,0));
+        }
+        at+=step;
+        if(!fast&&at<=last)await new Promise(res=>setTimeout(res,Math.max(0,step-(performance.now()-start))));
+        if(g!==generation)return;
+      }
+      const miss=events.find(e=>e.verdict==='miss');
+      if(prime&&miss){
+        if(!await frame(miss.atMs,g)||g!==generation)return;
+        pos=miss.atMs;
+      }
+      controls('done');present();
+      if(!events.length)notice('没有找到满足稳定条件的画面。可换一段停留更久、画面变化较小的录像。');
+      else if(seq.totals().rejected)notice('有 '+seq.totals().rejected+' 个稳定片段无法可靠分配编号，已中断对应预测。');
+    }catch{fail(g);}
+  }
+  $('play').onclick=()=>{
+    if(active()){cancel();controls('paused');present();void jump(pos);return;}
+    void run(false);
+  };
+  $('scan').onclick=()=>run(true);
+  $('demo').onclick=()=>open(null);
+  $('reset').onclick=reset;
+  $('seek').oninput=()=>jump(Number($('seek').value));
+  $('miss').onclick=()=>{
+    const m=events.filter(e=>e.verdict==='miss');
+    if(m.length)jump((m.find(e=>e.atMs>pos)||m[0]).atMs);
+  };
+  $('file').onchange=()=>{
+    const f=$('file').files[0];$('file').value='';
+    if(f)open(f);
+  };
+  $('download').onclick=()=>{
+    if(active()||frontier<0)return;
+    const result={schema:'reflexloop-observation-v1',source,sampleMs:step,throughMs:frontier,
+      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events};
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
+    link.download='reflexloop-observations.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+  };
+  window.addEventListener('pagehide',()=>{cancel();unload();});
+  void open(null,true);
+})();
+</script>
+</body></html>

@@ -6,6 +6,8 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**Replay · 单文件录像观察器**](tools/replay/ReflexLoop-Replay.html) · [打开方法与示例](tools/replay/README.md) · 下载原始 HTML 后在本机打开。用重复的画面预测下一幕，保留猜错和停猜的位置。这个独立预览工具不上传录像，也不控制应用。
+
 [Vision SDK 与接入示例](vision/README.md) · [1.4 单选验收](vision/RELEASE-1.4.md) · [1.3 文字定位](vision/RELEASE-1.3.md) · [1.2 输入时限](vision/RELEASE-1.2.md) · [1.1 复核](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
 
 ## 从标准控件确认选择 · Selection checks
