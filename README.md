@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**十轮实际点击回放**](tools/cue-choice/samples/word-route.html) · [两张图之间](tools/cue-choice/samples/compare.html) · [局部识字与接入方法](tools/cue-choice/REGIONS.md)
+
+第 7 和第 8 轮，同一个提示对应的目标从第二行移到第四行。第 10 轮出现新词，只对变动的一行重新识字。回放记录了离线 Canvas、Apple Vision、脚本教师和实际浏览器鼠标事件，没有在线模型提速结论。下载原始 HTML 后可在本机打开。
+
 [**同样两幕，接下来会变吗？**](tools/replay/ReflexLoop-Replay.html) · [暂停本地选择与 Mac 预读](tools/cue-choice/ANTICIPATE.md) · 观察器可回看第一次出现不同结果的时刻。已有代理可选用逐轮暂停和本机 OCR 预读。功能已在隔离页面验证，实际提速待测。
 
 [**Mac 读图与两屏文字定位**](tools/cue-choice/NAMED-TARGETS.md) · [中文样例](tools/cue-choice/samples/chinese.html) · [换行后拒判](tools/cue-choice/samples/swapped.html) · 本机识别不上传图片。对比文字框与候选控件框。实际输入另需宿主授权。

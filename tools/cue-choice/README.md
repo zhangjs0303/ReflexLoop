@@ -1,5 +1,7 @@
 # 两屏之间 · Cue choice
 
+[**十轮实际点击**](samples/word-route.html) · [**两张图对照**](samples/compare.html) · [局部识字与接入方法](REGIONS.md)
+
 [**暂停本地选择与 Mac 预读**](ANTICIPATE.md) · 遇到已知分岔，单独交回原代理一轮。预测到熟悉画面时可提前做本机 OCR。
 
 **上一屏闪过一个图案，下一屏换成五个选项。当前画面相同，选哪一行取决于刚才看到的提示。**

@@ -1,0 +1,113 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__HASH__'; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>ReflexLoop · 十次选择</title>
+<style>
+:root{--bg:#f6f6f2;--fg:#121311;--mute:#55594f;--edge:#c9cac3;--lime:#c2ff44;--rose:#ff86b4;--mono:'SFMono-Regular',Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;font:16px/1.6 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif;color:var(--fg);background:var(--bg)}
+header,main,footer{width:min(92%,1110px);margin:auto}
+header,footer,.title,.state,figcaption,.line,.replay{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:18px 0 14px;border-bottom:2px solid}
+header strong{font-size:24px;letter-spacing:-.05em}
+header strong span{font:600 13px var(--mono);margin-left:18px;letter-spacing:0;padding-left:18px;border-left:1px solid var(--edge)}
+h1,h2,p,figure,dl,dd{margin:0}
+h1{font-size:clamp(25px,3.8vw,44px);letter-spacing:-.055em;line-height:1.3}
+h2{font-size:clamp(19px,2.35vw,26px);line-height:1.4;letter-spacing:-.03em}
+small,.sub,footer,figcaption span,dt{font-size:14px;color:var(--mute)}
+.title{padding:25px 0 2px;align-items:baseline}
+.title b{font:600 17px var(--mono);white-space:nowrap}
+.sub{margin-top:6px}
+.replay{margin:26px 0 10px}.replay span{display:flex;gap:14px;font-size:13px}
+.replay i{font-style:normal}.replay i::before{content:'';display:inline-block;background:var(--rose);width:10px;height:10px;margin-right:6px;border:1px solid var(--fg)}
+.replay i+i::before{background:var(--lime)}
+nav{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
+button{cursor:pointer;border:1px solid var(--edge);background:transparent;min-height:44px;color:var(--fg);border-radius:0;padding:7px 4px;font:600 16px var(--mono)}
+button:focus-visible{outline:3px solid #2146c7;outline-offset:2px}
+button:hover{border-color:var(--fg)}button[aria-pressed=true]{background:var(--fg);color:white;border-color:var(--fg)}
+button::after{content:'';height:5px;width:68%;margin:6px auto 0;background:var(--rose);display:block}
+button.local::after{background:var(--lime)}
+.state{margin:25px 0 7px}
+#who{font-size:14px;font-weight:600;color:var(--fg);background:var(--rose);padding:3px 11px}
+#who.local{background:var(--lime)}
+#why{max-width:70em;min-height:3.3em}
+.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+figcaption{border-top:1px solid;min-height:46px;gap:5px;padding:7px 0}
+.shot{position:relative;overflow:hidden}
+img{aspect-ratio:1/1;display:block;width:100%;object-fit:contain}
+.point{position:absolute;border:2px solid var(--fg);border-radius:50%;background:var(--rose);width:15px;height:15px;transform:translate(-50%,-50%);outline:2px solid white}
+.line{padding:7px 0;font-size:13px;color:var(--mute);line-height:1.6}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border-top:1px solid var(--fg);padding:14px 0;margin-top:10px}
+dd{font:600 clamp(23px,3vw,33px)/1.35 var(--mono);letter-spacing:-.05em}
+details{border-top:1px solid var(--edge);padding:13px 0;font-size:14px}details p{max-width:68em;margin-top:7px}
+summary{cursor:pointer;font-weight:600}
+footer{font-size:13px;padding:13px 0 22px;border-top:1px solid var(--fg)}
+@media(max-width:820px){header strong span{display:none}.gallery{gap:10px}.state{margin-top:18px}#why{min-height:0;margin:5px 0 16px}.title{gap:6px}.line{gap:3px}figcaption{gap:2px;min-height:58px}figcaption span{font-size:12px;display:block;width:100%}}
+@media(max-width:610px){header{gap:6px}header small{font-size:12px}.title{padding-top:16px}.title b{font-size:14px}.replay{margin-top:18px;gap:3px}nav{grid-template-columns:repeat(5,1fr)}.state{gap:6px}.state span{font-size:12px}#why{font-size:14px}.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
+.gallery figure:first-child{grid-column:1/-1}.gallery figure:first-child .shot{height:clamp(78px,22vw,120px);background:white}
+#cue{width:72%;position:absolute;top:50%;left:50%;transform:translate(-50%,-32%)}figcaption{font-size:14px;min-height:0}figcaption span{width:auto}.point{width:9px;height:9px;outline-width:1px;border-width:1px}
+dl{grid-template-columns:repeat(2,1fr);gap:12px}.line{font-size:12px}}
+@media(min-width:611px){.mobile{display:none}}
+</style></head>
+<body><header><strong>ReflexLoop<span>WORD ROUTE</span></strong><small>隔离网页 · 十轮实录</small></header>
+<main>
+<div class="title"><h1>熟练后，它还会照着旧位置点吗？</h1><b id="index"></b></div>
+<p class="sub">先看一个单词，再从五行中选出它。页面只回放已记录的操作，不会控制你的鼠标。</p>
+<div class="replay"><b>选择一轮</b><span><i>脚本教师</i><i>本地选择</i></span></div>
+<nav id="nav" aria-label="选择一轮回看"></nav>
+<div aria-live="polite"><div class="state"><h2 id="heading"></h2><span id="who"></span></div><p id="why"></p></div>
+<div class="gallery">
+<figure><figcaption><b>刚才的提示</b><span id="word"></span></figcaption><div class="shot"><img id="cue" alt="上一屏提示"></div></figure>
+<figure><figcaption><b>当前列表</b><span>点击前</span></figcaption><div class="shot"><img id="list" alt="本次可选行"></div></figure>
+<figure><figcaption><b>实际结果</b><span id="chosen"></span></figcaption><div class="shot"><img id="result" alt="选中后的页面截图"><i class="point" id="point"></i></div></figure>
+</div>
+<div class="line"><span>粉点标出浏览器收到的点击，蓝色为页面高亮。<span class="mobile">上屏提示已局部放大。</span></span><span id="position"></span></div>
+<dl><div><dt>本轮教师调用</dt><dd id="calls"></dd></div><div><dt>新识别的选项</dt><dd id="scans"></dd></div><div><dt>复用文字的选项</dt><dd id="reused"></dd></div><div><dt>重新检查授权</dt><dd id="checks"></dd></div></dl>
+<details open><summary>怎么判断这一步有用？</summary>
+<p>第 7、8 轮的提示相同，列表顺序变了。第 8、9 轮的两张图完全相同，只有任务指令换了说法。第 10 轮回到原指令，并加入从未出现过的单词。点上面的轮次来回比较。</p>
+<p id="goal"></p>
+<p id="totals"></p>
+<p>这里的脚本教师用 Apple Vision 读取提示词。系统从通过验收的点击中学习视觉匹配规则，每次都重新确认五行控件的权限。没有调用在线大模型，调用次数无法换算成实际提速。</p>
+</details>
+</main>
+<footer><span>仅含合成页面 · 本机回放</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+<script>
+'use strict';
+const {steps,pictures}=__TRACE__;
+const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0');
+const copy=[
+['第一次，逐行读字','首次识别这五个选项。脚本教师读取上一屏的提示，系统记录经过验收的点击。'],
+['已经认得五个词，还在学习怎么选','旧的识字结果可以复用。该选哪行仍由教师决定，识字次数和决策次数分开记。'],
+['先预测，再看教师怎么选','系统先给出自己的预测。这次仍由教师实际操作，两边选中了同一行。'],
+['换一个目标，再核对一次','本地预测再次和教师一致。此后，熟悉情形允许尝试本地选择，授权和结果仍要检查。'],
+['第一次由本地选择','前四轮没有选过 GRAPE。这次靠上屏提示与当前候选匹配，选中了第五行。'],
+['这次要找 PEACH','记住现在这张列表。点第 7 轮，列表不会变，上一屏的提示会变。'],
+['列表没换，提示换了','第 6 轮提示 PEACH，这次是 LEMON。列表的图像完全一样，本地从第 4 行改选第 2 行。'],
+['提示没换，列表倒过来了','上一轮 LEMON 还在第 2 行。现在它到了第 4 行，本地跟着目标换了位置。五个词都不需要重新识别。'],
+['图片都没变，指令换了说法','这次的指令字符串和第 8 轮不同。系统分开保存任务记忆，于是请教师重新判断。两条指令含义相近，这里只验证按原文隔离。'],
+['新词出现，只重读这一行','回到原指令，列表第一行换成了从没见过的 PLUM。本地按学到的匹配关系选中它，定位时另外四行继续复用。']
+];
+function show(k){
+  const s=steps[k],who=$('who');
+  for(const [i,b] of Array.from($('nav').children).entries())b.setAttribute('aria-pressed',String(i===k));
+  $('index').textContent=pad(k+1)+' / '+steps.length;
+  $('heading').textContent=copy[k][0];$('why').textContent=copy[k][1];
+  who.className=s.route;
+  who.textContent=s.route==='local'?'本地选择':s.shadow?'脚本教师 · 预测吻合':'脚本教师';
+  for(const key of ['cue','list','result'])$(key).src='data:image/png;base64,'+pictures[s[key]];
+  for(const key of ['calls','scans','reused','checks'])$(key).textContent=String(s[key]);
+  $('word').textContent=s.label;
+  $('chosen').textContent='选中第 '+Math.floor(s.y/80)+' 行';
+  $('point').style.left=(s.x/4.8)+'%';$('point').style.top=(s.y/4.8)+'%';
+  $('position').textContent='落点 ('+s.x+', '+s.y+')　·　通过验收';
+  $('goal').textContent='本轮指令原文　'+s.goal;
+}
+for(const [i,step] of steps.entries()){
+  const b=document.createElement('button');b.type='button';b.textContent=pad(i+1);b.className=step.route;
+  b.setAttribute('aria-label','第 '+(i+1)+' 轮，'+(step.route==='local'?'本地选择':'脚本教师'));
+  b.onclick=()=>show(i);$('nav').append(b);
+}
+const sum=key=>steps.reduce((a,s)=>a+s[key],0);
+$('totals').textContent='十轮合计，教师读取提示 '+sum('calls')+' 次，本地选择 '+steps.filter(s=>s.route==='local').length+' 次。五十个选项中，实际识字 '+sum('scans')+' 次，复用 '+sum('reused')+' 次。';
+show(7);
+</script></body></html>
