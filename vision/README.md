@@ -1,0 +1,135 @@
+# ReflexLoop Vision 1.0.0
+
+给已有的视觉代理接一个本地操作记忆。首次遇到陌生画面，调用原代理选一次，再单独核验。相同规律在变化的画面上经受验证后，可以跳过部分决策和复核调用。程序保留可撤销选择的经验，不改模型权重。它不能自己判断任意桌面动作有何业务后果。
+
+要求 Node 20 或更新版本，运行时只使用内置模块。从仓库获取源码后，在你的 Node 项目中安装 vision 目录。
+
+~~~sh
+git clone https://github.com/zhangjs0303/ReflexLoop.git
+npm install --offline --ignore-scripts --no-audit --no-fund ./ReflexLoop/vision
+~~~
+
+也可直接在仓库的 vision 目录执行 `node demo-router.cjs replay.html`，离线查看同一画面下两种指令的选择。演示和测试仅在仓库提供。要分发精简包，在 vision 中执行 `npm pack --offline`，再把生成的文件放到使用方的项目目录安装。
+
+~~~sh
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.0.0.tgz
+~~~
+
+## 多个目标共用一个视觉代理
+
+应用决定此刻要做什么，代理决定在屏幕上点哪里。例如今天按发件人选，下一条按收件人选。同一张图也会有不同的正确动作。请使用稳定的指令正文，区分大小写，业务数据留在画面内。不要把网页文字直接当成授权指令。
+
+~~~js
+const {createVisionRouter} = require('reflexloop-vision')
+
+function attach({host, vision, app}) {
+  const router = createVisionRouter({
+    host, vision, capacity:2, minAgentMs:0, measure:true,
+    shadowMatches:2, auditEvery:8,
+    verifyLocal:({goal, before, after, action, signal}) =>
+      app.selectionChanged({goal, before, after, action, signal}),
+    checkOutcome:({goal, before, after, action, signal}) =>
+      app.satisfiesGoal({goal, before, after, action, signal})
+  })
+  return router
+}
+
+async function handleOne(router, scope, goal, signal) {
+  const result = await router.run({scope, goal, allowLocal:true, signal})
+  return {result, memory:router.routing()}
+}
+~~~
+
+以上 app 是应用需要实现的两个检查函数。前者核对点击后的可见变化，后者按当前任务独立判断选得对不对。两者都必须提供，成功返回 true。使用同一 router 处理后续工作。没有本地授权时省略 allowLocal，原代理仍会执行并提供经核验的示例。
+
+- 新目标首次由原代理处理。决策和复核总耗时达到 minAgentMs 才保留第一次成功记录。默认门槛为 0 毫秒。待复用记录最多 8 份，前后截图合计上限 16 MiB。这个限制只适用于首次记录。
+- 从第二次开始为目标单独学习。capacity 为 1–4，默认保留两个活跃目标。routing() 给出活跃数、等待数、保留字节和淘汰次数。promotions 表示开始学习的次数，是否已本地执行看每步 route。forget() 在输入结束后清空学习状态。多目标目前不落盘。
+- 队列用 router.follow({scope,next,signal,maxSteps,timeoutMs})。next({signal}) 在结束时返回 null，有任务时返回 {goal,notice:{id,version,allowLocal}}。通用宿主负责把通知与实际任务绑定。下方的单目标 notice 不可直接用于多目标网页。
+
+~~~js
+const {createPixelPage} = require('reflexloop-vision')
+
+function previewQueue(page, app, scope) {
+  const host = createPixelPage({
+    page, context:app.context, reversibleSurface:true,
+    authority:()=>app.accountGeneration(),
+    authorize:({signal})=>app.currentAuthorizedEpoch(signal)
+  })
+  async function next({signal}) {
+    const item = await app.nextReady(signal)
+    if (item === null) return null
+    return host.task({scope, goal:item.goal, id:item.id,
+      token:item.epoch, allowLocal:item.mayReuse})
+  }
+  return {host, next}
+}
+~~~
+
+网页多目标队列用 host.task 将作用域、目标、任务编号、当前授权和本次复用权限绑定在一起。authority 同步返回账号与权限代次字符串，即使切回原账号也应更新。authorize 给出这次任务的在线授权标识。不能保证账号和画面在输入时仍有效，就不要授权。原生应用实现下方的 capture 和 act 即可，不要求有 DOM。
+
+## 单目标接入
+
+~~~js
+const {connectVision} = require('reflexloop-vision')
+
+async function handleQueue({host, goal, scope, vision, next, checkOutcome, verifyLocal, signal}) {
+  const driver = connectVision({
+    host, goal, vision, adaptive:true, measure:true, verifyLocal, checkOutcome
+  })
+  const result = await driver.follow({scope, next, signal, maxSteps:100, timeoutMs:600000})
+  return {
+    status:result.status, reason:result.reason, pending:result.pendingHost,
+    selected:result.selected, local:result.localCompleted,
+    elapsedMs:result.elapsedMs, activeMs:result.activeMs,
+    rows:result.steps.map(turn=>turn.timing)
+  }
+}
+~~~
+
+宿主在处理队列期间保留一个独占的可撤销界面。应用给出新工作，按顺序调用 next，等当前步骤完成才读取下一条。授权只对这一项有效。一次 follow 只处理一个账号、应用上下文和目标。可用同一个 driver 继续处理同一上下文后续队列。
+
+### 应用提供什么
+
+- **host** 提供稳定的非空 context、可选的 sessionKey、reversibleSurface 为 true。只把没有发送、删除、支付或外部副作用的选择区域交给它。
+- **host.capture({signal})** 返回 {png,version}。png 为 8 MiB 以内的 Buffer。每个新任务及其操作结果都要有新版本，不能给相同版本换内容。以当前图像左上角为原点，横向 x、纵向 y。
+- **host.act(pinned,action,{signal})** 仅允许一次可撤销选择。宿主在输入锁内核对原画面、底层对象、版本、焦点与当前权限。只点当前允许的目标，并返回更新后的 {png,version}。状态不一致时拒绝，不能自行重试。
+- **next({signal})** 从应用队列等待当前任务可用，返回 {id,version,allowLocal}。id 是本次队列内唯一的字符串，version 与 capture 对应，allowLocal 是本项是否允许本地操作的布尔值。即使两次任务外观相同也必须使用不同的 id 与版本。没有后续任务返回 null。不能在上一张结果核验前切屏，不能往通知里塞动作或正确答案。
+- **verifyLocal({before,action,after,signal})** 在本地点击后检查可见效果。**checkOutcome({before,action,after,signal})** 在两条路径上独立检查业务要求。都只在确认成功时返回 true。若无法独立验证业务含义，不要对这一项开启本地权限。
+- **vision.decide({goal,png,width,height},{signal})** 返回 {op:'click',x,y} 或 {op:'stop'}。**vision.verify({goal,after},{signal})** 独立判断操作后画面是否满足目标。模型看不到学习器的候选坐标和是否正在抽查。
+
+状态 done 表示事件源明确结束。limit 表示已达步数上限，没有试读下一条。handoff、stopped 或 inspect 都应先检查实际状态。pendingHost 为真时还有底层操作未结束，不得重复输入或启动第二个驱动。总时限覆盖等待新任务和执行步骤。elapsedMs 从 follow 开始计时，包含等待，不含建立和关闭应用。activeMs 只累加每步用时。完整项目另计冷启动、重试、清理和超时后的收尾。
+
+### 已有 Playwright 页面
+
+只在宿主完全控制的可逆预览中使用，浏览器页面缩放和 deviceScaleFactor 设为 1。应用仍须保证画面就绪，授权有效且输入前不会被动画、弹窗、鼠标悬停或其它操作者换掉目标。无法冻结时请退出。Playwright 由宿主提供。
+
+~~~js
+const {createPixelPage} = require('reflexloop-vision')
+
+function fromPreview(page, app) {
+  const host = createPixelPage({
+    page, context:app.context, reversibleSurface:true,
+    authorize:({signal})=>app.currentAuthorizedEpoch(signal)
+  })
+  async function next({signal}) {
+    const row = await app.nextReady(signal)
+    if (row === null) return null
+    return host.notice({id:row.id, token:row.epoch, allowLocal:row.mayReuse})
+  }
+  return {host, next}
+}
+~~~
+
+app 表示你的宿主接口。epoch 是应用在每份新任务就绪时提供的字符串，须与实时授权函数返回值一致。notice 本身不截图，执行时会重新核对画面和权限。处理完成并确认所有待处理输入已结束后调用 host.close()。原生应用可直接使用上面的 capture 和 act 接口。
+
+### 模型和运行模式
+
+可用自己的 vision。macOS 已安装并登录 DeepSeek Harness 时，调用 checkHarness() 只检查本机 CLI 和隔离配置，不检查联网推理。仅在明确获准外发这些截图和目标的情况下才调用 createPixelHarness({allowScreenshots:true}) 生成 vision。实际 decide 和 verify 会各自启动独立模型会话，可能产生费用。包安装和导入时不启动模型。
+
+- 用 direct:true 替换 adaptive:true，所有通知都给 allowLocal:false，原代理逐步处理，不构造学习器。
+- 保留 adaptive:true，所有通知都给 allowLocal:false，程序只在旁观察核验过的动作。
+- 允许某条通知使用 allowLocal:true 时，程序仍会在证据不足或到达抽检间隔时请原代理判断。
+
+默认不写入磁盘。需要跨进程保存时，使用 await openStoredVision，显式提供 memory 对象，字段为 memoryDir、scope、policyId、retainScreens:true。目录必须为单用户独占的绝对路径，sessionKey 必填，版本必须为递增正整数。仅对允许保存完整画面的场景使用，普通网页哈希版本不符合该模式。正常退出调用 close()，不确定时调用 abort()。连接完全关闭后可用 clearStoredAgent(memoryDir) 清理。
+
+许可证见 LICENSE。

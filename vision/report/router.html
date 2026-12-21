@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>同一张图，换个目标会点哪一行？ · ReflexLoop</title>
+<style>
+:root{--paper:#fbfcf8;--white:#fff;--ink:#141611;--grey:#50554b;--line:#787c73;--lime:#dbff43;
+  --sans:"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;--mono:"SFMono-Regular",Menlo,Consolas,monospace;
+  --xs:.25rem;--s:.5rem;--m:.75rem;--l:1rem;--xl:1.5rem;--edge:clamp(1rem,3vw,2rem)}
+*{box-sizing:border-box}
+body{margin:auto;max-width:70rem;padding:0 var(--edge);background:var(--paper);font:1rem/1.55 var(--sans);color:var(--ink)}
+h1,h2,p,figure,dd,dl{margin:0}
+header,footer,.intro,dl,.head,.caption,.summary{display:flex;align-items:center;justify-content:space-between;gap:var(--s)}
+header,footer,small,dt{font:500 .8125rem/1.5 var(--mono);color:var(--grey)}
+header{padding:.875rem 0;border-bottom:2px solid var(--ink)}
+header b{font:800 1.4rem/1 var(--sans);letter-spacing:-.06em;color:var(--ink)}
+.intro{margin:var(--l) 0;gap:var(--l)}
+h1{font-size:clamp(1.75rem,3.2vw,2.5rem);line-height:1.3;letter-spacing:-.055em;text-wrap:balance}
+.intro p{font-size:.94rem;color:var(--grey);margin-top:var(--xs)}
+dl{flex:none;gap:var(--l)}
+dl div{display:grid;gap:var(--xs)}
+dl div+div{border-left:1px solid var(--line);padding-left:var(--l)}
+dt{font:500 .85rem var(--sans)}
+dd{font:600 1.65rem/1.1 var(--mono);letter-spacing:-.035em}
+button{font:600 .94rem/1.4 var(--sans);border:1px solid var(--line);color:var(--ink);background:transparent;border-radius:0;min-height:2.6rem;min-width:0;padding:var(--s);cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:default;opacity:.4}
+button:enabled:hover{box-shadow:inset 0 -3px var(--ink);border-color:var(--ink)}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav,#steps{display:grid;align-items:stretch;gap:var(--s)}
+nav{grid-template-columns:6rem 1fr 6rem}
+#steps{grid-template-columns:repeat(6,minmax(0,1fr))}
+#steps button{display:flex;align-items:center;justify-content:center;gap:var(--m);font-family:var(--mono)}
+#steps small{font:500 .85rem var(--sans);color:inherit}
+#steps [aria-current=step]{outline:2px solid var(--ink);outline-offset:1px}
+#steps [aria-current=step]:focus-visible{outline:3px double var(--ink);outline-offset:3px}
+[data-local=true]{background:var(--lime);border-color:var(--ink)}
+#story{margin:var(--l) 0 var(--m);font-weight:500}
+.stage{--height:clamp(20rem,46vh,26.4rem);--width:calc(var(--height) * 224 / 384);
+  display:grid;grid-template-columns:repeat(3,minmax(0,var(--width)));gap:clamp(2rem,6vw,5.25rem);justify-content:center;
+  padding:var(--m) 0;border-block:1px solid var(--ink)}
+figure{min-width:0}
+.head{height:2.6rem;margin-bottom:var(--s)}
+h2{font-size:1.02rem;letter-spacing:-.02em;line-height:1.4}
+.original .head{justify-content:center;background:var(--ink);color:white}
+.glyph{display:block;overflow:hidden;width:3.75rem;aspect-ratio:30/18;position:relative;flex:none}
+.glyph img{position:absolute;width:746.666667%;height:auto;left:-426.666667%;top:-300%;image-rendering:pixelated}
+.lower img{top:-566.666667%}
+.photo{display:block;width:100%;aspect-ratio:224/384;background:var(--white);outline:1px solid var(--line);outline-offset:-1px;image-rendering:pixelated}
+.caption{font-size:.875rem;margin-top:var(--m);min-height:1.85rem}
+.caption b{font-size:1rem}
+.actor{font-weight:600;padding:.15rem .48rem;border:1px solid var(--ink)}
+.original .caption{justify-content:center;color:var(--grey)}
+.summary{margin:var(--m) 0}
+.summary p{font-size:.92rem}
+.summary small{font-family:var(--sans);font-size:.86rem}
+details{border-block:1px solid var(--line)}
+summary{cursor:pointer;font-size:.92rem;font-weight:600;padding:.68rem 0}
+details p{color:var(--grey);font-size:.92rem;margin:0 0 var(--m);max-width:52rem}
+footer{padding:var(--m) 0 var(--xl);flex-wrap:wrap}
+#toggle{display:none}
+@media(max-width:960px){
+  .intro{display:grid;gap:var(--m)}
+  dl{justify-content:flex-start}dl div{display:flex;align-items:baseline;gap:var(--s)}dd{font-size:1.2rem}
+  #steps button{gap:.35rem}#steps small{font-size:.75rem}
+  nav{grid-template-columns:5rem 1fr 5rem}nav button{padding-inline:var(--xs)}
+  .stage{gap:var(--xl)}.head h2{font-size:.94rem}.caption{font-size:.82rem}.caption b{font-size:.94rem}
+  .glyph{width:3rem}
+}
+@media(max-width:719px){
+  header{padding:var(--m) 0}header span{font-size:.72rem}
+  .intro{margin:var(--m) 0}.intro p,.summary p,.summary small,details p{font-size:.85rem}
+  h1{font-size:clamp(1.2rem,6vw,1.9rem)}
+  dl{gap:var(--m)}dl div+div{padding-left:var(--m)}dt{font-size:.8rem}dd{font-size:1.1rem}
+  nav{grid-template-columns:2.5rem minmax(0,1fr) 2.5rem}nav,#steps{gap:.375rem}
+  #steps button{display:grid;gap:.125rem;padding:var(--xs) 0;font-size:.9rem}
+  #steps small{font-size:.73rem}.long{display:none}
+  #story{font-size:.9rem;margin:var(--m) 0}
+  #toggle{display:grid;grid-template-columns:1fr 1fr;margin-bottom:var(--s)}
+  #toggle button{font-size:.9rem;display:flex;justify-content:center;align-items:center;gap:var(--s)}
+  #toggle button+button{border-left:0}
+  #toggle button[aria-pressed=true]{background:var(--ink);color:var(--white);border-color:var(--ink)}
+  .stage{grid-template-columns:repeat(2,minmax(0,15rem));gap:var(--m);padding:var(--s) 0}
+  .original{grid-column:1;grid-row:1}
+  .stage[data-side=top] #bottom,.stage[data-side=bottom] #top{display:none}
+  .head{height:2.1rem;justify-content:center;margin-bottom:var(--xs)}
+  .head .glyph{display:none}
+  .summary{display:grid;gap:var(--xs)}
+  footer{font-size:.75rem}footer span:last-child{display:none}
+}
+@media(max-width:399px){
+  header b{font-size:1.18rem}header span{font-size:.67rem}
+  nav{grid-template-columns:2rem minmax(0,1fr) 2rem}
+  #steps small{font-size:.66rem}
+  .caption,.caption b{font-size:.8rem}.actor{padding:.1rem .25rem}
+  dl{gap:var(--s)}dl div+div{padding-left:var(--s)}dl div{gap:.3rem}dt{font-size:.75rem}dd{font-size:1rem}
+  #toggle button{gap:var(--xs);font-size:.8rem;padding:var(--xs)}
+  .glyph{width:2.5rem}
+}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .12s,color .12s}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<header><b>ReflexLoop</b><span>SDK　/　双目标离线回放</span></header>
+<main>
+<section class="intro">
+  <div><h1>同一张图，换个目标会点哪一行？</h1><p>每张图做两遍。第二遍还原画面，只换指令。原代理由脚本模拟。</p></div>
+  <dl aria-label="全程操作记录">
+    <div><dt>脚本决策</dt><dd id="decisions"></dd></div>
+    <div><dt>本地完成</dt><dd id="local"></dd></div>
+    <div><dt>核验通过</dt><dd id="verified"></dd></div>
+  </dl>
+</section>
+<nav aria-label="切换样本">
+  <button id="prev" aria-label="上一张">←<span class="long"> 上一张</span></button>
+  <div id="steps"></div>
+  <button id="next" aria-label="下一张"><span class="long">下一张 </span>→</button>
+</nav>
+<p id="story" aria-live="polite"></p>
+<div id="toggle" role="group" aria-label="切换目标">
+  <button id="upper" aria-pressed="true">匹配上方图案<span class="glyph"><img alt=""></span></button>
+  <button id="lower" aria-pressed="false">匹配下方图案<span class="glyph lower"><img alt=""></span></button>
+</div>
+<section class="stage" data-side="top" aria-label="同一张原图与两次独立操作">
+  <figure id="top">
+    <div class="head"><h2>匹配上方图案</h2><span class="glyph"><img alt=""></span></div>
+    <img class="photo" alt="匹配上方图案后的选中行">
+    <figcaption class="caption"><span class="actor"></span><b></b></figcaption>
+  </figure>
+  <figure class="original">
+    <div class="head"><h2>两次共用的原图</h2></div>
+    <img class="photo" id="before" alt="顶部有两个参照图案，下面有五个可选图案">
+    <figcaption class="caption">从上到下共 5 行</figcaption>
+  </figure>
+  <figure id="bottom">
+    <div class="head"><h2>匹配下方图案</h2><span class="glyph lower"><img alt=""></span></div>
+    <img class="photo" alt="匹配下方图案后的选中行">
+    <figcaption class="caption"><span class="actor"></span><b></b></figcaption>
+  </figure>
+</section>
+<div class="summary">
+  <p id="outcome"></p><small>蓝色是程序实际点中的行，两次选择均已核验。</small>
+</div>
+<details>
+  <summary>目标从哪里来？谁能看到答案？</summary>
+  <p>宿主明确给出“匹配上方图案”或“匹配下方图案”。两条指令各自保留操作记录。前五张图都由脚本教师选行，每个目标各积累五次操作。</p>
+  <p>第六张图才允许本地操作。程序先给出点击位置，合成界面按实际位置点亮一行，随后检查器用测试题答案核对选中行和结果图。页面上的放大图案仅供读者对照。</p>
+  <p>这里展示的是已知指令下的记忆分开使用。程序没有自行猜测用户意图，也没有测试陌生应用上的迁移能力。</p>
+</details>
+</main>
+<footer><span>合成图案 · 脚本教师 · 未调用在线 AI，无法据此判断提速。</span><span>用 ← → 切换样本</span></footer>
+<script type="application/json" id="record">__ROUTER_DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const record=JSON.parse(el('record').textContent);
+const screens=record.screens;
+const label=choice=>choice.route==='local'?'本地':'脚本';
+const two=n=>String(n).padStart(2,'0');
+const photo=png=>'data:image/png;base64,'+png;
+let current=screens.length-1;
+el('decisions').textContent=record.decisions;
+el('local').textContent=record.localCompleted;
+el('verified').textContent=record.outcomeChecks;
+for(const [i,screen] of screens.entries()){
+  const button=document.createElement('button'),note=document.createElement('small');
+  button.textContent=two(i+1);
+  note.textContent=label(screen.choices[0]);
+  button.dataset.local=String(screen.choices[0].route==='local');
+  button.setAttribute('aria-label','第 '+(i+1)+' 张，'+note.textContent);
+  button.append(note);
+  button.addEventListener('click',()=>show(i));
+  el('steps').append(button);
+}
+function show(i){
+  if(i<0||i>=screens.length)return;
+  current=i;
+  el('prev').disabled=i===0;
+  el('next').disabled=i===screens.length-1;
+  for(const [j,button] of [...el('steps').children].entries()){
+    if(i===j)button.setAttribute('aria-current','step');
+    else button.removeAttribute('aria-current');
+  }
+  const {before,choices}=screens[i];
+  el('before').src=photo(before);
+  for(const img of document.querySelectorAll('.glyph img'))img.src=photo(before);
+  const [upper,lower]=choices;
+  for(const [index,id] of ['top','bottom'].entries()){
+    const choice=choices[index],panel=el(id),actor=panel.querySelector('.actor');
+    actor.textContent=label(choice)+'操作';
+    actor.dataset.local=String(choice.route==='local');
+    panel.querySelector('.photo').src=photo(choice.after);
+    panel.querySelector('figcaption b').textContent='第 '+choice.row+' 行';
+  }
+  el('story').textContent='第 '+(i+1)+' 张　'+(i===screens.length-1?
+    '这次允许本地接管。两个目标各做了一次选择，都没有再问脚本。':
+    '只允许脚本操作。本地分别记录两条指令下的选择，暂时不能点击。');
+  el('outcome').textContent='上方图案在第 '+upper.row+' 行，下方图案在第 '+lower.row+' 行。';
+}
+function switchGoal(top){
+  document.querySelector('.stage').dataset.side=top?'top':'bottom';
+  el('upper').setAttribute('aria-pressed',String(top));
+  el('lower').setAttribute('aria-pressed',String(!top));
+}
+el('upper').addEventListener('click',()=>switchGoal(true));
+el('lower').addEventListener('click',()=>switchGoal(false));
+el('prev').addEventListener('click',()=>show(current-1));
+el('next').addEventListener('click',()=>show(current+1));
+document.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+  event.preventDefault();
+  const step=el('steps').contains(document.activeElement);
+  show(current+(event.key==='ArrowLeft'?-1:1));
+  if(step)el('steps').children[current].focus();
+});
+show(current);
+</script>
+</body>
+</html>

@@ -1,12 +1,35 @@
-# ReflexLoop
+# ReflexLoop 1.0.0
 
 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
+
+**让视觉代理从自己做过的操作里学会复用。** 同一张图，目标变了，落点也该变。Vision 1.0 让已有代理决定陌生任务，在反复核验过的步骤上尝试本地选择。应用仍掌管权限和结果检查。
+
+**Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
+
+[Vision SDK 与接入示例](vision/README.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+
+## 两分钟试用 · Quick start
+
+Node.js 20+。离线示例无需安装 npm 依赖、浏览器驱动或模型账号。克隆后运行以下命令。
+
+```sh
+git clone https://github.com/zhangjs0303/ReflexLoop.git
+cd ReflexLoop/vision
+node demo-router.cjs replay.html
+node --test test/*.test.cjs
+```
+
+打开新生成的 `replay.html`，在第六张图上切换两个目标。前五张由脚本演示。第六张本地直接选择，按上方图案选中第三行，按下方图案选中第一行。脚本只在操作后核对这两次结果。这个例子没有调用在线模型或测量提速。
+
+Open `replay.html` to inspect both choices on the same image. The offline fixture uses a scripted teacher. Its checks do not establish a speedup with a live agent. The SDK can run on a native or browser host that controls an exclusive, reversible surface. The host must supply a trusted goal, input authorization and an independent outcome check.
+
+## 早期演示 · 0.x
 
 [![AI 能越做越快吗？让它成为 Computer Use 熟练工](media/cover.jpg)](media/ReflexLoop-Club.mp4)
 
 [60 秒影片](media/ReflexLoop-Club.mp4) · [Tiles 04 连续操作原速录屏](media/ReflexLoop-Tiles-v4.mp4) · [Shift · 128 BPM](media/ReflexLoop-Shift-128.m4a)
 
-**Teach an action once. Look at the next screen before reusing it.** ReflexLoop keeps a small local memory for repeated Computer Use tasks. Try the two demos below with synthetic data, without a model account.
+下方影片和数字保留对应版本的原始记录。Tiles 与 Sheet 都能用合成数据离线试用。
 
 | 试用 | 学什么 | 什么情况下停下 |
 | --- | --- | --- |
@@ -49,9 +72,9 @@ node tests/tiles-aim.cjs --save-fixture ./my-aim-demo
 
 ## Offline checks
 
-After installing each package's own dependencies and Playwright Chromium, run `npm test` in that package. Run `npm run tiles:check-demo` inside `tiles` to verify the bundled synthetic example. Optional live Harness actions require a configured account and may incur charges.
+For Vision, use the standalone Node checks above. For the two older demos, install the respective dependencies and Playwright Chromium before running `npm test` in each package. Run `npm run tiles:check-demo` inside `tiles` to verify the bundled synthetic example. Optional live Harness actions require a configured account and may incur charges.
 
-The components here are controlled demos. The history of the working directory, personal sessions, credentials and raw desktop captures are excluded.
+The history of the working directory, personal sessions, credentials and raw desktop captures are excluded.
 
 
 ## License

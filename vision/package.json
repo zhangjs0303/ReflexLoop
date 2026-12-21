@@ -1,0 +1,46 @@
+{
+  "name": "reflexloop-vision",
+  "version": "1.0.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "commonjs",
+  "main": "index.cjs",
+  "exports": {
+    ".": "./index.cjs"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "agent-adaptive.cjs",
+    "agent-auto.cjs",
+    "agent-driver.cjs",
+    "agent-loop.cjs",
+    "agent-order.cjs",
+    "agent-scenes.cjs",
+    "agent-store.cjs",
+    "binding-profiles.cjs",
+    "binding-progress.cjs",
+    "binding-store.cjs",
+    "bindings.cjs",
+    "example-harness.cjs",
+    "harness.cjs",
+    "highlight.cjs",
+    "index.cjs",
+    "metrics.cjs",
+    "pixel-bound.cjs",
+    "pixel-factors.cjs",
+    "pixel-habits.cjs",
+    "pixel-motion.cjs",
+    "pixel-web.cjs",
+    "screen-only.yml",
+    "stream.cjs",
+    "vault.cjs",
+    "vision-follow.cjs",
+    "vision-router.cjs",
+    "vision-timing.cjs",
+    "visual-match.cjs",
+    "visual-profiles.cjs"
+  ]
+}
