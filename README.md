@@ -1,4 +1,4 @@
-# ReflexLoop 1.1.0
+# ReflexLoop 1.2.0
 
 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
 
@@ -6,7 +6,13 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
-[Vision SDK 与接入示例](vision/README.md) · [1.1 新功能](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+[Vision SDK 与接入示例](vision/README.md) · [1.2 输入时限](vision/RELEASE-1.2.md) · [1.1 复核](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+
+## 限制最后一次放行的时间 · Dispatch window
+
+界面变化很快时，可以给 `router.run` 或 `router.follow` 设置 `dispatchWithinMs`。原代理和熟练路径都在真正发出输入前检查期限。已经按时发出的输入可在总时限内继续复核。该选项默认关闭，开启时需支持同步放行的宿主。
+
+Set an optional per-step deadline for the host to authorize a click. A timely dispatch still needs a verified outcome. The deadline alone tells you neither when the OS processes the click nor whether the agent is faster. [Host integration](vision/README.md)
 
 ## 两分钟试用 · Quick start
 

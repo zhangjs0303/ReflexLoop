@@ -99,7 +99,7 @@ function createPixelPage({page,context,reversibleSurface,authorize,authority,rec
   try{for(const [event,listener] of listeners)page.on(event,listener);}
   catch{close();throw fail('bad-pixel-page');}
 
-  async function run(write,expected,action,signal){
+  async function run(write,expected,action,signal,commit){
     need(!busy,'pixel-page-busy');
     busy=true;
     let sent=false;
@@ -107,6 +107,7 @@ function createPixelPage({page,context,reversibleSurface,authorize,authority,rec
       const epoch=currentSession(),old=last;
       last=null; // Single use even on malformed, stale, cancelled or rejected requests.
       need(signal===undefined||signal instanceof AbortSignal,'bad-signal');
+      need(commit===undefined||(write&&typeof commit==='function'),'invalid-pixel-commit');
       const alive=()=>{
         signal?.throwIfAborted();
         need(!closed&&!page.isClosed(),'pixel-page-closed');
@@ -162,6 +163,15 @@ function createPixelPage({page,context,reversibleSurface,authorize,authority,rec
         const again=click(action,width,height);
         need(x===again.x&&y===again.y,'invalid-pixel-action');
         if(authority)alive();
+        // The optional dispatch gate gets no pixels or action and owns no
+        // input. Never await between its decision and issuing the click.
+        if(commit!==undefined){
+          const approved=commit();
+          if(isPromise(approved))Promise.prototype.catch.call(approved,()=>{});
+          need(approved===true,'pixel-commit-denied');
+          signal?.throwIfAborted();
+          need(!closed&&epoch===sessionKey,'pixel-navigation');
+        }
         sent=true;
         await page.mouse.click(x,y);
         guard();
@@ -205,9 +215,11 @@ function createPixelPage({page,context,reversibleSurface,authorize,authority,rec
     const version=taskStamp(scope,goal,id,token,allowLocal);
     return Object.freeze({goal,notice:Object.freeze({id,version,allowLocal})});
   }
-  const host=Object.freeze({context,notice,task,reversibleSurface:true,get sessionKey(){return currentSession();},
-    capture:({signal}={})=>run(false,null,null,signal),
-    act:(before,action,{signal}={})=>run(true,before,action,signal),close});
+  const host={context,notice,task,reversibleSurface:true,get sessionKey(){return currentSession();},
+    capture:({signal,commit}={})=>run(false,null,null,signal,commit),
+    act:(before,action,{signal,commit}={})=>run(true,before,action,signal,commit),close};
+  Object.defineProperty(host,'guardedInput',{value:true});
+  Object.freeze(host);
   matchers.set(host,(pinned,{id,version,allowLocal},scope,goal)=>{
     currentSession();
     if(closed||!last||last.frame!==pinned)return false;

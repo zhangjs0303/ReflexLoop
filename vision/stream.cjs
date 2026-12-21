@@ -22,7 +22,7 @@ function createGate(){
     idle();need(!active.has(host),'already-running');
     const start=performance.now(),deadline=start+(timeoutMs??Infinity);
     const ctl=new AbortController(),signal=ctl.signal;
-    let expired=false,pending=null;
+    let expired=false,dispatchExpired=false,pending=null;
     const cancel=()=>ctl.abort();
     function expire(){if(!signal.aborted){expired=true;cancel();}}
     const timer=timeoutMs===undefined?null:setTimeout(expire,timeoutMs);
@@ -32,7 +32,12 @@ function createGate(){
       if(performance.now()>=deadline)expire();
       signal.throwIfAborted();
     };
-    const reason=err=>signal.aborted?(expired?'timeout':'aborted'):
+    // Expiring an unspent input grant interrupts the same outer race as
+    // cancellation. The host lock still follows the real I/O promise.
+    const expireDispatch=()=>{
+      if(!signal.aborted){dispatchExpired=true;cancel();}
+    };
+    const reason=err=>signal.aborted?(dispatchExpired?'dispatch-expired':expired?'timeout':'aborted'):
       typeof err?.code==='string'&&/^[a-z][a-z-]{1,48}$/.test(err.code)?err.code:'host-rejected';
 
     // Pure decisions and reviews cannot gain access to a host from here.
@@ -59,7 +64,7 @@ function createGate(){
     function unlock(){active.delete(host);busy=false;}
     busy=true;active.add(host);
     try{
-      return await body({start,signal,guard,reason,call,io:fn=>call(fn,true),pending:()=>!!pending});
+      return await body({start,deadline,expireDispatch,signal,guard,reason,call,io:fn=>call(fn,true),pending:()=>!!pending});
     }finally{
       clearTimeout(timer);
       outer?.removeEventListener('abort',cancel);

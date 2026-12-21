@@ -98,18 +98,25 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
     activeContext=frozenContext=target;
     return true;
   }
-  function run({scope,goal:requested,allowLocal=false,timeoutMs=60000,signal}={}){
+  function inputLimit(value){
+    if(value!==undefined)need(router&&Number.isSafeInteger(value)&&value>0&&value<=1800000&&
+      host.guardedInput===true,'invalid-dispatch-options');
+    return value;
+  }
+  function run({scope,goal:requested,allowLocal=false,timeoutMs=60000,dispatchWithinMs,signal}={}){
     need(router?policy.validGoal(requested):requested===undefined||requested===goal,'invalid-driver-goal');
     need(!closed,'binding-store-closed');
     need(valid(scope)&&typeof allowLocal==='boolean'&&(!allowLocal||(!direct&&verifyLocal))&&
       Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=1800000,'invalid-driver-options');
-    return gate.exclusive(host,{signal,timeoutMs},job=>step(job,scope,allowLocal,undefined,requested));
+    const limit=inputLimit(dispatchWithinMs);
+    return gate.exclusive(host,{signal,timeoutMs},job=>step(job,scope,allowLocal,undefined,requested,limit));
   }
   function follow(options){
     need(options?.goal===undefined||(!router&&options.goal===goal),'invalid-driver-goal');
     need(!closed,'binding-store-closed');
+    const limit=inputLimit(options?.dispatchWithinMs);
     return require('./vision-follow.cjs').follow({
-      host,gate,step,split:policy?.split,
+      host,gate,step:(...args)=>step(...args,limit),split:policy?.split,
       allowed:local=>!local||!direct&&!!verifyLocal,
       blocked:(key,scope)=>quarantined?'needs-reset':
         frozenContext&&frozenContext!==contextFor(key,scope)?'scope-mismatch':null,
@@ -117,14 +124,19 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
       onPending:()=>{quarantined=true;}
     },options);
   }
-  function step(job,scope,allowLocal,stream,taskGoal){
-    if(!meter)return execute(job,scope,allowLocal,stream,taskGoal);
-    meter.begin(job.start);
-    return execute(job,scope,allowLocal,stream,taskGoal).then(meter.finish);
+  async function step(job,scope,allowLocal,stream,taskGoal,limit){
+    const window=limit===undefined?null:require('./dispatch-window.cjs').armDispatch(job,limit);
+    let result,dispatch;
+    try{
+      meter?.begin(job.start);
+      result=await execute(window?{...job,guard:window.guard}:job,scope,allowLocal,stream,taskGoal,window);
+    }finally{dispatch=window?.close();}
+    if(dispatch)result={...result,dispatch};
+    return meter?meter.finish(result):result;
   }
-  async function execute(job,scope,allowLocal,stream,taskGoal){
+  async function execute(job,scope,allowLocal,stream,taskGoal,window){
     let attempted=false,route='none';
-    const stop=reason=>({status:attempted?'inspect':'handoff',reason,route,...(direct?{direct:true}:{}),
+    const stop=reason=>({status:attempted&&!window?.expired()?'inspect':'handoff',reason,route,...(direct?{direct:true}:{}),
       attempted,pendingHost:job.pending(),elapsedMs:performance.now()-job.start});
     if(quarantined)return stop('needs-reset');
     const worker=loop;
@@ -133,7 +145,7 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
       if(stream&&key!==stream.key)return stop('context-changed');
       const check=()=>{
         job.guard();
-        need(host.reversibleSurface===true&&key===hostKey(host));
+        need(host.reversibleSurface===true&&key===hostKey(host)&&(!window||host.guardedInput===true));
       };
       const context=contextFor(key,scope);
       if(frozenContext&&context!==frozenContext)return stop('scope-mismatch');
@@ -168,7 +180,10 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
           same(pinned,before);
           check();
           attempted=true;
-          const act=()=>host.act(pinned,{...action},{signal:job.signal});
+          const act=()=>window?window.dispatch(
+            commit=>host.act(pinned,{...action},{signal:job.signal,commit}),
+            ()=>{same(pinned,before);check();}
+          ):host.act(pinned,{...action},{signal:job.signal});
           const next=await (meter?meter.phase('actMs',act):act());
           check();
           after=snapshot(next,bindings);
@@ -239,7 +254,7 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
     }catch(e){
       // Failed capture must not clear an unresolved stop or version floor.
       // A pending operation retains the gate and requires an explicit reset.
-      quarantined=attempted||job.pending();
+      quarantined=attempted||job.pending()||!!window?.expired();
       return stop(job.signal.aborted?job.reason(e):'host-changed');
     }
   }

@@ -1,4 +1,4 @@
-# ReflexLoop Vision 1.1.0
+# ReflexLoop Vision 1.2.0
 
 给已有的视觉代理接一个本地操作记忆。首次遇到陌生画面，调用原代理选一次，再单独核验。相同规律在变化的画面上经受验证后，可以跳过部分决策和复核调用。程序保留可撤销选择的经验，不改模型权重。它不能自己判断任意桌面动作有何业务后果。
 
@@ -12,8 +12,58 @@ npm install --offline --ignore-scripts --no-audit --no-fund ./ReflexLoop/vision
 也可直接在仓库的 vision 目录执行 `node demo-router.cjs replay.html`，离线查看同一画面下两种指令的选择。演示和测试仅在仓库提供。要分发精简包，在 vision 中执行 `npm pack --offline`，再把生成的文件放到使用方的项目目录安装。
 
 ~~~sh
-npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.1.0.tgz
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.2.0.tgz
 ~~~
+
+## 给点击和复核留不同的时间
+
+假设应用只接受前 250 毫秒内发起的预览选择，允许多等一会儿核对结果。用同一个 router 处理后续任务。示例里的数字是应用设定的预算，实际耗时要在你的宿主上测量。
+
+~~~js
+const {createVisionRouter} = require('reflexloop-vision')
+
+function attachTimed(host, vision) {
+  const router = createVisionRouter({host, vision, review:'agent', measure:true})
+  return router
+}
+
+async function selectPreview(router, scope, goal, signal) {
+  return router.run({scope, goal, signal, allowLocal:true,
+    dispatchWithinMs:250, timeoutMs:60000})
+}
+~~~
+
+- 只有 `createVisionRouter` 支持此选项，原代理与本地选择都适用。每项时限均为 1–1800000 的整数毫秒。省略 `dispatchWithinMs` 保留原行为。开始一次 `run` 就开始计时，截图、判断和宿主最后一次权限检查都算在内。
+- `router.follow({scope, next, maxSteps, dispatchWithinMs, timeoutMs})` 在每次 `next` 返回且通知通过检查后，才为这一步重新计时。等待通知的 `waitMs` 和之前的复核只占用整队的 `timeoutMs`。这无法测出画面从出现到通知送达的延迟。
+- 输入许可必须在截止时刻**之前**取得。总时限更早或两者同时截止时，总时限优先。及时取得许可后，结果回读和独立复核仍受总时限约束。按时发起操作不会免掉复核。
+
+### 宿主如何拦住过期的输入
+
+`createPixelPage` 已内置这项检查。自定义宿主只有在能遵守以下约定时才能声明 `guardedInput:true`，否则带时限的调用会在截图前被拒绝。下面的 `app` 表示应用提供的独占输入接口，须从最后一次检查到输入发出一直锁定目标与权限。
+
+~~~js
+function guardedHost(app) {
+  return {
+    context:app.context, reversibleSurface:true, guardedInput:true,
+    get sessionKey() { return app.sessionKey },
+    capture:({signal}) => app.capture({signal}),
+    async act(pinned, action, {signal, commit}) {
+      await app.assertCurrentAndAllowed(pinned, action, signal)
+      signal.throwIfAborted()
+      if (commit !== undefined && commit() !== true) throw Error('no permission')
+      return app.dispatchAndReadBack(action, signal)
+    }
+  }
+}
+~~~
+
+`app.assertCurrentAndAllowed` 失败须抛错。成功后同步调用一次 `commit()`，只在返回严格的 `true` 时立即发出输入。`app.dispatchAndReadBack` 必须同步发起输入，随后可异步返回新的 `{png,version}`。中间不得等待、排队或另作决策。过期、取消、修改原图或重复使用许可都会使检查失败。不能捕获错误后继续点击。SDK 无法阻止一个绕开检查直接操作鼠标的宿主。
+
+### 如何读记录和恢复
+
+开启时限后，单步结果和 `follow` 的每条 `steps` 都含 `dispatch`。其中 `limitMs` 是申请的时限，`committedMs` 是本步开始到最终放行的毫秒数，未放行时为 `null`。即使关闭 `measure` 也能读到它。开启计时时，`timing.dispatchMs` 标记更早的宿主操作阶段入口。两者都是相对于步骤起点的时间，均已包含在 `elapsedMs` 内。进入输入流程的 `attempted:true` 和获准的 `committedMs` 都不能证明系统实际收到了点击。
+
+输入时限先到且尚未放行时，返回 `handoff` 和 `dispatch-expired`，并记录 `dispatch.expired:true`。已经放行但总时限内未确认结果时，可能返回 `inspect` 和 `timeout`。两种情况下都停止队列，不把未确认的动作记为成功，也不自动补点。若 `pendingHost:true`，保持独占，等底层操作真正结束。核实实际界面后才调用 `router.forget()` 清空各目标的学习记录，再用新版本和新授权继续。重置不会撤回已发出的输入，也不会恢复旧版本的使用权。
 
 ## 应用没有现成的结果判断函数
 
