@@ -28,12 +28,16 @@ async function decorate(page){
   },area);
   // Test observer only. No phase is available to the router or teacher.
   const shots=[],capture=page.screenshot.bind(page);
+  let calibrating=true;
   page.screenshot=async options=>{
+    // A fast headless browser can take all 48 idle samples before the
+    // independent timer has shown two cycles. Space out calibration only.
+    if(calibrating&&shots.length)await new Promise(resolve=>setTimeout(resolve,24));
     const raw=await capture(options);
     shots.push(Buffer.from(raw));
     return raw;
   };
-  return {area,shots};
+  return {area,shots,finishCalibration(){calibrating=false;shots.length=0;}};
 }
 async function record({animated=false}={}){
   const {chromium}=require('playwright');
@@ -121,7 +125,7 @@ async function record({animated=false}={}){
       const cycle=await router.calibrate({signal:AbortSignal.timeout(15000)});
       assert.deepEqual(cycle,{phases:2,points:648});
       calibration={...cycle,samples:diary.shots.length};
-      diary.shots.length=0;
+      diary.finishCalibration();
     }
     const original=['ORANGE','LEMON','MANGO','PEACH','GRAPE'];
     const changed=[...original].reverse();

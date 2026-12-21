@@ -1,5 +1,7 @@
 # 两屏之间 · Cue choice
 
+[**同一个标签两边各有一个图形，哪一个才是控件？**](NAMED-TARGETS.md#同一行有两种图形怎么办)　现在可以在 Mac 上用 `inspect.cjs --rows-only` 先读整图，再导出重复行供人核对。图形线索没有输入权限。
+
 [**按钮换了位置，还记得选什么吗？**](samples/variants.html) · [按提示和名称复用](VARIANTS.md)
 
 可选的 `variantRecall: 'label-or-slot'` 会保留两种解释。首次换位导致名称和位置不一致时，请教师判断。下面的旧例仍使用图案匹配。
