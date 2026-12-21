@@ -64,4 +64,5 @@ function connect({host,goal,vision,verifyLocal,factorLimit=12,auditEvery=8,scene
   });
   return persist?driver.then(expose):expose(driver);
 }
-module.exports={connectVision,openStoredVision,createVisionRouter};
+module.exports={connectVision,openStoredVision,createVisionRouter,
+  createTargetRouter:require('./target-router.cjs').createTargetRouter};

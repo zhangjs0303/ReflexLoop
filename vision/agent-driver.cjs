@@ -42,6 +42,7 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
   need(checkOutcome===undefined||typeof checkOutcome==='function','invalid-outcome-check');
   const input=view=>bindings?{png:view.png,nodes:view.nodes}:view.png;
   const policy=router?require('./vision-router.cjs'):undefined;
+  const locate=router&&Object.hasOwn(router,'locate')?router.locate:undefined;
   const gate=createGate(),make=()=>router?policy.createGoalMemory(router):bindings?createBindingLoop({shadowMatches,auditEvery}):createAgentLoop({factorLimit,shadowMatches,auditEvery,sceneLimit,reorder,auto,visualMatch,visualProfiles,adaptive,direct});
   const stored=memory!==undefined;
   need(!persistPixels||(stored&&adaptive===true&&!bindings&&valid(host.sessionKey)&&valid(goal)),
@@ -171,10 +172,20 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
         if(stored)need(Number.isSafeInteger(before.version)&&before.version>0);
         if(persistPixels&&before.version<=through)return stop('stale-version');
         need(!previous||key!==previous.key||before.version!==previous.version);
-        let action,after;
+        let action,after,target,grounding,acceptedOutcome=null;
         async function press(raw){
           check();
-          action=point(raw,before.png);
+          if(locate){
+            // Both routes must pass the current target inventory. Only the
+            // teacher supplies a name. A local point cannot be relocated.
+            const local=route==='local'?point(raw,before.png):undefined;
+            const started=performance.now();
+            const resolved=await locate(before,local,local?undefined:raw,job.signal);
+            grounding={status:resolved.status,...(meter?{elapsedMs:performance.now()-started}:{})};
+            need(resolved.status==='matched');
+            target=resolved.target;
+            action=point(resolved.action,before.png);
+          }else action=point(raw,before.png);
           if(bindings)need(before.nodes.filter(n=>n.role==='item'&&!n.selected&&
             action.x>=n.x&&action.x<n.x+n.width&&action.y>=n.y&&action.y<n.y+n.height).length===1);
           same(pinned,before);
@@ -200,8 +211,10 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
           // mechanism, reason or predicted action is disclosed before input.
           if(checkOutcome){
             const validate=()=>checkOutcome({before:Buffer.from(before.png),after:Buffer.from(after.png),
-              action:{...action},signal:job.signal,...(router?{goal:taskGoal}:{})});
+              action:{...action},signal:job.signal,...(router?{goal:taskGoal}:{}),
+              ...(target?{target:{...target}}:{})});
             const accepted=await (meter?meter.phase('outcomeMs',validate):validate());
+            acceptedOutcome=accepted===true;
             check();need(accepted===true);
           }
           const current=await (meter?meter.phase('receiptMs',capture):capture());
@@ -245,8 +258,13 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
             action:{...action},signal:job.signal,...(router?{goal:taskGoal}:{})});
           return receipt(ok);
         }
-        return worker.run({scope:context,version:stored?before.version:++serial,before:input(before),perform:invoke,
+        const answer=worker.run({scope:context,version:stored?before.version:++serial,before:input(before),perform:invoke,
           tryLocal:allowLocal?local:undefined},taskGoal);
+        if(!locate)return answer;
+        const resolved=await answer;
+        const reason=grounding&&grounding.status!=='matched'?grounding.status:
+          acceptedOutcome===false?'outcome-rejected':resolved.reason;
+        return {...resolved,reason,grounding:grounding??null,acceptedOutcome};
       });
       check();
       if(result.status==='inspect'||result.status==='stopped'||stored&&(result.locked||result.suspended))quarantined=true;

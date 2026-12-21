@@ -37,7 +37,7 @@ function options(config){
   return {settings,policy:{capacity,minAgentMs,shadowMatches,auditEvery,agentReview,direct}};
 }
 const capBytes=16*1024*1024;
-function createGoalMemory({capacity,minAgentMs,shadowMatches,auditEvery,agentWait,direct}){
+function createGoalMemory({capacity,minAgentMs,shadowMatches,auditEvery,agentWait,direct,locate,listShadowMatches}){
   if(direct){
     // Same host lock, single-use versions, action and reviewer, no learner
     // or seed buffers. Every goal uses the direct path.
@@ -83,7 +83,9 @@ function createGoalMemory({capacity,minAgentMs,shadowMatches,auditEvery,agentWai
     }
     if(!worker){
       const {version,before,action,after}=remove(id);
-      worker=createAgentLoop({adaptive:true,shadowMatches,auditEvery});
+      worker=locate&&listShadowMatches===1?
+        require('./agent-loop.cjs').createPreviewLoop({auditEvery}):
+        createAgentLoop({adaptive:true,shadowMatches,auditEvery});
       // Rebuild from the real receipt exactly once. No live callbacks and
       // no shadow credit for predicting an example after the fact.
       const first=await worker.run({scope:request.scope,version,before,

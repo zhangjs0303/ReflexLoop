@@ -25,7 +25,7 @@ function image(bytes){
   return rgbPlane(bytes);
 }
 function createRecordedLoop({factorLimit=12,shadowMatches=2,auditEvery=8,sceneLimit=1,reorder=false,auto=false,
-  visualMatch=false,visualProfiles,adaptive=false,direct=false,bindings=false,memory:storage}={},journal){
+  visualMatch=false,visualProfiles,adaptive=false,direct=false,bindings=false,memory:storage}={},journal,earlyLists=false){
   need(int(factorLimit,1,12)&&int(shadowMatches,2,16)&&int(auditEvery,2,64)&&
     int(sceneLimit,1,4)&&typeof reorder==='boolean'&&(!reorder||sceneLimit===1)&&
     typeof auto==='boolean'&&(!auto||(!reorder&&sceneLimit===1))&&
@@ -52,7 +52,7 @@ function createRecordedLoop({factorLimit=12,shadowMatches=2,auditEvery=8,sceneLi
       motion,shadowMatches,enabled:true,checkRepeats:true,adapt:auto||adaptive});
     memory=adaptive?require('./agent-adaptive.cjs').createAdaptiveMemory({
       controls:createAutoMemory({fixed,motion,shadowMatches}),
-      lists:require('./visual-match.cjs').createVisualMatch({motion,shadowMatches,visualProfiles:4,allowFlat:true})
+      lists:require('./visual-match.cjs').createVisualMatch({motion,shadowMatches:earlyLists?1:shadowMatches,visualProfiles:4,allowFlat:true})
     }):visualMatch?require('./visual-match.cjs').createVisualMatch({motion,shadowMatches,visualProfiles}):
       auto?createAutoMemory({fixed,motion,shadowMatches}):reorder?createOrderMemory({motion,shadowMatches}):
       sceneLimit===1?fixed():createSceneMemory({sceneLimit,fixed,motion,shadowMatches});
@@ -164,4 +164,8 @@ function createRecordedLoop({factorLimit=12,shadowMatches=2,auditEvery=8,sceneLi
 }
 function createAgentLoop(options){return createRecordedLoop(options);}
 module.exports={createAgentLoop};
-Object.defineProperty(module.exports,'createRecordedLoop',{value:createRecordedLoop});
+Object.defineProperty(module.exports,'createRecordedLoop',{value:(options,journal)=>createRecordedLoop(options,journal)});
+// Only a reversible named preview with a mandatory independent postcondition
+// may relax the list threshold. Control, scene and order learners keep two.
+Object.defineProperty(module.exports,'createPreviewLoop',{value:({auditEvery})=>
+  createRecordedLoop({adaptive:true,auditEvery},undefined,true)});

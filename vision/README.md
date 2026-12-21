@@ -1,4 +1,4 @@
-# ReflexLoop Vision 1.2.0
+# ReflexLoop Vision 1.3.0
 
 给已有的视觉代理接一个本地操作记忆。首次遇到陌生画面，调用原代理选一次，再单独核验。相同规律在变化的画面上经受验证后，可以跳过部分决策和复核调用。程序保留可撤销选择的经验，不改模型权重。它不能自己判断任意桌面动作有何业务后果。
 
@@ -12,8 +12,40 @@ npm install --offline --ignore-scripts --no-audit --no-fund ./ReflexLoop/vision
 也可直接在仓库的 vision 目录执行 `node demo-router.cjs replay.html`，离线查看同一画面下两种指令的选择。演示和测试仅在仓库提供。要分发精简包，在 vision 中执行 `npm pack --offline`，再把生成的文件放到使用方的项目目录安装。
 
 ~~~sh
-npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.2.0.tgz
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.3.0.tgz
 ~~~
+
+## 1.3　让教师只说要选哪一项
+
+在宿主独占、可以撤销且能够独立验收的文字列表中，先把教师决策与鼠标定位分开。当前目标和当前 PNG 发给教师。控件清单只在本地使用。一个全新的选项也可以通过完整文字定位。接管后，学习器照常从截图预测落点，必须再次通过当前控件清单，不能把失误坐标吸附到附近。
+
+以下接入片段需要已经登录的 macOS DeepSeek Harness、由应用控制的 Playwright Chromium 页面和独立判定函数。调用决定时会把当屏图片与目标发给模型，可能产生费用。浏览器选择器应覆盖全部已授权的可撤销候选控件，不给正确答案。应用必须阻止其他输入，冻结页面直至点击完成，有权限或内容变化时更换版本。切勿将提交、付款或删除放进此集合。
+
+~~~js
+const {createPixelPage, createTargetRouter, createTargetHarness,
+       createWebTargets} = require('reflexloop-vision')
+
+function connect({page, authorize, authority, checkOutcome, direct = false}) {
+  const host = createPixelPage({page, context: 'preview',
+    reversibleSurface: true, authorize, authority})
+  const teacher = createTargetHarness({allowScreenshots: true})
+  const router = createTargetRouter({
+    host, direct, measure: true, decide: teacher.decide, checkOutcome,
+    readTargets: createWebTargets({page, selector: 'main > label'}),
+    ...(direct ? {} : {listShadowMatches: 2})
+  })
+  return {host, router}
+}
+~~~
+
+每个会话复用一个路由器。先运行 `await router.run({scope, goal, allowLocal: false, timeoutMs: 120000})` 观察。宿主愿意允许复用时给下一版新图传 `allowLocal: true`。直通组必须始终传 false，并在独立重置的会话创建 `direct: true` 的路由器。停止后保持独占，等在途调用结束，检查现场再清空记忆，关闭页面前释放 `host.close()`。
+
+- `decide({png,width,height,goal}, {signal})` 只接受返回 `{op:'select',text:'完整标签'}` 或 `{op:'stop'}`。文字需逐字相同，不能模糊匹配、缩写或猜测序号。可换用自己的看图代理。
+- `readTargets({png,width,height,version}, {signal})` 读取这一版的所有可选项，返回 1–128 个普通对象 `{text,x,y,width,height}`。原点在左上，单位为截图像素。文字不超过 256 个 UTF-16 单元，框不可重叠或越界。拒绝重复及兼容归一化后冲突的标签。遇到新节点、遮挡、多行或不能确认的选项应让读取失败。宿主必须在输入时再次校验当前图与权限。
+- `checkOutcome({before,after,goal,action,target,signal})` 必须确认实际界面达到了任务目标并严格返回 true。只读回选择了刚才点击的项无法证明业务正确。失败后不能盲目再点。可逆且有强独立验收时可将 `listShadowMatches` 从默认 2 设为 1。这个选项只缩短列表的独立预测核对次数，不改变唯一解释、变值和变位条件。
+- `turn.grounding` 记录定位状态。matched 表示有匹配框，unmatched-text 表示无同名项，invalid-inventory 表示清单存在歧义或格式错误，targets-unavailable 表示读取失败，point-not-authorized 表示本地落点不在授权框。未进入定位时可能为空。测量开启后，定位时间已计入本步耗时及 otherMs。它不等于点击成功。最终结果看 status、acceptedOutcome 和实际界面。
+- 浏览器内置读取器支持 Chromium 顶层静态纯文字按钮、关联单选或复选框的 label，以及有限的角色控件。宿主也可提供自己的 AppKit 或 AX 读取器。无法直接取得控件文字时，`createOCRTargets({regions, recognize, minConfidence:0.9})` 可以在可信矩形中匹配本地 OCR 的单行文字。regions 与 readTargets 入参相同，返回不含 text 的授权矩形。recognize(png,{signal}) 返回 {width,height,lines}，每行含 text、confidence 和四个边框字段。OCR 不能授予点击权限，多个来源矛盾时停手。
+
 
 ## 给点击和复核留不同的时间
 

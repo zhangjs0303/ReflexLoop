@@ -99,10 +99,16 @@ function prompt({width, height, goal}, {choice, review}) {
     review
       ? 'Independently check the current visible selection against the entire goal. Reply {"complete":true} only if the correct option is visibly selected and the goal is fully satisfied. ' +
         'If the selection is missing, ambiguous, inconsistent or unsafe, reply {"complete":false}.'
-      : 'Propose ONE action. For the center of a visible, enabled option return {"op":"click","x":X,"y":Y}. ' +
-        pixels + (choice==='pixels'?'No keyboard input. ':
-          'Alternatively return {"op":"key","key":"K"} only for a single ASCII letter or digit visibly labeled as that option’s shortcut. ') +
-        'If already satisfied, uncertain, unsafe or unable to choose, return {"op":"stop"}.'
+      : choice === 'target'
+        ? 'Identify ONE visible, enabled option by its exact full text. Return {"op":"select","text":"exact visible option text"}. ' +
+          'Copy its entire label verbatim, preserving case, punctuation and internal spaces. Do not guess pixels, return coordinates, ' +
+          'use keyboard shortcuts, use fuzzy or partial matching, or infer hidden information. ' +
+          'If the label is incomplete, duplicated, ambiguous or unreadable, the goal is already satisfied, ' +
+          'or the choice is uncertain or unsafe, return {"op":"stop"}.'
+        : 'Propose ONE action. For the center of a visible, enabled option return {"op":"click","x":X,"y":Y}. ' +
+          pixels + (choice==='pixels'?'No keyboard input. ':
+            'Alternatively return {"op":"key","key":"K"} only for a single ASCII letter or digit visibly labeled as that option’s shortcut. ') +
+          'If already satisfied, uncertain, unsafe or unable to choose, return {"op":"stop"}.'
   ] : [
     'Owner draft goal: ' + JSON.stringify(goal),
     'Use only what is visible. Do not submit, navigate, activate controls or handle sensitive information.',
@@ -119,15 +125,26 @@ function prompt({width, height, goal}, {choice, review}) {
   ].join('\n');
 }
 
+// JSON.parse has already validated the syntax. For a flat object each
+// member contributes one unquoted colon, including duplicate/escaped keys.
+// Ignore quoted punctuation and skip exactly one character after a backslash.
+function memberCount(text) {
+  let quoted = false, count = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (quoted && text[i] === '\\') i++;
+    else if (text[i] === '"') quoted = !quoted;
+    else if (!quoted && text[i] === ':') count++;
+  }
+  return count;
+}
+
 function answer(text, {width, height}, {choice, review}) {
   const valid = ok => need(ok, 'harness-answer');
   let a;
   try { a = JSON.parse(text); } catch { throw failure('harness-answer'); }
   valid(a && typeof a === 'object' && !Array.isArray(a));
   const count = Object.keys(a).length;
-  // Choice replies are flat and no allowed string contains a colon. Reject
-  // duplicate fields that JSON.parse would silently overwrite.
-  if (choice) valid(text.split(':').length === count + 1);
+  if (choice) valid(memberCount(text) === count);
   if (review) {
     valid(count === 1 && Object.hasOwn(a, 'complete') && typeof a.complete === 'boolean');
     return a.complete;
@@ -138,6 +155,12 @@ function answer(text, {width, height}, {choice, review}) {
   if (choice) {
     valid(Object.hasOwn(a, 'op'));
     if (a.op === 'stop' && count === 1) return {op: 'stop'};
+    if (choice === 'target') {
+      valid(a.op === 'select' && count === 2 && Object.hasOwn(a, 'text') &&
+        typeof a.text === 'string' && a.text.length > 0 && a.text.length <= 256 &&
+        a.text.trim() === a.text && !/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(a.text));
+      return {op: 'select', text: a.text};
+    }
     if (a.op === 'key') {
       valid(choice!=='pixels');
       valid(count === 2 && Object.hasOwn(a, 'key') && typeof a.key === 'string' && /^[A-Za-z0-9]$/.test(a.key));
@@ -252,8 +275,8 @@ function createChoiceHarness(options) {
 
 // A fresh session receives just the current raster. In particular, the
 // reviewer cannot use the previous image or proposed click as an answer.
-function createPixelHarness(options) {
-  const agent=createAdapter(options,'pixels');
+function createRasterHarness(options, choice) {
+  const agent=createAdapter(options,choice);
   function frame(png,goal){
     try{return {...require('./highlight.cjs').plainScreenshot(png),goal};}
     catch{throw failure('bad-frame');}
@@ -270,4 +293,14 @@ function createPixelHarness(options) {
   });
 }
 
-module.exports = {createHarness, createChoiceHarness, createPixelHarness, check};
+function createPixelHarness(options) {
+  return createRasterHarness(options, 'pixels');
+}
+
+// The host must resolve the returned label against the same visible frame
+// and reject absent or ambiguous matches before allowing any input.
+function createTargetHarness(options) {
+  return createRasterHarness(options, 'target');
+}
+
+module.exports = {createHarness, createChoiceHarness, createPixelHarness, createTargetHarness, check};

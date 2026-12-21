@@ -1,4 +1,4 @@
-# ReflexLoop 1.2.0
+# ReflexLoop 1.3.0
 
 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
 
@@ -6,7 +6,13 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
-[Vision SDK 与接入示例](vision/README.md) · [1.2 输入时限](vision/RELEASE-1.2.md) · [1.1 复核](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+[Vision SDK 与接入示例](vision/README.md) · [1.3 文字定位](vision/RELEASE-1.3.md) · [1.2 输入时限](vision/RELEASE-1.2.md) · [1.1 复核](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+
+## 模型说出选项，本地找到它 · Named targets
+
+`createTargetRouter` 让视觉模型按当前截图返回要选的完整文字。只有当前授权列表中恰好一个选项完全匹配时，宿主才会点它的中心。熟练后，列表记忆仍按当前截图选位置，本地预测必须落在允许的控件里。两条路径都要独立验证结果。可撤销且有可靠验收的列表可以显式启用一次影子核验，默认仍需两次。
+
+The agent receives the screenshot and goal. Target discovery stays on the host. `createWebTargets` reads approved controls on an exclusive Chromium surface. `createOCRTargets` can label already authorized regions. A [read-only Swift example](vision/TargetAccessibility.swift) accepts caller-supplied accessibility handles. The host is responsible for current permissions, safe input and checking the task outcome. A matching label alone cannot attest to a task's correctness.
 
 ## 限制最后一次放行的时间 · Dispatch window
 
