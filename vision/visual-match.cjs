@@ -204,6 +204,23 @@ function edgeVariant(reference,other,width){
   }
   return true;
 }
+// A confirmed native radio can rasterize a little differently on a new
+// scan line. Require both the old edge budget and containment of *every*
+// changed pixel inside that exact indicator, disjoint from the item text.
+function indicatorVariant(reference,other,row,item,ticket){
+  if(!ticket||!same(row,ticket.row)||!within(ticket.box,row))return false;
+  const b=ticket.box;
+  if(!(b.x+b.width<=item.x-3||item.x+item.width+3<=b.x||
+       b.y+b.height<=item.y-3||item.y+item.height+3<=b.y))return false;
+  if(!edgeVariant(reference,other,row.width))return false;
+  for(let i=0;i<other.length;i+=3){
+    if(reference.readUIntBE(i,3)===other.readUIntBE(i,3))continue;
+    const offset=i/3;
+    if(!inside({x:row.x+offset%row.width,y:row.y+Math.floor(offset/row.width)},b))return false;
+  }
+  ticket.used=true;
+  return true;
+}
 function createVisualMatch({motion,shadowMatches,visualProfiles,allowFlat=false},arrange){
   if(visualProfiles)return require('./visual-profiles.cjs').createProfiles({
     limit:visualProfiles,motion,surroundings,score,marks,allowFlat,
@@ -219,7 +236,7 @@ function createVisualMatch({motion,shadowMatches,visualProfiles,allowFlat=false}
     suspended=true;pending=model=undefined;checks=0;list=[];
     seen.clear();outputs.length=0;positions.clear();
   }
-  function effect(before,after,action,r,item,teach=false){
+  function effect(before,after,action,r,item,teach=false,ticket){
     if(!inside(action,r)||!same(r,motion.extent(before,after)))return;
     const on=marks(after)?.filter(n=>onLine(n,r)&&close(item,n));
     if(on?.length!==1||score(on[0],item)<0.88)return;
@@ -236,6 +253,7 @@ function createVisualMatch({motion,shadowMatches,visualProfiles,allowFlat=false}
     if(model){
       const id=hash(paint);
       if(!model.variants.has(id)){
+        if(ticket&&!teach&&ready()&&indicatorVariant(model.paint,paint,r,item,ticket))return paint;
         if(!teach||ready()||model.variants.size>=4||!edgeVariant(model.paint,paint,r.width))return;
         model.variants.add(id);
       }
@@ -279,10 +297,10 @@ function createVisualMatch({motion,shadowMatches,visualProfiles,allowFlat=false}
     out.votes=1;
     return {habit,guess:{action:center(pending.slots[row])}};
   }
-  function confirms(h,before,action,after){
+  function confirms(h,before,action,after,ticket){
     const i=pending?.predicted;
     // Before promotion only an independently verified agent can get here.
-    return h===habit&&i!==undefined&&effect(before,after,action,pending.slots[i],pending.items[i],!ready())!==undefined;
+    return h===habit&&i!==undefined&&effect(before,after,action,pending.slots[i],pending.items[i],!ready(),ticket)!==undefined;
   }
   // A read-only retrospective check. No training, pending prediction or
   // credit is altered. An old incompatible effect vetoes the current rule.

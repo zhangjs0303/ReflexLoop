@@ -137,7 +137,9 @@ function createRecordedLoop({factorLimit=12,shadowMatches=2,auditEvery=8,sceneLi
         action.op==='click'&&int(action.x,0,frame.width-1)&&int(action.y,0,frame.height-1));
       const after=image(receipt.after);
       need(frame.width===after.width&&frame.height===after.height&&!frame.pixels.equals(after.pixels));
-      const matched=guess?memory.confirms(habit,frame,action,after):null;
+      const ticket=local&&adaptive&&memory.info().mechanism==='list'?
+        require('./selection-proof.cjs').take(response):undefined;
+      const matched=guess?memory.confirms(habit,frame,action,after,ticket):null;
       if(local){
         if(!matched){quarantine();return finish('inspect','unexpected-effect');}
         memory.local(habit);

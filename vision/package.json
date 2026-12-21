@@ -1,6 +1,6 @@
 {
   "name": "reflexloop-vision",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=20"
@@ -36,6 +36,7 @@
     "pixel-motion.cjs",
     "pixel-web.cjs",
     "screen-only.yml",
+    "selection-proof.cjs",
     "stream.cjs",
     "target-ocr.cjs",
     "target-router.cjs",

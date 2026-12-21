@@ -4,13 +4,14 @@
 // The host owns the CSS allowlist and must freeze the interaction and authorize
 // the eventual click separately. Matching screenshots cannot attest semantics.
 const {rasterOf}=require('./highlight.cjs');
+const {createHmac,randomBytes}=require('node:crypto');
 const busy=new WeakSet();
 const unavailable=()=>Object.assign(Error('web-targets-unavailable'),{code:'web-targets-unavailable'});
 const need=ok=>{if(!ok)throw unavailable();};
 
 // Runs in an isolated world. The first call pins the elements inside Chromium.
 // The second checks identity and layout again and only exports plain data.
-function inspect(selector,width,height,prior){
+function inspect(selector,width,height,selection,prior){
   function check(ok){if(!ok)throw Error('unsupported');}
   check(top===window&&!frames.length&&document.visibilityState==='visible'&&document.hasFocus()&&
     !document.fullscreenElement&&!document.pointerLockElement&&document.fonts.status==='loaded'&&
@@ -18,12 +19,22 @@ function inspect(selector,width,height,prior){
     visualViewport.scale===1&&!visualViewport.offsetLeft&&!visualViewport.offsetTop);
   const nodes=[...document.querySelectorAll(selector)];
   check(nodes.length>0&&nodes.length<=128);
+  const refs=new Set(),external=[];
+  let reference;
+  if(selection?.reference){
+    const matches=document.querySelectorAll(selection.reference);
+    check(matches.length===1);
+    reference=matches[0];
+    check(!nodes.some(el=>el.contains(reference)||reference.contains(el)));
+    nodes.push(reference);
+  }
   const names=new Set(),controls=new Set(),boxes=[],ink=[];
   const overlap=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
   const clean=s=>s.trim().replace(/[ \t\r\n]+/gu,' ');
   const disabled='[inert],[hidden],:disabled,[disabled],[aria-hidden="true" i],'+
     '[aria-disabled="true" i],[aria-readonly="true" i],[contenteditable],[draggable="true" i]';
   function visible(el){
+    if(selection)refs.add(el);
     const s=getComputedStyle(el);
     check(el instanceof HTMLElement&&!el.shadowRoot&&!el.matches(disabled)&&
       s.visibility==='visible'&&s.opacity==='1'&&s.pointerEvents!=='none'&&
@@ -33,7 +44,9 @@ function inspect(selector,width,height,prior){
   }
   const rows=nodes.map(el=>{
     const role=el.getAttribute('role');
-    check(el.matches('button,label,span,div')&&(role?
+    if(el===reference)check(!role&&el.matches('p,span,div,b,strong,small,h1,h2,h3,h4,h5,h6,dt,dd')&&
+      !el.closest('label,button,[role=radiogroup],[role=listbox],[role=radio],[role=option]'));
+    else check(el.matches(selection?'label,span,div,li':'button,label,span,div')&&(role?
       ['button','radio','checkbox','switch','tab','option'].includes(role):el.matches('button,label')));
     check(!el.closest('a,dialog,[popover]')&&!(el.form&&el.matches('button')&&el.type!=='button'));
     check(!el.parentElement?.closest('button,label,[role=button],[role=checkbox],[role=radio]'));
@@ -58,6 +71,7 @@ function inspect(selector,width,height,prior){
       }
     }
     check(leaf&&el.getClientRects().length===1);
+    if(selection)refs.add(leaf);
     const style=getComputedStyle(leaf.parentElement);
     check(style.webkitTextSecurity==='none'&&style.textTransform==='none'&&
       style.writingMode==='horizontal-tb'&&parseFloat(style.fontSize)>=6&&
@@ -67,7 +81,7 @@ function inspect(selector,width,height,prior){
       !/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(text)&&
       (!el.hasAttribute('aria-label')||el.getAttribute('aria-label')===text));
     const key=text.normalize('NFKC').replace(/\s+/gu,' ').toLowerCase();
-    check(!names.has(key));names.add(key);
+    if(el!==reference){check(!names.has(key));names.add(key);}
     const r=el.getBoundingClientRect();
     check(r.left>=0&&r.top>=0&&r.right<=width&&r.bottom<=height&&!boxes.some(b=>overlap(r,b)));
     boxes.push(r);
@@ -84,6 +98,65 @@ function inspect(selector,width,height,prior){
     ink.push([Math.floor(t.left),Math.floor(t.top),Math.ceil(t.right),Math.ceil(t.bottom)]);
     return {text,x,y,width:w,height:h};
   });
+  let state,signature;
+  if(selection){
+    const items=reference?nodes.slice(0,-1):nodes;
+    check(items.length>=2);
+    state={selected:-1,indicators:items.map(()=>null)};
+    if(reference)state.reference=rows.pop().text;
+    const select=(i,active)=>{
+      if(active){check(state.selected===-1);state.selected=i;}
+    };
+    if(controls.size){
+      const first=items[0].control;
+      check(first?.name.trim()&&controls.size===items.length);
+      if(first.form)refs.add(first.form);
+      // Group membership depends on both name and form owner, including
+      // controls outside the form that use an explicit form attribute.
+      const members=[...document.querySelectorAll('input')].filter(el=>
+        el.type==='radio'&&el.name===first.name&&el.form===first.form);
+      check(members.length===items.length&&members.every(el=>controls.has(el)));
+      for(const [i,label] of items.entries()){
+        const el=label.control;
+        check(!label.matches('[role],[aria-checked],[aria-selected],[aria-owns]')&&
+          el.labels.length===1&&el.labels[0]===label&&!el.matches('[role],[aria-checked],[aria-selected],'+
+            '[aria-label],[aria-labelledby],[aria-owns]')&&!el.indeterminate);
+        for(let p=el;p;p=p.parentElement)visible(p);
+        const r=el.getBoundingClientRect();
+        check(el.getClientRects().length===1&&r.width>1&&r.height>1&&r.left>=0&&r.top>=0&&
+          r.right<=width&&r.bottom<=height&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===el);
+        if(!label.contains(el))external.push({el,r});
+        const x=Math.floor(r.left),y=Math.floor(r.top),right=Math.ceil(r.right),bottom=Math.ceil(r.bottom);
+        const w=right-x,h=bottom-y,row=rows[i];
+        ink.push([x,y,right,bottom]);
+        if(label.contains(el)&&['auto','radio'].includes(getComputedStyle(el).appearance)&&
+           w>=6&&h>=6&&w<=32&&h<=32&&w*h*4<=row.width*row.height&&
+           x>=row.x&&y>=row.y&&right<=row.x+row.width&&bottom<=row.y+row.height&&
+           (right<=ink[i][0]||x>=ink[i][2]||bottom<=ink[i][1]||y>=ink[i][3]))
+          state.indicators[i]={x,y,width:w,height:h};
+        select(i,el.checked);
+      }
+    }else{
+      // Explicit, fully mounted, direct-child ARIA groups only. An active
+      // descendant, focus or a CSS class alone is never a selected value.
+      const owner=items[0].parentElement,role=owner.getAttribute('role'),list=role==='listbox';
+      check((list||role==='radiogroup')&&!owner.matches('[aria-owns],[aria-busy="true" i],'+
+        '[aria-multiselectable]:not([aria-multiselectable="false"]),[aria-activedescendant]')&&
+        owner.children.length===items.length);
+      for(const [i,el] of items.entries()){
+        const value=el.getAttribute(list?'aria-selected':'aria-checked');
+        check(owner.children[i]===el&&el.getAttribute('role')===(list?'option':'radio')&&
+          !el.matches('[aria-owns],[aria-setsize],[aria-posinset],[aria-busy="true" i]')&&
+          !el.hasAttribute(list?'aria-checked':'aria-selected')&&['true','false'].includes(value));
+        select(i,value==='true');
+      }
+    }
+    // Include the binding attributes but not checked/selected state or
+    // presentation classes. Never return this descriptor to the caller.
+    signature=JSON.stringify([rows,state.reference,[...refs].map(el=>el.nodeType===1?
+      ['id','for','name','type','form','value','role','aria-label','aria-labelledby','aria-controls']
+        .map(key=>el.getAttribute(key)):null)]);
+  }
   // Even pointer-events:none content can obscure visible text. Reject mixed
   // paint over any authorized rectangle, including generated CSS content.
   const all=document.querySelectorAll('*');
@@ -94,10 +167,14 @@ function inspect(selector,width,height,prior){
       check(['none','normal'].includes(getComputedStyle(el,pseudo).content));
     for(const r of el.getClientRects())for(let i=0;i<nodes.length;i++)
       if(overlap(r,boxes[i]))check(el.contains(nodes[i])||nodes[i].contains(el));
+    for(const item of external)for(const r of el.getClientRects())
+      if(overlap(r,item.r))check(el.contains(item.el)||item.el.contains(el));
   }
-  if(!prior)return {nodes,rows,ink};
+  if(!prior)return Object.assign([...refs],{nodes,rows,ink,signature,state});
   check(nodes.every((el,i)=>el===prior.nodes[i])&&JSON.stringify([rows,ink])===JSON.stringify([prior.rows,prior.ink]));
-  return {rows,ink};
+  if(selection)check(prior.length===refs.size&&[...refs].every((el,i)=>el===prior[i])&&
+    signature===prior.signature&&JSON.stringify(state)===JSON.stringify(prior.state));
+  return {rows,ink,signature,state};
 }
 
 // A range containing only flat background is not evidence of visible text.
@@ -109,14 +186,39 @@ function hasContrast(image,[left,top,right,bottom]){
   return false;
 }
 
-function createWebTargets(options){
+// Backend node ids identify actual DOM instances across short CDP sessions.
+// Read only the references pinned in the isolated world, not the whole DOM.
+async function groupId(session,objectId,secret,epoch,frame,signature){
+  const {result}=await session.send('Runtime.getProperties',{objectId,ownProperties:true});
+  const handles=result.filter(v=>/^\d+$/.test(v.name)).sort((a,b)=>a.name-b.name);
+  need(handles.length>0&&handles.length<=1024);
+  const ids=await Promise.all(handles.map(async ({value})=>{
+    need(value?.objectId);
+    const {node}=await session.send('DOM.describeNode',{objectId:value.objectId,depth:0});
+    need(Number.isSafeInteger(node.backendNodeId)&&node.backendNodeId>0);
+    return node.backendNodeId;
+  }));
+  need(new Set(ids).size===ids.length);
+  return createHmac('sha256',secret).update(JSON.stringify([epoch,frame.id,frame.loaderId,ids,signature])).digest('hex');
+}
+
+function reader(options,selection){
   need(options&&Object.hasOwn(options,'page')&&Object.hasOwn(options,'selector'));
   const {page,selector}=options;
   need(typeof selector==='string'&&selector.trim()&&selector.length<=2048&&
     ['context','isClosed','mainFrame','screenshot','viewportSize','on','off'].every(k=>typeof page?.[k]==='function')&&
     !page.isClosed());
-  return async function readTargets({png,width,height,version}={},{signal}={}){
-    need(!busy.has(page)&&(signal===undefined||signal instanceof AbortSignal)&&
+  let closed=false,epoch=0;
+  const secret=selection&&randomBytes(32);
+  const rotate=()=>{epoch++;};
+  function close(){
+    if(closed)return;
+    closed=true;
+    page.off('framenavigated',rotate);
+    page.off('close',close);
+  }
+  async function readTargets({png,width,height,version}={},{signal}={}){
+    need(!closed&&!busy.has(page)&&(signal===undefined||signal instanceof AbortSignal)&&
       Buffer.isBuffer(png)&&png.length<=8388608&&
       (typeof version==='string'&&version.trim()&&version.length<=1024||Number.isSafeInteger(version)&&version>=0));
     signal?.throwIfAborted();
@@ -127,7 +229,7 @@ function createWebTargets(options){
     function guard(){
       signal?.throwIfAborted();
       const v=page.viewportSize();
-      need(!changed&&!page.isClosed()&&page.mainFrame()===main&&v?.width===width&&v.height===height);
+      need(!closed&&!changed&&!page.isClosed()&&page.mainFrame()===main&&v?.width===width&&v.height===height);
     }
     async function snapshot(){
       guard();
@@ -150,7 +252,7 @@ function createWebTargets(options){
         frameId:frameTree.frame.id,worldName:'ReflexLoop visible controls'});
       async function scan(prior){
         guard();
-        const args=[selector,width,height].map(value=>({value}));
+        const args=[selector,width,height,selection].map(value=>({value}));
         if(prior)args.push({objectId:prior});
         const {result,exceptionDetails}=await session.send('Runtime.callFunctionOn',{
           executionContextId,functionDeclaration:inspect.toString(),arguments:args,returnByValue:!!prior});
@@ -161,12 +263,14 @@ function createWebTargets(options){
       const {objectId}=await scan();
       need(objectId);
       await snapshot();
-      const {rows,ink}=(await scan(objectId)).value;
+      const {rows,ink,signature,state}=(await scan(objectId)).value;
       need(rows.length&&ink.every(rect=>hasContrast(image,rect)));
+      const group=selection&&await groupId(session,objectId,secret,epoch,frameTree.frame,signature);
       await session.detach();session=null;
       guard();need(pinned.equals(png));
-      return rows;
+      return selection?{rows,...state,group}:rows;
     }catch{
+      if(selection)rotate();
       signal?.throwIfAborted();
       throw unavailable();
     }finally{
@@ -174,6 +278,19 @@ function createWebTargets(options){
       for(const event of events)page.off(event,invalidate);
       busy.delete(page);
     }
-  };
+  }
+  if(selection){
+    page.on('framenavigated',rotate);
+    page.on('close',close);
+    Object.defineProperty(readTargets,'close',{value:close});
+  }
+  return readTargets;
+}
+function createWebTargets(options){return reader(options,null);}
+function createWebSelection(options){
+  const reference=options&&Object.hasOwn(options,'reference')?options.reference:undefined;
+  need(reference===undefined||typeof reference==='string'&&reference.trim()&&reference.length<=2048);
+  return reader(options,{reference});
 }
 module.exports={createWebTargets};
+Object.defineProperty(module.exports,'createWebSelection',{value:createWebSelection});

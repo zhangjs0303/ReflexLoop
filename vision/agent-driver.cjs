@@ -172,7 +172,7 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
         if(stored)need(Number.isSafeInteger(before.version)&&before.version>0);
         if(persistPixels&&before.version<=through)return stop('stale-version');
         need(!previous||key!==previous.key||before.version!==previous.version);
-        let action,after,target,grounding,acceptedOutcome=null;
+        let action,after,target,grounding,confirm,selection,acceptedOutcome=null;
         async function press(raw){
           check();
           if(locate){
@@ -180,10 +180,11 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
             // teacher supplies a name. A local point cannot be relocated.
             const local=route==='local'?point(raw,before.png):undefined;
             const started=performance.now();
-            const resolved=await locate(before,local,local?undefined:raw,job.signal);
+            const resolved=await locate(before,local,local?undefined:raw,job.signal,taskGoal);
             grounding={status:resolved.status,...(meter?{elapsedMs:performance.now()-started}:{})};
             need(resolved.status==='matched');
             target=resolved.target;
+            if(Object.hasOwn(resolved,'confirm'))confirm=resolved.confirm;
             action=point(resolved.action,before.png);
           }else action=point(raw,before.png);
           if(bindings)need(before.nodes.filter(n=>n.role==='item'&&!n.selected&&
@@ -209,11 +210,16 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
           need(ok===true&&after&&action);
           // Same independent acceptance condition for both routes. No
           // mechanism, reason or predicted action is disclosed before input.
-          if(checkOutcome){
-            const validate=()=>checkOutcome({before:Buffer.from(before.png),after:Buffer.from(after.png),
+          if(checkOutcome||confirm){
+            const view={before:Buffer.from(before.png),after:Buffer.from(after.png),
               action:{...action},signal:job.signal,...(router?{goal:taskGoal}:{}),
-              ...(target?{target:{...target}}:{})});
-            const accepted=await (meter?meter.phase('outcomeMs',validate):validate());
+              ...(target?{target:{...target}}:{})};
+            const validate=()=>checkOutcome(view);
+            let accepted;
+            if(confirm){
+              selection=await confirm(after,view,check);
+              accepted=selection.status==='confirmed';
+            }else accepted=await (meter?meter.phase('outcomeMs',validate):validate());
             acceptedOutcome=accepted===true;
             check();need(accepted===true);
           }
@@ -221,7 +227,9 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
           check();same(current,after);
           previous={key,version:after.version};
           if(persistPixels)through=after.version;
-          return {verified:true,after:input(after)};
+          const proof={verified:true,after:input(after)};
+          if(route==='local'&&selection?.ticket)require('./selection-proof.cjs').mark(proof,selection.ticket);
+          return proof;
         }
         async function invoke(){
           route='agent';
@@ -263,8 +271,10 @@ function attach({host,perform,verifyLocal,factorLimit,shadowMatches,auditEvery,s
         if(!locate)return answer;
         const resolved=await answer;
         const reason=grounding&&grounding.status!=='matched'?grounding.status:
-          acceptedOutcome===false?'outcome-rejected':resolved.reason;
-        return {...resolved,reason,grounding:grounding??null,acceptedOutcome};
+          acceptedOutcome===false?(selection?.status??'outcome-rejected'):resolved.reason;
+        return {...resolved,reason,grounding:grounding??null,acceptedOutcome,
+          ...(selection?{selection:{method:selection.method,status:selection.status,
+            indicatorMatched:selection.ticket?.used===true}}:{})};
       });
       check();
       if(result.status==='inspect'||result.status==='stopped'||stored&&(result.locked||result.suspended))quarantined=true;

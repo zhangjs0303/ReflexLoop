@@ -1,4 +1,4 @@
-# ReflexLoop Vision 1.3.0
+# ReflexLoop Vision 1.4.0
 
 给已有的视觉代理接一个本地操作记忆。首次遇到陌生画面，调用原代理选一次，再单独核验。相同规律在变化的画面上经受验证后，可以跳过部分决策和复核调用。程序保留可撤销选择的经验，不改模型权重。它不能自己判断任意桌面动作有何业务后果。
 
@@ -12,8 +12,57 @@ npm install --offline --ignore-scripts --no-audit --no-fund ./ReflexLoop/vision
 也可直接在仓库的 vision 目录执行 `node demo-router.cjs replay.html`，离线查看同一画面下两种指令的选择。演示和测试仅在仓库提供。要分发精简包，在 vision 中执行 `npm pack --offline`，再把生成的文件放到使用方的项目目录安装。
 
 ~~~sh
-npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.3.0.tgz
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.4.0.tgz
 ~~~
+
+## 1.4　用现有控件核对单选结果
+
+如果任务要求“选中与某处可见文字完全相同的一行”，可以声明参考位置。网页无需提供判题函数，也无需把正确答案交给模型。先由模型或本地记忆独立提出候选，再用声明的条件检查该候选。已知固定规则的简单任务也可以直接用普通浏览器脚本完成。这里保留独立决策与核验，供已有视觉代理逐步复用。
+
+下面的例子假设已有独占的 Playwright Chromium 页面。`#source` 是唯一的可见参考字段，`main > label` 必须覆盖整个可撤销的单选组。仅限已获准外发的截图。任务、权限边界、每一屏的授权与冻结由接入方负责，示例不提供恒真的授权回调。
+
+~~~js
+const {createPixelPage, createWebSelection, createSelectionRouter,
+  createTargetHarness} = require('reflexloop-vision')
+
+function connect({page, authorize, authority}) {
+  const teacher = createTargetHarness({allowScreenshots: true})
+  const goal = 'Select the option matching the visible source field.'
+  const host = createPixelPage({
+    page, context: 'preview', reversibleSurface: true, authorize, authority
+  })
+  let readSelection
+  try {
+    readSelection = createWebSelection({
+      page, selector: 'main > label', reference: '#source'
+    })
+    const router = createSelectionRouter({
+      host, readSelection, referenceGoal: goal, decide: teacher.decide, measure: true
+    })
+    return {
+      run: (allowLocal = false) => router.run({
+        scope: 'list-preview', goal, allowLocal, timeoutMs: 120000
+      }),
+      counts: router.counts,
+      close() { readSelection.close(); host.close() }
+    }
+  } catch (e) {
+    readSelection?.close()
+    host.close()
+    throw e
+  }
+}
+~~~
+
+同一轮任务复用一个连接。先用 `await client.run(false)` 让代理操作并旁观学习。授权本地接管后，下一屏可使用 `await client.run(true)`。每次只处理一个已经稳定的新画面。每屏以未选中开始，不跨页自动推进。结束后等在途动作收尾再调用 `client.close()`。异常或拒绝时停下检查，不自动补点。
+
+- `authorize({page,signal})` 返回当前有效的非空字符串。接入方须冻结同一授权下的画面和交互，任何会影响权限或含义的变化都须更新代次。可选的同步 `authority()` 区分不同用户或权限边界。无法保证独占时不要接入。
+- `referenceGoal` 是精确匹配的任务说明。该目标只允许选中可见参考文字对应的唯一行。提示冲突、同名、身份改变、已有选择、多选或额外画面变化，都不能用模型投票消除。这个声明本身是否符合实际任务，需由调用方保证。
+- 其他目标须另有依据。可传 `checkOutcome(view)` 作独立验收，声明参考时此检查也必须通过。若没有此回调且当前目标没有声明参考，可显式传 `verify: teacher.verify`。此时模型只看到后图和目标，严格返回 true 才放行。额外调用计入 reviews。无验收途径时不发送输入。
+- 读取器支持完整的标准 radio 组、显式 ARIA radiogroup 和单选 listbox。复核前后须使用同一个读取器。ARIA 控件须直接完整挂载并声明每项选择状态。仅嵌在标签内的原生 radio 可以提供小范围边缘变化证据。Canvas、虚拟滚动、跨帧页面和只靠颜色标注选中的控件应使用原代理。
+- `selection.status` 是结构核对结果。必须以 `turn.status === 'selected'` 且无在途输入作为最终完成条件。视觉学习仍有自己的约束，只改变一个圆点且没有可识别行高亮时，可以验证教师动作，但不保证能学成局部规则。
+
+其他宿主可以提供自己的 `readSelection({png,version,width,height},{signal})`。每次只返回普通数据对象 `{group,rows,selected,indicators?,reference?}`。group 是绑定到应用、控件实例和授权的非空稳定字符串，rows 是完整的文字矩形数组，selected 是零起始下标或 −1。indicators 仅包含与各行一一对应的原生单选指示框或 null。若宿主无法证明指示框真实可见，请省略。勿用行号或名称代替控件身份。无需使用像素例外时，可完全省略该字段。
 
 ## 1.3　让教师只说要选哪一项
 

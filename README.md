@@ -1,4 +1,4 @@
-# ReflexLoop 1.3.0
+# ReflexLoop 1.4.0
 
 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
 
@@ -6,7 +6,13 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
-[Vision SDK 与接入示例](vision/README.md) · [1.3 文字定位](vision/RELEASE-1.3.md) · [1.2 输入时限](vision/RELEASE-1.2.md) · [1.1 复核](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+[Vision SDK 与接入示例](vision/README.md) · [1.4 单选验收](vision/RELEASE-1.4.md) · [1.3 文字定位](vision/RELEASE-1.3.md) · [1.2 输入时限](vision/RELEASE-1.2.md) · [1.1 复核](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+
+## 从标准控件确认选择 · Selection checks
+
+用 `createWebSelection` 读取独占 Chromium 页面中完整的单选组。用 `createSelectionRouter` 核对同一组控件是否只选中了目标。若任务是匹配一段可见文字，可声明参考字段和对应目标。其他任务仍需独立验收或显式启用模型复核。仅用于可撤销的预览。
+
+The agent proposes a choice before any reference check. A mismatch prevents the click. A changed group, wrong selection or unexpected visual change stops the turn. [Example and limits](vision/README.md) · [Read-only macOS selection checks](vision/SelectionAccessibility.swift)
 
 ## 模型说出选项，本地找到它 · Named targets
 
@@ -28,8 +34,10 @@ Node.js 20+。离线示例无需安装 npm 依赖、浏览器驱动或模型账�
 git clone https://github.com/zhangjs0303/ReflexLoop.git
 cd ReflexLoop/vision
 node demo-router.cjs replay.html
-node --test test/*.test.cjs
+node --test --test-concurrency=1 test/*.test.cjs
 ```
+
+上述命令将测试文件依次运行，以限制同时启动的浏览器数量。涉及 Chromium 的用例需要已有的 Playwright 与浏览器，AX 用例需要 macOS 编译环境。离线回放本身不依赖这些组件。
 
 打开新生成的 `replay.html`，在第六张图上切换两个目标。前五张由脚本演示。第六张本地直接选择，按上方图案选中第三行，按下方图案选中第一行。脚本只在操作后核对这两次结果。这个例子没有调用在线模型或测量提速。
 
