@@ -9,6 +9,7 @@
   const step=100,limit=3600000;
   let mode,source='demo',video,objectURL,span=30000,last=29900,seq,events,track,frontier,pos,focus;
   let counts,painted,branches,watch,byEvent,displayedFork;
+  let details,detailConflicts,shownDetail,contextIds;
   const thumbs=new Map();
   function coverage(){
     if(painted===track.length)return;
@@ -55,6 +56,7 @@
     $('seek').disabled=busy||frontier<=0;
     $('miss').disabled=busy||!events.some(e=>e.verdict==='miss');
     $('branchNext').disabled=busy||!branches.length;
+    $('detailNext').disabled=busy||!detailConflicts.length;
   }
   function cancel(){
     signal.abort();signal=new AbortController();return ++generation;
@@ -65,6 +67,11 @@
   }
   function clear(){
     watch=createBranchWatch();branches=[];byEvent=[];displayedFork=null;
+    if(details)details.reset();
+    details=createDetailWatch();detailConflicts=[];contextIds=[];shownDetail=null;
+    $('detailPanel').hidden=true;
+    for(const id of ['detailBefore','detailAfter'])$(id).getContext('2d').clearRect(0,0,168,56);
+    for(const id of ['detailTitle','detailInfo','detailFirstTime','detailNowTime'])$(id).textContent='';
     $('fork').hidden=true;
     for(const key of ['forkTitle','forkDetail','branchPrior','branchActual'])$(key).replaceChildren();
     painted=-1;counts={stable:0,moving:0,uncertain:0};thumbs.clear();seq=createScreenSequence();events=[];track=[];frontier=-step;pos=0;focus=null;
@@ -72,7 +79,11 @@
     const p=document.createElement('p');
     p.textContent='播放或分析录像后，这里会按时间列出稳定画面。';p.className='subtle';
     $('events').append(p);$('seek').value='0';
-    $('source').textContent=source==='demo'?'内置示例 · 音轨编辑器':'我的录像 · 仅限本机';
+    $('source').textContent=source==='demo'?'内置示例 · 音轨编辑器':source==='detail'?'合成示例 · 赛后结算':'我的录像 · 仅限本机';
+    $('detailDemo').setAttribute('aria-pressed',String(source==='detail'));
+    $('question').textContent=source==='detail'?'又到结算页，还能再点吗？':'能猜到下一幕吗？';
+    $('guideLine').textContent=source==='detail'?'同样的按钮，看看这次要付出什么。':'先记下预测，等下一幕稳定后核对。录像只在本机读取。';
+    $('detailDemo').textContent=source==='detail'?'重看结算示例':'看结算示例';
     $('count').textContent=$('skipped').textContent='0';$('hits').textContent='0 / 0';
     ctx.fillStyle='#141414';ctx.fillRect(0,0,canvas.width,canvas.height);
     notice('');controls('loading');present();
@@ -99,6 +110,7 @@
   async function frame(at,g){
     if(g!==generation)return false;
     if(source==='demo')drawReplayDemo(ctx,at);
+    else if(source==='detail')drawDetailDemo(ctx,at);
     else{
       const v=video;
       if(v.seeking||Math.abs(v.currentTime-at/1000)>.0001){
@@ -116,8 +128,8 @@
     }
     return true;
   }
-  async function open(file,prime=false){
-    const g=cancel();unload();source=file?'file':'demo';span=file?0:30000;last=span-step;
+  async function open(file,prime=false,fixture='demo'){
+    const g=cancel();unload();source=file?'file':fixture;span=file?0:30000;last=span-step;
     clear();
     try{
       if(file){
@@ -186,6 +198,39 @@
       button.setAttribute('aria-current',String(e.atMs===at));
     }
   }
+  function presentDetail(data){
+    const conflict=data?.detail;
+    const marker=$('detailMark');
+    // Display only. Never draw the marker into the canvas being analysed.
+    marker.hidden=!conflict||conflict.atMs!==pos;
+    if(!marker.hidden){
+      marker.style.left=Math.min(95.4,Math.max(0,(conflict.x+conflict.width/2)*100/960-2.3))+'%';
+      marker.style.top=Math.min(92.5,Math.max(0,(conflict.y+conflict.height/2)*100/540-3.75))+'%';
+    }
+    $('detailPanel').hidden=!conflict;
+    if(!conflict){shownDetail=null;return;}
+    if(data.blocked){
+      $('future').dataset.stop='true';
+      $('future').textContent='细节有变，暂停复用';
+      const current=conflict.id===data.id;
+      if(current){
+        $('status').dataset.kind='miss';
+        $('status').textContent='同号有变化';
+      }
+      $('explain').textContent=(current?'画面仍然是 '+name(data.id)+'，但同一编号出现了两种细节。':'刚才的 '+name(conflict.id)+' 出现过两种细节。')+
+        '只凭编号无法判断操作是否还合适。请对照下面两处局部图。';
+    }
+    if(shownDetail===conflict)return;
+    shownDetail=conflict;
+    const cut=details.crop(conflict.id);
+    for(const [id,pixels] of [['detailBefore',cut.before],['detailAfter',cut.after]])
+      $(id).getContext('2d').putImageData(new ImageData(pixels,cut.width,cut.height),0,0);
+    $('detailTitle').textContent='同一个 '+name(conflict.id)+'，这里变了';
+    $('detailInfo').textContent='同一区域放大对照。变化最集中的小块里有 '+conflict.changed+
+      ' 个像素明显不同。点图回到对应时刻。光标和压缩噪声也可能触发提醒。';
+    $('detailFirstTime').textContent=clock(conflict.firstMs);
+    $('detailNowTime').textContent=clock(conflict.atMs);
+  }
   function present(){
     const data=track[pos/step],e=data?.id?events[data.index-1]:undefined;
     $('seek').max=String(Math.max(step,frontier));$('seek').value=String(pos);
@@ -211,6 +256,7 @@
     }else if(data)text=data.status==='uncertain'?'多种画面都相似，或已达到 64 种画面的记忆上限。这次不登记，也不跨过它继续预测。':'正在等画面稳定。短暂的过渡不会单独记成一个新画面。';
     $('explain').textContent=text;
     presentFork(e);
+    presentDetail(data);
     const selected=e?$('events').children[e.index-1]:null;
     if(focus!==selected){
       focus?.setAttribute('aria-current','false');focus=selected;
@@ -224,7 +270,7 @@
     $('count').textContent=s.events;
     $('hits').textContent=s.hits+' / '+checked;
     $('skipped').textContent=s.edges-checked;
-    $('denominator').textContent='已分析部分共 '+s.edges+' 次连续转场。未预测不计入命中分母，断点不连算。';
+    $('denominator').textContent='已分析 '+s.edges+' 次连续转场。只按编号计分，未预测不进分母。'+detailConflicts.length+' 个编号出现过明显细节变化。';
     $('progress').textContent= '已分析 '+clock(frontier>=0&&frontier===last?span:Math.max(0,frontier))+'　·　'+s.states+' 种画面　·　'+s.breaks+' 处中断';
   }
   async function jump(t){
@@ -268,9 +314,21 @@
             if(fork)branches.push(fork);
             byEvent.push({known:watch.peek(),fresh:fork,latest:branches.at(-1)});
             events.push(row.event);item(row.event);
+            if(row.event.from===null)contextIds=[];
+            contextIds.unshift(row.id);
+            if(contextIds.length>3)contextIds.pop();
+          }
+          let stop;
+          if(row.id!==null){
+            const found=details.observe({id:row.id,atMs:at,rgba:ctx.getImageData(0,0,960,540).data});
+            if(found)detailConflicts.push(found);
+            for(const id of contextIds){stop=details.conflict(id);if(stop)break;}
           }
           counts[row.status]++;
-          track.push({index:events.length,id:row.id,status:row.status});
+          // Freeze the evidence available NOW. A later contradiction cannot
+          // be visible during a seek to an earlier part of the same hold.
+          track.push({index:events.length,id:row.id,status:row.status,blocked:!!stop,
+            detail:stop||detailConflicts.at(-1)});
           frontier=at;
         }
         if(!fast||start-update>=80){
@@ -281,7 +339,7 @@
         if(!fast&&at<=last)await new Promise(res=>setTimeout(res,Math.max(0,step-(performance.now()-start))));
         if(g!==generation)return;
       }
-      const miss=events.find(e=>e.verdict==='miss');
+      const miss=(source==='detail'&&detailConflicts[0])||events.find(e=>e.verdict==='miss');
       if(prime&&miss){
         if(!await frame(miss.atMs,g)||g!==generation)return;
         pos=miss.atMs;
@@ -297,6 +355,12 @@
   };
   $('scan').onclick=()=>run(true);
   $('demo').onclick=()=>open(null);
+  $('detailDemo').onclick=()=>open(null,true,'detail');
+  $('detailFirst').onclick=()=>{if(shownDetail)jump(shownDetail.firstMs);};
+  $('detailNow').onclick=()=>{if(shownDetail)jump(shownDetail.atMs);};
+  $('detailNext').onclick=()=>{
+    if(detailConflicts.length)jump((detailConflicts.find(e=>e.atMs>pos)||detailConflicts[0]).atMs);
+  };
   $('reset').onclick=reset;
   $('seek').oninput=()=>jump(Number($('seek').value));
   $('miss').onclick=()=>{
@@ -315,12 +379,12 @@
   $('download').onclick=()=>{
     if(active()||frontier<0)return;
     const result={schema:'reflexloop-observation-v1',source,sampleMs:step,throughMs:frontier,
-      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events,branches};
+      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events,branches,detailConflicts};
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
     link.download='reflexloop-observations.json';link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),3000);
   };
   window.addEventListener('pagehide',()=>{cancel();unload();});
-  void open(null,true);
+  void open(null,true,location.hash==='#detail'||document.body.dataset.initial==='detail'?'detail':'demo');
 })();

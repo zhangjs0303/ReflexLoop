@@ -163,12 +163,19 @@ function createLocalPreparation({prepare,ttlMs=5000,maxBytes=16*MiB}={}){
       throw err;
     }
   }
+  // Withdraw speculative work without losing the stream or inventing a gap.
+  // In the same turn as observe(), this runs before setImmediate starts OCR.
+  function cancelPreparation(){
+    if(!pending)return false;
+    finish();
+    return true;
+  }
   function gap(){epoch++;sequence?.gap();clear();}
   function close(){epoch++;sequence=null;prepare=null;clear();}
   function stats(){
     purge();
     return Object.freeze({...counts,busy,bytes,templates:views.size,closed:!sequence});
   }
-  return Object.freeze({observe,gap,close,stats});
+  return Object.freeze({observe,gap,close,stats,cancelPreparation});
 }
 module.exports={createLocalPreparation};

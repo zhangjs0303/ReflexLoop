@@ -6,6 +6,10 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+[**又到结算页，还能再点吗？**](tools/replay/ReflexLoop-Replay.html) · [示例和判断方法](tools/replay/README.md) · [接到 Mac 代理](tools/cue-choice/ANTICIPATE.md)
+
+下载 HTML，在本地打开，点「看结算示例」。第 12 幕的入场券消耗从 0 变成 8，缩略图依然命中 03。观察器圈出变化，Mac 适配器在同一组稳定图上暂停了本地选择。可以用自己的录像检查，不上传、不代点。示例画面为原创合成，未测游戏实机速度。
+
 [**一张图能看清哪些开关？**](tools/cue-choice/samples/switch-one.html) · [Mac 本机检查 PNG](tools/cue-choice/NAMED-TARGETS.md) · [接入 Harness 只读观察](tools/cue-choice/SWITCH-READER.md)
 
 在 Mac 上双击完整仓库中的 `tools/cue-choice/inspect.command`，选一张只含几行标签和开关的 PNG。工具在本机标出候选位置和滑块方向，不上传图片、不控制鼠标。另行接入 Harness 后，教师可报告当前状态，目标值与落点留在本机。新接口的离线测试使用模拟回复，尚未测量真实模型的准确率或速度。

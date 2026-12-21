@@ -21,6 +21,14 @@ function capture(png){
   return {rgba,png};
 }
 const A=capture(sample('chinese')),B=capture(sample('swapped')),C=capture(sample('demo'));
+function offGridChange(view){
+  const plane=rgbPlane(view.png);
+  plane.pixels[0]^=1;
+  const changed=capture(encodePlane(plane).png);
+  assert.deepEqual(changed.rgba,view.rgba);
+  assert.ok(!changed.png.equals(view.png));
+  return changed;
+}
 function source(t,regions=grant){
   const agent=createAnticipatingMacTargets({regions,ttlMs:25000});
   t.after(agent.close);
@@ -43,7 +51,8 @@ function source(t,regions=grant){
     assert.equal(agent.stats().preparation.ready,1,JSON.stringify(agent.stats()));
   }
   const read=(view=C)=>agent.readTargets({png:view.png,width,height,version});
-  return {...agent,frame,visit,warm,read};
+  const isPaused=view=>agent.pauseLocal({png:view.png,version});
+  return {...agent,frame,visit,warm,read,isPaused};
 }
 
 test('Mac pre-read uses real Vision once, keeps labels private and still asks twice for current regions',
@@ -68,17 +77,79 @@ test('Mac pre-read uses real Vision once, keeps labels private and still asks tw
   });
 test('one changed pixel outside the thumbnail invalidates a correct visual forecast and forces a fresh read',
   onlyMac,async t=>{
-    const plane=rgbPlane(C.png);plane.pixels[0]--;
-    const altered=capture(encodePlane(plane).png);
-    assert.deepEqual(altered.rgba,C.rgba);
-    assert.ok(!altered.png.equals(C.png));
+    const altered=offGridChange(C);
     const s=source(t);await s.warm();
     const view=s.visit(altered);
     assert.equal(view.event.verdict,'hit');
     assert.equal(view.available,false);
+    assert.ok(view.detailConflict&&view.detailPaused&&view.pausedLocal&&s.isPaused(altered));
+    assert.equal(s.stats().detailConflicts,1);
     assert.deepEqual((await s.read(altered)).map(r=>r.text),['ORANGE','GREEN']);
     assert.equal(s.stats().consumed,0);
     assert.equal(s.stats().foreground.completed,1);
+  });
+test('a silent edit quarantines its identity and two subsequent views, but not a clean third',
+  onlyMac,async t=>{
+    const s=source(t),alt=offGridChange(C);
+    s.visit(A);
+    assert.equal(s.visit(C).pausedLocal,false);
+    const changed=s.frame(alt);
+    assert.equal(changed.event,null);
+    assert.ok(changed.detailConflict&&changed.detailPaused&&changed.pausedLocal&&s.isPaused(alt));
+    assert.ok(s.frame(C).detailConflict&&s.isPaused(C));
+    const other=capture(encodePlane({width,height,pixels:Buffer.alloc(width*height*3,12)}).png);
+    for(const clean of [other,B]){
+      const row=s.visit(clean);
+      assert.ok(!row.detailConflict&&row.detailPaused&&row.pausedLocal&&s.isPaused(clean));
+    }
+    const ok=s.visit(A);
+    assert.ok(!ok.detailPaused&&!ok.pausedLocal&&!s.isPaused(A));
+    assert.equal(s.stats().detailConflicts,1);
+    s.gap();
+    assert.equal(s.visit(A).detailPaused,false);
+    assert.ok(s.visit(C).detailConflict&&s.isPaused(C));
+    s.gap();
+    const clean=s.visit(other);
+    assert.equal(clean.detailPaused,false);
+    assert.equal(clean.pausedLocal,true,'the original first-view guard still applies');
+    assert.equal(s.visit(B).pausedLocal,false);
+    assert.equal(s.stats().detailConflicts,1);
+  });
+test('a forecast for a known ambiguous identity is withdrawn before OCR even if it later reverts',
+  onlyMac,async t=>{
+    const s=source(t),alt=offGridChange(C);
+    for(const view of [A,B,C])s.visit(view);
+    assert.ok(s.frame(alt).detailConflict);
+    for(const view of [A,B,C,A])s.visit(view);
+    const forecast=s.visit(B);
+    assert.ok(forecast.detailPaused&&!forecast.scheduled);
+    assert.equal(forecast.next,3);
+    assert.equal(s.stats().withdrawn,1);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(s.stats().preparation.busy,false);
+    assert.equal(s.stats().preparation.ready,0);
+    assert.equal(s.stats().background.completed,0);
+    const again=s.visit(C);
+    assert.equal(again.event.verdict,'hit');
+    assert.equal(s.stats().preparation.used,0,'no stale forecast even after the original bytes return');
+    assert.ok(again.detailConflict&&again.pausedLocal&&!again.available&&s.isPaused(C));
+    assert.deepEqual((await s.read()).map(r=>r.text),['ORANGE','GREEN']);
+    assert.equal(s.stats().consumed,0);
+    assert.equal(s.stats().foreground.completed,1);
+  });
+test('a silent change in the cue retires an already prepared clean target without delivering it',
+  onlyMac,async t=>{
+    const s=source(t);
+    await s.warm();
+    const held=s.frame(offGridChange(B));
+    assert.equal(held.event,null);
+    assert.ok(held.detailConflict&&held.detailPaused);
+    assert.equal(s.stats().withdrawn,1);
+    const next=s.visit(C);
+    assert.ok(next.pausedLocal&&!next.available);
+    assert.equal(next.event.verdict,'hit');
+    assert.equal(s.stats().consumed,0);
+    assert.equal(s.stats().preparation.used,0);
   });
 test('current authorization may refuse the prepared observation, and a gap invalidates the revision',
   onlyMac,async t=>{
@@ -179,4 +250,38 @@ test('a previously seen page prepares real OCR before navigation, then a normal 
       assert.equal(s.stats().consumed,1);
       assert.equal(s.stats().foreground.completed,0);
     }finally{router.close();}
+  });
+
+test('the settlement receipt hits the same ID but the real Mac router veto changes on the fourth visit',
+  {skip:onlyMac.skip||!chromium,timeout:60000},async t=>{
+    const browser=await chromium.launch({headless:true,args:['--disable-gpu','--disable-background-networking']});
+    t.after(()=>browser.close());
+    const page=await browser.newPage({offline:true,serviceWorkers:'block'});
+    await page.route('**/*',r=>r.abort());
+    await page.setContent('<canvas width="960" height="540"></canvas>');
+    await page.addScriptTag({content:fs.readFileSync(require.resolve('../../replay/detail-demo.cjs'),'utf8')});
+    const reader=createAnticipatingMacTargets({regions(){throw Error('no input permission');}});
+    t.after(reader.close);
+    const log=[];
+    // Isolate the decision at a stable sample. No seeking to future images,
+    // labels or reference crops. Synthetic time excludes the animated cuts.
+    for(let visit=0;visit<15;visit++){
+      const encoded=await page.evaluate(ms=>{
+        const canvas=document.querySelector('canvas');
+        drawDetailDemo(canvas.getContext('2d',{alpha:false}),ms);
+        return canvas.toDataURL('image/png').split(',')[1];
+      },visit*2000+600);
+      const png=Buffer.from(encoded,'base64'),version=visit+1;
+      let row;
+      for(let j=0;j<4;j++)row=reader.observe({png,version,atMs:visit*400+j*100});
+      const veto=reader.pauseLocal({png,version});
+      assert.equal(veto,row.pausedLocal);
+      log.push([row.id,row.event.verdict,row.detailConflict,row.detailPaused,veto,row.conflict?.actual]);
+    }
+    assert.deepEqual(log[8],[3,'hit',false,false,false,undefined]);
+    assert.deepEqual(log[11],[3,'hit',true,true,true,undefined]);
+    assert.deepEqual(log.slice(12,14).map(r=>r.slice(2,5)),[[false,true,true],[false,true,true]]);
+    assert.deepEqual(log[14],[4,'miss',false,false,true,4]);
+    assert.equal(reader.stats().detailConflicts,1);
+    assert.equal(reader.stats().consumed,0);
   });

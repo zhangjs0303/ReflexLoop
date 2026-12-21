@@ -109,7 +109,11 @@ function createAnticipatingMacTargets(config){
     signal.throwIfAborted();
     return background(encodePlane(rgbPlane(bytes)).png,{signal});
   }});
-  let ticket,timer,stamp,lastBytes,latest=0,epoch=0,consumed=0,closed=false,paused=true;
+  // One digest per coarse identity, never a copy of the original image.
+  // A collision during a held view may arrive without another event. Once
+  // observed it disqualifies that ID for the entire session, even after gap().
+  const firstStamps=new Map(),conflicted=new Set(),recent=[];
+  let ticket,timer,stamp,lastBytes,latest=0,epoch=0,consumed=0,closed=false,paused=true,withdrawn=0;
   function discard(){
     clearTimeout(timer);
     ticket?.png.fill(0);
@@ -140,8 +144,28 @@ function createAnticipatingMacTargets(config){
       stamp=row.status==='stable'?current:null;
       if(!stamp||ticket&&performance.now()>=ticket.until){discard();epoch++;}
       const conflict=row.event?branch.observe(row.event):null;
-      if(row.event)paused=!!(conflict||branch.peek()||row.event.verdict==='miss'||row.event.from===null);
-      if(prepared){
+      if(row.event){
+        if(row.event.from===null)recent.length=0;
+        recent.push(row.id);
+        if(recent.length>3)recent.shift();
+        paused=!!(conflict||branch.peek()||row.event.verdict==='miss'||row.event.from===null);
+      }
+      if(stamp){
+        if(!firstStamps.has(row.id))firstStamps.set(row.id,current);
+        else if(firstStamps.get(row.id)!==current)conflicted.add(row.id);
+      }
+      // The current action can depend on a prediction made from two older
+      // views. A clean target alone cannot clear a conflict in that context.
+      const detailConflict=conflicted.has(row.id);
+      const detailPaused=!!stamp&&recent.some(id=>conflicted.has(id));
+      if(detailPaused){paused=true;discard();}
+      // A forecast for the next screen depends on only the last two IDs.
+      // Withdraw before the worker starts, or cancel the preparation if
+      // a held screen silently diverges after the job started.
+      const invalidForecast=!!stamp&&row.next!==null&&
+        (conflicted.has(row.next)||recent.slice(-2).some(id=>conflicted.has(id)));
+      if(invalidForecast&&prep.cancelPreparation())withdrawn++;
+      if(prepared&&!detailPaused){
         discard();
         // Extra copy belongs to one confirmed frame, not the template store.
         // Do not give text to the agent before the current grant is checked.
@@ -150,8 +174,8 @@ function createAnticipatingMacTargets(config){
         timer=setTimeout(discard,life);
         timer.unref();
       }
-      return Object.freeze({...row,conflict,knownBranch:row.id?branch.peek():null,available:!!ticket,
-        pausedLocal:!stamp||paused});
+      return Object.freeze({...row,scheduled:row.scheduled&&!invalidForecast,conflict,knownBranch:row.id?branch.peek():null,available:!!ticket,
+        detailConflict,detailPaused,pausedLocal:!stamp||paused});
     }catch(err){
       // A rejected sample can reset the inner sequence's identity namespace.
       // Do not correlate new IDs with old evidence. Retire this stream.
@@ -183,14 +207,15 @@ function createAnticipatingMacTargets(config){
     epoch++;
     discard();prep.gap();
     // The event after a gap will have from=null. Block reads in between.
-    stamp=lastBytes=null;paused=true;
+    stamp=lastBytes=null;paused=true;recent.length=0;
   }
   async function close(){
     closed=true;discard();prep.close();branch.reset();
+    firstStamps.clear();recent.length=0;stamp=lastBytes=null;
     await Promise.all([read.close(),background.close()]);
   }
-  const stats=()=>Object.freeze({consumed,closed,foreground:read.stats(),background:background.stats(),
-    preparation:prep.stats()});
+  const stats=()=>Object.freeze({consumed,closed,detailConflicts:conflicted.size,withdrawn,foreground:read.stats(),
+    background:background.stats(),preparation:prep.stats()});
   return Object.freeze({observe,readTargets,pauseLocal,stats,gap,close});
 }
 module.exports={createMacTargets,createAnticipatingMacTargets};

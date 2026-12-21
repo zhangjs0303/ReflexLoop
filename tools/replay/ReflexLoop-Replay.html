@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TtbLq3Z2uaefE1nd075yOU5am9XnJs9LrIPF8XvfvJ8=' 'sha256-O1lSyTM6NoZ0ogMJ1RFq1oxaf9nvUzv7AS+tog7fhdQ=' 'sha256-H5PDOEhjZigUYI4OiJQfmdezUFF7LA9ylFjBfGxyPfw=' 'sha256-GkuesfqhYsTaQHKdielAKAeTJmSNCwcte8KP1PGT9dY=' 'sha256-bNBSrcy/908Irq41cZiMIzJZ6GLeIkXCbdh+l/J8xtA='; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TtbLq3Z2uaefE1nd075yOU5am9XnJs9LrIPF8XvfvJ8=' 'sha256-O1lSyTM6NoZ0ogMJ1RFq1oxaf9nvUzv7AS+tog7fhdQ=' 'sha256-H5PDOEhjZigUYI4OiJQfmdezUFF7LA9ylFjBfGxyPfw=' 'sha256-LOHbhETNYA3vTqJW06ZZMEvxzZAmzUmJ+C5oEsZyrmI=' 'sha256-GkuesfqhYsTaQHKdielAKAeTJmSNCwcte8KP1PGT9dY=' 'sha256-9PA+dQP2kh79TRGJ0fUCKLEeK/DTBa7GkaVjTZFsQfU=' 'sha256-gKt/TH9DYdRKO3OkrA7VIbAUIdGMRk0ElvkyqegzDxY='; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ReflexLoop · 录像观察台</title>
 <style>
@@ -97,6 +97,23 @@ section.tape{margin:25px 0 22px}
 #branchActual{color:var(--ink);background:var(--pink)}
 #forkLinks button[aria-current=true]{box-shadow:inset 0 -3px var(--ink)}
 #future[data-stop=true]{color:var(--ink);background:var(--pink);padding:2px 6px;font:600 .98rem var(--sans)}
+#detailDemo{min-height:34px;font-size:.85rem;padding:6px 12px}
+#detailDemo[aria-pressed=true]{background:var(--ink);color:white}
+.frame{position:relative}
+#detailMark{position:absolute;pointer-events:none;border:2px solid var(--pink);background:transparent;outline:1px solid #111;width:4.6%;height:7.5%;box-sizing:border-box}
+#detailPanel[hidden]{display:none}
+#detailPanel{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(335px,1fr);align-items:center;gap:32px;border-top:2px solid var(--ink);padding:15px 0}
+.crops{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:0}
+.crops button{flex-direction:column;padding:0;min-width:0;gap:0;border:0}
+.crops span{display:flex;justify-content:space-between;gap:5px;width:100%;padding:4px 10px;background:var(--tint);align-items:center;font-size:.875rem}
+.crops span b{font:600 .84375rem var(--mono)}
+#detailNow span{background:var(--pink)}
+.crops canvas{aspect-ratio:3/1;image-rendering:pixelated}
+#detailPanel h2{font-size:1.125rem;line-height:1.35}
+#detailInfo{font-size:.92rem;line-height:1.65;margin-top:7px;color:var(--mute)}
+@media(max-width:1020px){#detailPanel{grid-template-columns:minmax(0,1.65fr) minmax(310px,1fr);gap:24px}}
+@media(max-width:830px){#detailPanel{grid-template-columns:1fr;gap:10px}.crops{order:2}}
+@media(max-width:520px){.crops{gap:6px}.crops span,.crops span b{font-size:.75rem}.crops span{padding:5px 4px;flex-wrap:wrap;gap:2px}#detailPanel h2{font-size:1rem}}
 @media(max-width:900px){#fork{grid-template-columns:1fr}#forkLinks button{padding:7px 9px;font-size:.8125rem;gap:5px}}
 @media(max-width:480px){#forkLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#forkLinks button{flex-direction:column;padding:7px 3px}}
 @media(max-width:410px){.follow{flex-wrap:wrap}.follow span{font-size:.875rem}#future[data-stop=true]{white-space:nowrap;font-size:.875rem}#availability{font-size:.75rem}}
@@ -118,10 +135,10 @@ footer{border-top:1px solid var(--rule);padding:18px 0 28px;font-size:.8125rem;f
 <button id="demo">内置示例</button><button id="download" disabled>导出记录</button>
 </nav></header>
 <main>
-<div class="heading"><h1>能猜到下一幕吗？</h1><p>先记下预测，等下一幕稳定后核对。录像只在本机读取。</p></div>
+<div class="heading"><h1 id="question">能猜到下一幕吗？</h1><p id="guideLine">先记下预测，等下一幕稳定后核对。录像只在本机读取。</p><button type="button" id="detailDemo" aria-pressed="false">看结算示例</button></div>
 <div class="desk">
 <section aria-label="画面与进度"><div class="head"><b id="source">内置示例 · 音轨编辑器</b><span id="clock">00:00.0 / 00:30.0</span></div>
-<canvas id="preview" width="960" height="540" aria-label="离线录像当前帧，仅供观察"></canvas>
+<div class="frame"><canvas id="preview" width="960" height="540" aria-label="离线录像当前帧，仅供观察"></canvas><div id="detailMark" hidden aria-hidden="true"></div></div>
 <input id="seek" aria-label="查看已分析的时间点" type="range" min="0" max="30000" step="100" value="0">
 <div class="transport"><button id="play" class="dark">播放</button><button id="reset">从头开始</button><button id="scan">分析到结尾</button></div>
 </section>
@@ -135,20 +152,27 @@ footer{border-top:1px solid var(--rule);padding:18px 0 28px;font-size:.8125rem;f
 </div>
 <div role="status" id="notice" hidden></div>
 <section class="tape" aria-label="稳定事件时间线">
+<section id="detailPanel" hidden aria-label="同一编号的细节变化">
+<div class="crops">
+<button id="detailFirst" type="button"><span>首次出现<b id="detailFirstTime"></b></span><canvas id="detailBefore" width="168" height="56" aria-label="原来的局部图"></canvas></button>
+<button id="detailNow" type="button"><span>首次变化<b id="detailNowTime"></b></span><canvas id="detailAfter" width="168" height="56" aria-label="变化后的局部图"></canvas></button>
+</div>
+<div><h2 id="detailTitle"></h2><p id="detailInfo"></p></div>
+</section>
 <section id="fork" hidden aria-label="截至当前时刻的分岔">
 <div><h2 id="forkTitle"></h2><p id="forkDetail"></p></div>
 <div id="forkLinks"><button id="branchPrior">查看上一次</button><button id="branchActual">查看变化</button></div>
 </section>
-<div class="head"><h2>逐幕回看</h2><div class="jump-tools"><button id="branchNext" disabled>下一处分岔</button><button id="miss" disabled>下一处猜错</button></div></div>
+<div class="head"><h2>逐幕回看</h2><div class="jump-tools"><button id="detailNext" disabled>下一处细节</button><button id="branchNext" disabled>下一处分岔</button><button id="miss" disabled>下一处猜错</button></div></div>
 <div id="events" aria-label="按事件定位"></div>
-<div class="lane"><p class="subtle">相同编号表示画面相似。✓ 命中　× 猜错　· 未预测。时间为稳定确认时刻。</p><span id="progress" class="subtle" aria-live="off"></span></div>
+<div class="lane"><p class="subtle">✓ 编号命中　× 编号猜错　· 未预测。即使编号命中，局部也可能改变。</p><span id="progress" class="subtle" aria-live="off"></span></div>
 <canvas id="coverage" width="1400" height="9" aria-label="已分析时段内每个采样点的识别状态"></canvas>
 <div class="coverage-key"><b>已编号</b><b>等待稳定</b><b>无法区分</b><span id="availability"></span></div>
 </section>
 <details><summary>怎么读结果？哪些变化可能漏掉？</summary>
 <div class="guide"><div><b>01　先等画面稳定</b><p>每 100 毫秒取一帧，连续四帧与起始帧接近才登记。比较 128 × 72 缩略图的整体和局部颜色。小字、细小图标和两帧之间的瞬间变化仍可能丢失。下方细条覆盖已分析的部分，灰色包含动画和等待确认的时间。</p></div>
 <div><b>02　按过去的走向预测</b><p>优先看最近两幕。相同上下文至少两次指向同一画面且没有分歧才预测。转场太长或画面身份不确定就断开。回看只读当时的记录，不重新计分。</p></div>
-<div><b>03　只观察，不接管</b><p>可选浏览器支持的本地 MP4、WebM 或 MOV。静音、无上传、无桌面输入。编号不代表按钮可用或任务正确。导出只含时间、编号、预测和统计，不保存文件名和画面。</p></div></div>
+<div><b>03　再核对细节</b><p>在 960 × 540 预览里，将每个已编号的采样点和这个编号第一次出现时对照。记录首次明显差异，可能来自数字、光标或压缩噪声。导出含差异区域的位置和时间，不含文件名、图像或文字。只观察，不操作。</p></div></div>
 </details>
 </main>
 <footer><span>ReflexLoop　/　离线录像观察器</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
@@ -366,6 +390,100 @@ function createBranchWatch() {
 }
 
 if (typeof module !== 'undefined' && module && module.exports) module.exports = {createBranchWatch};
+</script>
+<script>'use strict';
+
+// An observation can contradict a coarse match. No observation authorizes
+// input. The caller supplies every stable sample, including a held screen
+// with no new transition. Instantiate per source, never per UI label.
+function createDetailWatch({width=960,height=540}={}){
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<8||height<8||
+     width>4096||height>4096||width*height>960*540)throw Error('invalid-detail-size');
+  const n=width*height,columns=Math.ceil(width/4),rows=Math.ceil(height/4);
+  const current=new Uint16Array(n),counts=new Uint8Array(columns*rows);
+  const seen=new Map();
+  let last=-1;
+  // Pack RGB565, preserving approximately 63.3 MiB for 64 reference
+  // screens at the largest size. Contrast is measured on the masked RGB
+  // channel values, not on packed integers. No tolerance accumulates.
+  function pack(data){
+    if(!(data instanceof Uint8Array||data instanceof Uint8ClampedArray)||
+       data.byteLength!==4*n||typeof SharedArrayBuffer!=='undefined'&&data.buffer instanceof SharedArrayBuffer)
+      throw Error('invalid-detail-raster');
+    for(let i=0,j=0;i<n;i++,j+=4){
+      if(data[j+3]!==255)throw Error('invalid-detail-raster');
+      current[i]=(data[j]&248)<<8|(data[j+1]&252)<<3|data[j+2]>>3;
+    }
+  }
+  function changed(prior){
+    // Aggregate 4x4 cells into overlapping 8x8 windows. The last window
+    // can be clipped. A small glyph split across two cells stays visible.
+    counts.fill(0);
+    let any=false;
+    for(let y=0,i=0;y<height;y++){
+      const line=(y>>2)*columns;
+      for(let x=0;x<width;x++,i++){
+        const a=prior[i],b=current[i];
+        if(a===b)continue;
+        if(Math.abs((a>>11)-(b>>11))>=5||Math.abs((a>>5&63)-(b>>5&63))>=10||
+           Math.abs((a&31)-(b&31))>=5){counts[line+(x>>2)]++;any=true;}
+      }
+    }
+    if(!any)return null;
+    let max=4,left=0,top=0;
+    for(let r=0;r<rows-1;r++)for(let c=0;c<columns-1;c++){
+      const i=r*columns+c;
+      const k=counts[i]+counts[i+1]+counts[i+columns]+counts[i+columns+1];
+      if(k>max){max=k;left=c*4;top=r*4;}
+    }
+    if(max<5)return null;
+    return {x:left,y:top,width:Math.min(8,width-left),height:Math.min(8,height-top),changed:max};
+  }
+  function observe({id,atMs,rgba}={}){
+    if(!Number.isSafeInteger(atMs)||atMs<0||atMs<=last||!Number.isInteger(id)||id<1||id>64)
+      throw Error('invalid-detail-sample');
+    pack(rgba);
+    last=atMs;
+    const entry=seen.get(id);
+    if(!entry){
+      seen.set(id,{atMs,reference:current.slice(),conflict:null});
+      return null;
+    }
+    if(entry.conflict)return null;
+    const box=changed(entry.reference);
+    if(!box)return null;
+    entry.conflict=Object.freeze({id,firstMs:entry.atMs,atMs,...box});
+    // Keep only the first contradictory crop, never another full frame.
+    const w=Math.min(width,168),h=Math.min(height,56);
+    const x=Math.min(width-w,Math.max(0,box.x+4-(w>>1)));
+    const y=Math.min(height-h,Math.max(0,box.y+4-(h>>1)));
+    const cut=raster=>{
+      const data=new Uint8ClampedArray(w*h*4);
+      for(let j=0,k=0;j<h;j++)for(let i=0;i<w;i++,k+=4){
+        const p=raster[(y+j)*width+x+i];
+        data[k]=p>>8&248;data[k+1]=p>>3&252;data[k+2]=(p&31)<<3;data[k+3]=255;
+      }
+      return data;
+    };
+    entry.crop={width:w,height:h,x,y,before:cut(entry.reference),after:cut(current)};
+    entry.reference.fill(0);entry.reference=null;
+    return entry.conflict;
+  }
+  function conflict(id){return seen.get(id)?.conflict??null;}
+  function crop(id){
+    const record=seen.get(id)?.crop;
+    if(!record)return null;
+    return {...record,before:record.before.slice(),after:record.after.slice()};
+  }
+  function reset(){
+    for(const entry of seen.values()){
+      entry.reference?.fill(0);entry.crop?.before.fill(0);entry.crop?.after.fill(0);
+    }
+    last=-1;seen.clear();current.fill(0);counts.fill(0);
+  }
+  return Object.freeze({observe,conflict,crop,reset});
+}
+if(typeof module==='object'&&module.exports)module.exports={createDetailWatch};
 </script>
 <script>'use strict';
 
@@ -631,6 +749,178 @@ function drawReplayDemo(ctx,ms){
 if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
 </script>
 <script>'use strict';
+
+// A fictional time trial. Draw only into the supplied canvas. The observer
+// receives pixels, never the scene index, cost, geometry or job metadata.
+function drawDetailDemo(ctx,ms){
+  const ink='#0b0d0e',paper='#f1f3ef',dim='#abb0b0',fog='#737a7a',grid='#34393a',lime='#ccff51';
+  const mono='Menlo, Consolas, monospace',sans='Arial, "PingFang SC", "Microsoft YaHei", sans-serif';
+  function rect(x,y,w,h,fill){ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);}
+  function line(points,c,w=1,fill=false){
+    ctx.beginPath();ctx.moveTo(points[0],points[1]);
+    for(let i=2;i<points.length;i+=2)ctx.lineTo(points[i],points[i+1]);
+    if(fill){ctx.fillStyle=c;ctx.fill();}
+    else{ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke();}
+  }
+  const label=(s,x,y,n,c=paper,b=600,align='left',font=sans)=>{
+    ctx.font=b+' '+n+'px '+font;ctx.fillStyle=c;ctx.textAlign=align;ctx.fillText(s,x,y);
+  };
+  const data=(s,x,y,n=14,c=dim,a='left')=>label(s,x,y,n,c,500,a,mono);
+  function flag(x,y,c){
+    for(let r=0;r<3;r++)for(let i=0;i<5;i++)
+      if((r+i)%2===0)rect(x+i*5-r,y+r*5,5,5,c);
+  }
+  function button(x,y,w,title,color=lime){
+    rect(x,y,w,54,color);
+    label(title,x+19,y+28,18,ink,700);
+    line([x+w-46,y+27,x+w-21,y+27],ink,2);
+    line([x+w-30,y+18,x+w-21,y+27,x+w-30,y+36],ink,2);
+  }
+  function trim(s){
+    rect(0,0,960,540,ink);
+    for(let k=0;k<3;k++)line([43+10*k,23,34+10*k,42],k===2?lime:paper,6);
+    label('VECTOR',78,34,20,paper,800);
+    data('RUN',165,34,17,lime);
+    rect(223,22,1,22,grid);
+    label(s,246,34,15,dim);
+    data('TRIAL   /   03',922,34,14,paper,'right');
+    rect(36,64,888,1,grid);
+    rect(36,485,888,1,grid);
+    flag(38,505,dim);
+    label('计时赛',76,513,14,dim);
+    data('R-03     /     03 LAPS     /     4.82 KM',922,513,13,dim,'right');
+  }
+  // Layers of mountains, a striped sun and a banked curve in perspective.
+  function course(x,y,w,h){
+    ctx.save();
+    ctx.translate(x,y);ctx.scale(w/888,h/376);
+    ctx.beginPath();ctx.rect(0,0,888,376);ctx.clip();
+    rect(0,0,888,376,'#16191a');
+    for(let i=0;i<26;i++)rect(0,196-i*8,888,1,'#202425');
+    for(let i=0;i<32;i++)rect(i*30,0,1,220,'#202425');
+    const sx=643,sy=135,r=103;
+    for(let j=-r;j<r;j+=5){
+      const t=Math.sqrt(r*r-j*j);
+      rect(sx-t,sy+j,2*t,j<0?5:j<43?4:2,paper);
+    }
+    for(let n=0;n<3;n++){
+      const ridge=[];
+      for(let i=-60;i<=960;i+=28){
+        const z=171+n*25+(24*Math.sin(i*.013+n*2)+16*Math.cos(i*.037+n)+7*Math.cos(i*.1))*
+          (.2+Math.abs(i-555)/250);
+        ridge.push(i,z);
+      }
+      line([...ridge,980,380,-60,380],['#555b5c','#343839','#121415'][n],1,true);
+      line(ridge,['#818989','#5e6465','#44494a'][n],1.2);
+    }
+    // Both edges of each stripe follow the same centreline.
+    const road=(s,t)=>[557+Math.sin(t*5.9)*86-202*t+s*(3+284*t*t),215+166*t*t];
+    function lane(a,b,c,lo=0,hi=1){
+      const poly=[];
+      for(let i=0;i<=56;i++)poly.push(...road(a,lo+(hi-lo)*i/56));
+      for(let i=56;i>=0;i--)poly.push(...road(b,lo+(hi-lo)*i/56));
+      line(poly,c,1,true);
+    }
+    lane(-1,1,'#2b3032');
+    for(const s of [-1,1]){
+      lane(s,1.012*s,paper);
+      lane(.925*s,.944*s,paper);
+      for(let j=0;j<13;j++)lane(.951*s,.994*s,lime,Math.sqrt(j/13),Math.sqrt((j+.5)/13));
+      for(let j=0;j<8;j++)lane(.327*s,.339*s,dim,j/8,(j+.47)/8);
+      for(const t of [.21,.34,.5,.72,.96]){
+        const [u,v]=road(s*1.1,t),top=v-119*t;
+        rect(u,top,6*t,118*t,grid);rect(u,top,6*t,52*t,lime);
+        line([u,top,u-32*t*s,top-18*t,u-65*t*s,top-18*t],dim,3*t);
+      }
+    }
+    ctx.restore();
+  }
+  function start(){
+    trim('选择赛道');
+    course(36,84,888,382);
+    rect(60,116,84,25,lime);data('R - 03',102,129,14,ink,'center');
+    label('断层环线',58,183,49,paper,800);
+    data('FAULT CIRCUIT',61,227,16,paper);
+    rect(36,390,888,76,'#181b1c');
+    data('01:29.415',60,429,25,paper);
+    label('个人最佳',220,429,15,dim);
+    button(665,401,244,'开始计时');
+  }
+  function finish(){
+    trim('比赛结果');
+    label('刷新个人最佳',36,126,34);
+    data('FINISH    /    NEW BEST',38,169,15,lime);
+    data('01:28.324',32,242,65,paper);
+    data('− 1.091 s',38,306,24,lime);
+    rect(38,352,385,1,grid);
+    for(let i=0;i<9;i++)line([49+i*16,382,36+i*16,410],i<7?grid:lime,7);
+    label('计时完成',37,444,17);
+    rect(466,95,458,360,'#16191a');
+    label('分段成绩',492,127,19);
+    data('SPLITS',898,127,14,fog,'right');
+    for(let j=0;j<3;j++){
+      const y=186+85*j;
+      rect(492,y-29,406,1,grid);
+      data('LAP 0'+(j+1),492,y,15,dim);
+      data(['00:30.157','00:28.425','00:29.742'][j],898,y,21,j===1?lime:paper,'right');
+      rect(492,y+24,406,6,grid);rect(492,y+24,[402,379,396][j],6,j===1?lime:dim);
+    }
+    label('最快圈',492,428,14,dim);data('02',898,428,16,lime,'right');
+  }
+  function settle(paid){
+    trim('赛后结算');
+    label('成绩已记录',36,124,36);
+    data('01:28.324',548,124,22,paper,'right');
+    course(36,166,512,229);
+    label('断层环线',36,437,19);
+    data('R-03',547,437,15,dim,'right');
+    rect(581,98,1,354,grid);
+    label('再次挑战',614,124,30);
+    data('RETRY   /   SAME TRACK',616,162,14,dim);
+    rect(616,198,306,1,grid);
+    label('当前赛道',616,232,16,dim);label('断层环线',922,232,16,paper,600,'right');
+    label('剩余入场券',616,275,16,dim);data('16',922,275,18,paper,'right');
+    rect(616,300,306,1,grid);
+    label('本次消耗',680,325,14,dim);
+    label('张入场券',772,325,14,dim);
+    // Seven-segment tally. The centre bar is the only differing detail.
+    rect(748,316,12,2,dim);rect(748,332,12,2,dim);
+    rect(748,318,2,14,dim);rect(758,318,2,14,dim);
+    if(paid)rect(750,324,8,2,dim);
+    button(616,363,306,'再次挑战');
+    label('返回大厅',768,448,15,dim,600,'center');
+  }
+  function confirm(){
+    settle(true);
+    rect(0,0,960,540,'rgba(0,0,0,.78)');
+    rect(227,135,506,270,paper);
+    data('CONFIRM    /    03',255,168,13,ink);
+    label('使用入场券？',254,212,29,ink);
+    label('将消耗 8 张入场券，确认后剩余 8 张。',255,263,18,ink,500);
+    rect(255,320,172,54,'#d3d7d3');label('取消',341,348,17,ink,700,'center');
+    button(440,320,265,'确认使用');
+  }
+  const scenes=[start,finish,()=>settle(false),start,finish,()=>settle(false),start,finish,()=>settle(false),
+    start,finish,()=>settle(true),start,finish,confirm];
+  const t=Math.max(0,Math.min(Number.isFinite(ms)?ms:0,30000));
+  const i=Math.min(14,Math.floor(t/2000)),p=(t-i*2000)/300;
+  ctx.save();
+  try{
+    ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+    ctx.filter='none';ctx.shadowColor='transparent';ctx.setLineDash([]);ctx.lineJoin='round';
+    ctx.lineCap='butt';ctx.direction='ltr';ctx.textBaseline='middle';
+    if(p>=1)scenes[i]();
+    else{
+      if(i)scenes[i-1]();else rect(0,0,960,540,ink);
+      const cut=Math.floor(1000*p);
+      ctx.save();ctx.beginPath();ctx.rect(0,0,cut,540);ctx.clip();scenes[i]();ctx.restore();
+      rect(cut-40,0,40,540,ink);rect(cut-7,0,4,540,lime);
+    }
+  }finally{ctx.restore();}
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={drawDetailDemo};
+</script>
+<script>'use strict';
 (()=>{
   const $=id=>document.getElementById(id);
   const canvas=$('preview'),ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -641,6 +931,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
   const step=100,limit=3600000;
   let mode,source='demo',video,objectURL,span=30000,last=29900,seq,events,track,frontier,pos,focus;
   let counts,painted,branches,watch,byEvent,displayedFork;
+  let details,detailConflicts,shownDetail,contextIds;
   const thumbs=new Map();
   function coverage(){
     if(painted===track.length)return;
@@ -687,6 +978,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     $('seek').disabled=busy||frontier<=0;
     $('miss').disabled=busy||!events.some(e=>e.verdict==='miss');
     $('branchNext').disabled=busy||!branches.length;
+    $('detailNext').disabled=busy||!detailConflicts.length;
   }
   function cancel(){
     signal.abort();signal=new AbortController();return ++generation;
@@ -697,6 +989,11 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
   }
   function clear(){
     watch=createBranchWatch();branches=[];byEvent=[];displayedFork=null;
+    if(details)details.reset();
+    details=createDetailWatch();detailConflicts=[];contextIds=[];shownDetail=null;
+    $('detailPanel').hidden=true;
+    for(const id of ['detailBefore','detailAfter'])$(id).getContext('2d').clearRect(0,0,168,56);
+    for(const id of ['detailTitle','detailInfo','detailFirstTime','detailNowTime'])$(id).textContent='';
     $('fork').hidden=true;
     for(const key of ['forkTitle','forkDetail','branchPrior','branchActual'])$(key).replaceChildren();
     painted=-1;counts={stable:0,moving:0,uncertain:0};thumbs.clear();seq=createScreenSequence();events=[];track=[];frontier=-step;pos=0;focus=null;
@@ -704,7 +1001,11 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     const p=document.createElement('p');
     p.textContent='播放或分析录像后，这里会按时间列出稳定画面。';p.className='subtle';
     $('events').append(p);$('seek').value='0';
-    $('source').textContent=source==='demo'?'内置示例 · 音轨编辑器':'我的录像 · 仅限本机';
+    $('source').textContent=source==='demo'?'内置示例 · 音轨编辑器':source==='detail'?'合成示例 · 赛后结算':'我的录像 · 仅限本机';
+    $('detailDemo').setAttribute('aria-pressed',String(source==='detail'));
+    $('question').textContent=source==='detail'?'又到结算页，还能再点吗？':'能猜到下一幕吗？';
+    $('guideLine').textContent=source==='detail'?'同样的按钮，看看这次要付出什么。':'先记下预测，等下一幕稳定后核对。录像只在本机读取。';
+    $('detailDemo').textContent=source==='detail'?'重看结算示例':'看结算示例';
     $('count').textContent=$('skipped').textContent='0';$('hits').textContent='0 / 0';
     ctx.fillStyle='#141414';ctx.fillRect(0,0,canvas.width,canvas.height);
     notice('');controls('loading');present();
@@ -731,6 +1032,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
   async function frame(at,g){
     if(g!==generation)return false;
     if(source==='demo')drawReplayDemo(ctx,at);
+    else if(source==='detail')drawDetailDemo(ctx,at);
     else{
       const v=video;
       if(v.seeking||Math.abs(v.currentTime-at/1000)>.0001){
@@ -748,8 +1050,8 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     }
     return true;
   }
-  async function open(file,prime=false){
-    const g=cancel();unload();source=file?'file':'demo';span=file?0:30000;last=span-step;
+  async function open(file,prime=false,fixture='demo'){
+    const g=cancel();unload();source=file?'file':fixture;span=file?0:30000;last=span-step;
     clear();
     try{
       if(file){
@@ -818,6 +1120,39 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
       button.setAttribute('aria-current',String(e.atMs===at));
     }
   }
+  function presentDetail(data){
+    const conflict=data?.detail;
+    const marker=$('detailMark');
+    // Display only. Never draw the marker into the canvas being analysed.
+    marker.hidden=!conflict||conflict.atMs!==pos;
+    if(!marker.hidden){
+      marker.style.left=Math.min(95.4,Math.max(0,(conflict.x+conflict.width/2)*100/960-2.3))+'%';
+      marker.style.top=Math.min(92.5,Math.max(0,(conflict.y+conflict.height/2)*100/540-3.75))+'%';
+    }
+    $('detailPanel').hidden=!conflict;
+    if(!conflict){shownDetail=null;return;}
+    if(data.blocked){
+      $('future').dataset.stop='true';
+      $('future').textContent='细节有变，暂停复用';
+      const current=conflict.id===data.id;
+      if(current){
+        $('status').dataset.kind='miss';
+        $('status').textContent='同号有变化';
+      }
+      $('explain').textContent=(current?'画面仍然是 '+name(data.id)+'，但同一编号出现了两种细节。':'刚才的 '+name(conflict.id)+' 出现过两种细节。')+
+        '只凭编号无法判断操作是否还合适。请对照下面两处局部图。';
+    }
+    if(shownDetail===conflict)return;
+    shownDetail=conflict;
+    const cut=details.crop(conflict.id);
+    for(const [id,pixels] of [['detailBefore',cut.before],['detailAfter',cut.after]])
+      $(id).getContext('2d').putImageData(new ImageData(pixels,cut.width,cut.height),0,0);
+    $('detailTitle').textContent='同一个 '+name(conflict.id)+'，这里变了';
+    $('detailInfo').textContent='同一区域放大对照。变化最集中的小块里有 '+conflict.changed+
+      ' 个像素明显不同。点图回到对应时刻。光标和压缩噪声也可能触发提醒。';
+    $('detailFirstTime').textContent=clock(conflict.firstMs);
+    $('detailNowTime').textContent=clock(conflict.atMs);
+  }
   function present(){
     const data=track[pos/step],e=data?.id?events[data.index-1]:undefined;
     $('seek').max=String(Math.max(step,frontier));$('seek').value=String(pos);
@@ -843,6 +1178,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     }else if(data)text=data.status==='uncertain'?'多种画面都相似，或已达到 64 种画面的记忆上限。这次不登记，也不跨过它继续预测。':'正在等画面稳定。短暂的过渡不会单独记成一个新画面。';
     $('explain').textContent=text;
     presentFork(e);
+    presentDetail(data);
     const selected=e?$('events').children[e.index-1]:null;
     if(focus!==selected){
       focus?.setAttribute('aria-current','false');focus=selected;
@@ -856,7 +1192,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
     $('count').textContent=s.events;
     $('hits').textContent=s.hits+' / '+checked;
     $('skipped').textContent=s.edges-checked;
-    $('denominator').textContent='已分析部分共 '+s.edges+' 次连续转场。未预测不计入命中分母，断点不连算。';
+    $('denominator').textContent='已分析 '+s.edges+' 次连续转场。只按编号计分，未预测不进分母。'+detailConflicts.length+' 个编号出现过明显细节变化。';
     $('progress').textContent= '已分析 '+clock(frontier>=0&&frontier===last?span:Math.max(0,frontier))+'　·　'+s.states+' 种画面　·　'+s.breaks+' 处中断';
   }
   async function jump(t){
@@ -900,9 +1236,21 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
             if(fork)branches.push(fork);
             byEvent.push({known:watch.peek(),fresh:fork,latest:branches.at(-1)});
             events.push(row.event);item(row.event);
+            if(row.event.from===null)contextIds=[];
+            contextIds.unshift(row.id);
+            if(contextIds.length>3)contextIds.pop();
+          }
+          let stop;
+          if(row.id!==null){
+            const found=details.observe({id:row.id,atMs:at,rgba:ctx.getImageData(0,0,960,540).data});
+            if(found)detailConflicts.push(found);
+            for(const id of contextIds){stop=details.conflict(id);if(stop)break;}
           }
           counts[row.status]++;
-          track.push({index:events.length,id:row.id,status:row.status});
+          // Freeze the evidence available NOW. A later contradiction cannot
+          // be visible during a seek to an earlier part of the same hold.
+          track.push({index:events.length,id:row.id,status:row.status,blocked:!!stop,
+            detail:stop||detailConflicts.at(-1)});
           frontier=at;
         }
         if(!fast||start-update>=80){
@@ -913,7 +1261,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
         if(!fast&&at<=last)await new Promise(res=>setTimeout(res,Math.max(0,step-(performance.now()-start))));
         if(g!==generation)return;
       }
-      const miss=events.find(e=>e.verdict==='miss');
+      const miss=(source==='detail'&&detailConflicts[0])||events.find(e=>e.verdict==='miss');
       if(prime&&miss){
         if(!await frame(miss.atMs,g)||g!==generation)return;
         pos=miss.atMs;
@@ -929,6 +1277,12 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
   };
   $('scan').onclick=()=>run(true);
   $('demo').onclick=()=>open(null);
+  $('detailDemo').onclick=()=>open(null,true,'detail');
+  $('detailFirst').onclick=()=>{if(shownDetail)jump(shownDetail.firstMs);};
+  $('detailNow').onclick=()=>{if(shownDetail)jump(shownDetail.atMs);};
+  $('detailNext').onclick=()=>{
+    if(detailConflicts.length)jump((detailConflicts.find(e=>e.atMs>pos)||detailConflicts[0]).atMs);
+  };
   $('reset').onclick=reset;
   $('seek').oninput=()=>jump(Number($('seek').value));
   $('miss').onclick=()=>{
@@ -947,14 +1301,14 @@ if(typeof module!=='undefined'&&module.exports)module.exports={drawReplayDemo};
   $('download').onclick=()=>{
     if(active()||frontier<0)return;
     const result={schema:'reflexloop-observation-v1',source,sampleMs:step,throughMs:frontier,
-      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events,branches};
+      complete:frontier===last,totals:seq.totals(),sampleCounts:counts,events,branches,detailConflicts};
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
     link.download='reflexloop-observations.json';link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),3000);
   };
   window.addEventListener('pagehide',()=>{cancel();unload();});
-  void open(null,true);
+  void open(null,true,location.hash==='#detail'||document.body.dataset.initial==='detail'?'detail':'demo');
 })();
 </script>
 </body></html>

@@ -97,6 +97,23 @@ section.tape{margin:25px 0 22px}
 #branchActual{color:var(--ink);background:var(--pink)}
 #forkLinks button[aria-current=true]{box-shadow:inset 0 -3px var(--ink)}
 #future[data-stop=true]{color:var(--ink);background:var(--pink);padding:2px 6px;font:600 .98rem var(--sans)}
+#detailDemo{min-height:34px;font-size:.85rem;padding:6px 12px}
+#detailDemo[aria-pressed=true]{background:var(--ink);color:white}
+.frame{position:relative}
+#detailMark{position:absolute;pointer-events:none;border:2px solid var(--pink);background:transparent;outline:1px solid #111;width:4.6%;height:7.5%;box-sizing:border-box}
+#detailPanel[hidden]{display:none}
+#detailPanel{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(335px,1fr);align-items:center;gap:32px;border-top:2px solid var(--ink);padding:15px 0}
+.crops{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:0}
+.crops button{flex-direction:column;padding:0;min-width:0;gap:0;border:0}
+.crops span{display:flex;justify-content:space-between;gap:5px;width:100%;padding:4px 10px;background:var(--tint);align-items:center;font-size:.875rem}
+.crops span b{font:600 .84375rem var(--mono)}
+#detailNow span{background:var(--pink)}
+.crops canvas{aspect-ratio:3/1;image-rendering:pixelated}
+#detailPanel h2{font-size:1.125rem;line-height:1.35}
+#detailInfo{font-size:.92rem;line-height:1.65;margin-top:7px;color:var(--mute)}
+@media(max-width:1020px){#detailPanel{grid-template-columns:minmax(0,1.65fr) minmax(310px,1fr);gap:24px}}
+@media(max-width:830px){#detailPanel{grid-template-columns:1fr;gap:10px}.crops{order:2}}
+@media(max-width:520px){.crops{gap:6px}.crops span,.crops span b{font-size:.75rem}.crops span{padding:5px 4px;flex-wrap:wrap;gap:2px}#detailPanel h2{font-size:1rem}}
 @media(max-width:900px){#fork{grid-template-columns:1fr}#forkLinks button{padding:7px 9px;font-size:.8125rem;gap:5px}}
 @media(max-width:480px){#forkLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#forkLinks button{flex-direction:column;padding:7px 3px}}
 @media(max-width:410px){.follow{flex-wrap:wrap}.follow span{font-size:.875rem}#future[data-stop=true]{white-space:nowrap;font-size:.875rem}#availability{font-size:.75rem}}
@@ -118,10 +135,10 @@ footer{border-top:1px solid var(--rule);padding:18px 0 28px;font-size:.8125rem;f
 <button id="demo">内置示例</button><button id="download" disabled>导出记录</button>
 </nav></header>
 <main>
-<div class="heading"><h1>能猜到下一幕吗？</h1><p>先记下预测，等下一幕稳定后核对。录像只在本机读取。</p></div>
+<div class="heading"><h1 id="question">能猜到下一幕吗？</h1><p id="guideLine">先记下预测，等下一幕稳定后核对。录像只在本机读取。</p><button type="button" id="detailDemo" aria-pressed="false">看结算示例</button></div>
 <div class="desk">
 <section aria-label="画面与进度"><div class="head"><b id="source">内置示例 · 音轨编辑器</b><span id="clock">00:00.0 / 00:30.0</span></div>
-<canvas id="preview" width="960" height="540" aria-label="离线录像当前帧，仅供观察"></canvas>
+<div class="frame"><canvas id="preview" width="960" height="540" aria-label="离线录像当前帧，仅供观察"></canvas><div id="detailMark" hidden aria-hidden="true"></div></div>
 <input id="seek" aria-label="查看已分析的时间点" type="range" min="0" max="30000" step="100" value="0">
 <div class="transport"><button id="play" class="dark">播放</button><button id="reset">从头开始</button><button id="scan">分析到结尾</button></div>
 </section>
@@ -135,20 +152,27 @@ footer{border-top:1px solid var(--rule);padding:18px 0 28px;font-size:.8125rem;f
 </div>
 <div role="status" id="notice" hidden></div>
 <section class="tape" aria-label="稳定事件时间线">
+<section id="detailPanel" hidden aria-label="同一编号的细节变化">
+<div class="crops">
+<button id="detailFirst" type="button"><span>首次出现<b id="detailFirstTime"></b></span><canvas id="detailBefore" width="168" height="56" aria-label="原来的局部图"></canvas></button>
+<button id="detailNow" type="button"><span>首次变化<b id="detailNowTime"></b></span><canvas id="detailAfter" width="168" height="56" aria-label="变化后的局部图"></canvas></button>
+</div>
+<div><h2 id="detailTitle"></h2><p id="detailInfo"></p></div>
+</section>
 <section id="fork" hidden aria-label="截至当前时刻的分岔">
 <div><h2 id="forkTitle"></h2><p id="forkDetail"></p></div>
 <div id="forkLinks"><button id="branchPrior">查看上一次</button><button id="branchActual">查看变化</button></div>
 </section>
-<div class="head"><h2>逐幕回看</h2><div class="jump-tools"><button id="branchNext" disabled>下一处分岔</button><button id="miss" disabled>下一处猜错</button></div></div>
+<div class="head"><h2>逐幕回看</h2><div class="jump-tools"><button id="detailNext" disabled>下一处细节</button><button id="branchNext" disabled>下一处分岔</button><button id="miss" disabled>下一处猜错</button></div></div>
 <div id="events" aria-label="按事件定位"></div>
-<div class="lane"><p class="subtle">相同编号表示画面相似。✓ 命中　× 猜错　· 未预测。时间为稳定确认时刻。</p><span id="progress" class="subtle" aria-live="off"></span></div>
+<div class="lane"><p class="subtle">✓ 编号命中　× 编号猜错　· 未预测。即使编号命中，局部也可能改变。</p><span id="progress" class="subtle" aria-live="off"></span></div>
 <canvas id="coverage" width="1400" height="9" aria-label="已分析时段内每个采样点的识别状态"></canvas>
 <div class="coverage-key"><b>已编号</b><b>等待稳定</b><b>无法区分</b><span id="availability"></span></div>
 </section>
 <details><summary>怎么读结果？哪些变化可能漏掉？</summary>
 <div class="guide"><div><b>01　先等画面稳定</b><p>每 100 毫秒取一帧，连续四帧与起始帧接近才登记。比较 128 × 72 缩略图的整体和局部颜色。小字、细小图标和两帧之间的瞬间变化仍可能丢失。下方细条覆盖已分析的部分，灰色包含动画和等待确认的时间。</p></div>
 <div><b>02　按过去的走向预测</b><p>优先看最近两幕。相同上下文至少两次指向同一画面且没有分歧才预测。转场太长或画面身份不确定就断开。回看只读当时的记录，不重新计分。</p></div>
-<div><b>03　只观察，不接管</b><p>可选浏览器支持的本地 MP4、WebM 或 MOV。静音、无上传、无桌面输入。编号不代表按钮可用或任务正确。导出只含时间、编号、预测和统计，不保存文件名和画面。</p></div></div>
+<div><b>03　再核对细节</b><p>在 960 × 540 预览里，将每个已编号的采样点和这个编号第一次出现时对照。记录首次明显差异，可能来自数字、光标或压缩噪声。导出含差异区域的位置和时间，不含文件名、图像或文字。只观察，不操作。</p></div></div>
 </details>
 </main>
 <footer><span>ReflexLoop　/　离线录像观察器</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
