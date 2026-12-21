@@ -5,11 +5,17 @@
 // DeepSeek Harness session, see README.md. No model is started on import.
 const {attachVisionDriver}=require('./agent-driver.cjs');
 function createVisionRouter(config={}){
-  const policy=require('./vision-router.cjs').options(config);
-  return connect(config,false,policy);
+  const {settings,policy}=require('./vision-router.cjs').options(config);
+  return connect(settings,false,policy);
 }
-function connectVision(options){return connect(options,false);}
-async function openStoredVision(options){return connect(options,true);}
+function connectVision(options){
+  if(options?.review!==undefined)throw Error('review-requires-router');
+  return connect(options,false);
+}
+async function openStoredVision(options){
+  if(options?.review!==undefined)throw Error('review-requires-router');
+  return connect(options,true);
+}
 function connect({host,goal,vision,verifyLocal,factorLimit=12,auditEvery=8,sceneLimit=1,reorder=false,auto=false,bindings=false,
   shadowMatches=2,memory,visualMatch=false,visualProfiles,adaptive=false,direct=false,measure=false,checkOutcome}={},persist,router){
   if(!router&&(typeof goal!=='string'||!goal.trim()||goal.length>1000)||
@@ -20,6 +26,13 @@ function connect({host,goal,vision,verifyLocal,factorLimit=12,auditEvery=8,scene
   let decisions=0,reviews=0,localChecks=0;
   if(verifyLocal!==undefined&&typeof verifyLocal!=='function')throw Error('invalid-check');
   let waitMs=0;
+  // The reviewer always gets the same fields, whether or not the decision
+  // was local. Never expose clicks, candidates, previous frames or routes.
+  function reviewAfter({goal,after,signal}){
+    reviews++;
+    const review=()=>vision.verify({goal,after},{signal});
+    return meter?meter.phase('reviewMs',review):review();
+  }
   const driver=attachVisionDriver({
     host,factorLimit,auditEvery,sceneLimit,reorder,auto,bindings,shadowMatches,memory,goal,visualMatch,visualProfiles,adaptive,direct,checkOutcome,
     async perform({png,click,signal,taskGoal}){
@@ -33,15 +46,14 @@ function connect({host,goal,vision,verifyLocal,factorLimit=12,auditEvery=8,scene
       if(router)waitMs=performance.now()-t;
       if(choice?.op==='stop')return choice;
       const after=await click(choice);
-      // The independent reviewer receives no proposed choice or history.
-      reviews++;
-      const review=()=>vision.verify({goal:target,after},{signal});
       const u=router?performance.now():0;
-      const accepted=await (meter?meter.phase('reviewMs',review):review());
-      if(router)waitMs+=performance.now()-u;
+      const accepted=await reviewAfter({goal:target,after,signal});
+      // When review is mandatory on both paths, only decision time can
+      // be avoided. Never admit a cheap decision on a costly review alone.
+      if(router&&!router.agentReview)waitMs+=performance.now()-u;
       return accepted;
     },
-    verifyLocal:verifyLocal===undefined?undefined:async record=>{
+    verifyLocal:router?.agentReview?reviewAfter:verifyLocal===undefined?undefined:async record=>{
       localChecks++;
       return meter?meter.phase('localCheckMs',()=>verifyLocal(record)):verifyLocal(record);
     }

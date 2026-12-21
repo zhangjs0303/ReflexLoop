@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>每一步，时间花在哪？ · ReflexLoop</title>
+<style>
+:root{--paper:#fbfcf8;--ink:#151712;--grey:#53574e;--line:#777c71;--fog:#e5e8df;--lime:#dbff43;--sans:"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;--mono:Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:1rem/1.6 var(--sans);max-width:74rem;padding:0 clamp(1rem,3.2vw,2.5rem);margin:auto}
+h1,h2,p{margin:0}h1{font-size:clamp(1.68rem,3.15vw,2.7rem);line-height:1.3;letter-spacing:-.045em}
+h2{font-size:1.07rem}
+header,footer,.line,.intro,.source,.file,.pager,.amount{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+header{padding:1rem 0;border-bottom:2px solid var(--ink)}
+header b{font:800 1.4rem/1 var(--sans);letter-spacing:-.06em;color:var(--ink)}
+header span,footer,small,.meta,.amount,input,output{font:500 .83rem/1.55 var(--mono);color:var(--grey)}
+.intro{margin:1.3rem 0;align-items:flex-end}.intro p{font-size:.95rem;max-width:27rem;color:var(--grey)}
+button,input{color:var(--ink);border:1px solid var(--line);background:transparent;border-radius:0;min-width:0;min-height:40px}
+button{font:600 .94rem/1.4 var(--sans);cursor:pointer;padding:.42rem .72rem}
+button:enabled:hover{background:#edf0e9}
+button:disabled{cursor:default;opacity:.4}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.picker{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.file{border:1px solid var(--line);padding:.7rem;min-width:0}
+.file.over{outline:3px solid var(--ink);outline-offset:-3px;background:var(--lime)}
+.file .tag{display:grid;place-items:center;min-width:2.5rem;height:2.5rem;background:var(--ink);color:white;font:700 1.25rem var(--mono)}
+.file.ready .tag{background:var(--lime);color:var(--ink)}
+.file .label{margin-right:auto;min-width:0}
+.file strong{display:block;font-size:.96rem}
+.file button{flex:none}
+.file button+button{padding-inline:.52rem}
+.file small{display:block}
+.note{font-size:.87rem;color:var(--grey);margin:.72rem 0 1.2rem;overflow-wrap:anywhere}
+code{color:var(--ink);font:500 .89em var(--mono)}
+#empty{border-top:2px solid var(--ink);padding:1.2rem 0 1.7rem;display:grid;grid-template-columns:repeat(3,1fr);gap:2.4rem}
+#empty h2{margin:.25rem 0}#empty p,details p{font-size:.94rem;color:var(--grey)}
+[hidden]{display:none!important}
+.filters{display:flex;gap:.34rem;flex-wrap:wrap}
+button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+button[aria-pressed=true]:hover{color:var(--lime);background:var(--ink)}
+.line,.source,.pager,footer{flex-wrap:wrap}
+#results{border-top:2px solid var(--ink);padding-top:.8rem}
+#results h2{font-size:1.2rem}
+table{border-collapse:collapse;table-layout:fixed;width:100%;margin-top:.6rem}
+th,td{text-align:left;padding:.46rem 0;border-bottom:1px solid #dfe2d9;overflow-wrap:anywhere;vertical-align:middle}
+tr>:first-child{width:22%;font:500 .94rem var(--sans)}
+thead tr>:first-child{font:500 .83rem var(--mono);color:var(--grey)}
+thead th{border-bottom:1px solid var(--ink);font-weight:700}
+td,thead th:not(:first-child){padding-inline-start:1rem}
+tr>:nth-child(3){border-left:1px solid var(--fog)}
+td{font:600 .95rem/1.4 var(--mono);font-variant-numeric:tabular-nums}
+td small{font-size:.78rem}
+td.major{font:700 1.48rem/1.45 var(--mono);letter-spacing:-.03em}
+td.major small{display:inline-block;margin-left:.55rem}
+tr.head th,tr.head td{border-top:1px solid var(--line);border-bottom:0;padding-top:1rem}
+tr.head th{font-weight:700}
+.amount{font-size:.84rem;line-height:1.3;color:var(--ink);flex-wrap:wrap;gap:.12rem}
+.track{height:.43rem;background:var(--fog);margin-top:.32rem}
+.track span{display:block;height:100%;background:var(--ink)}
+.hot .track span{background:var(--lime);outline:1px solid var(--ink);outline-offset:-1px}
+.hot .amount{font-weight:700}
+#scope{margin:.5rem 0 .25rem}
+.source{margin-top:1.1rem;border-top:2px solid var(--ink);padding-top:.9rem}
+.pager input{max-width:5rem;text-align:center}
+.pager .step{font-size:.88rem}
+footer{padding:.75rem 0 1.3rem;gap:.25rem}
+details{border-block:1px solid var(--line);margin-top:1rem}
+summary{cursor:pointer;font-weight:600;padding:.7rem 0}
+details p{margin-bottom:.7rem}
+@media(max-width:940px){.intro{align-items:start;flex-direction:column}.intro p{max-width:none}.file{flex-wrap:wrap}.file .label{flex:1 0 64%}.file button{flex:1}.file button+button{flex:0 0 auto}}
+@media(max-width:660px){.picker,#empty{grid-template-columns:1fr;gap:.55rem}.file{padding:.4rem;gap:.38rem}.file .label{flex:1 1 7rem}.file button{flex:0 0 auto;padding-inline:.5rem}
+  .file .tag{min-width:2.05rem;height:2.5rem}.file strong,.file button,button{font-size:.86rem}
+  header span,.meta,footer,small,thead tr>:first-child,td small{font-size:.74rem}
+  .intro{margin:1rem 0;gap:.4rem}.intro p,#empty p,details p{font-size:.9rem}.note{font-size:.83rem}
+  #empty{gap:1.25rem}#empty h2{font-size:1rem}
+  tr>:first-child{width:26%;font-size:.84rem}td,thead th:not(:first-child){padding-inline-start:.47rem;padding-inline-end:.16rem}
+  td.major{font-size:1.02rem}td.major small{display:block;margin:0}
+  .amount{font-size:.77rem}td{font-size:.81rem}
+  .filters{gap:.3rem}.filters button{padding:.3rem .45rem;font-size:.8rem}
+  .pager{gap:.34rem}.pager input{width:4rem}
+}
+</style>
+</head>
+<body>
+<header><b>ReflexLoop</b><span>Computer Use　/　耗时检查</span></header>
+<main>
+<section class="intro"><h1>每一步，时间花在哪？</h1><p>导入一份本地记录，查看从截图到第一次尝试点击等了多久。再加一份，逐项对照代理决策、实际操作与检查结果的时间。</p></section>
+<section class="picker" aria-label="本机文件">
+<div class="file" id="A"><span class="tag">A</span><div class="label" role="status"><strong>导入记录</strong><small>可拖入 JSON 文件</small></div>
+<input type="file" hidden accept=".json,application/json" aria-label="记录 A"><button class="open" aria-label="选择记录 A">选择文件</button><button class="clear" aria-label="移除记录 A" hidden>移除</button></div>
+<div class="file" id="B"><span class="tag">B</span><div class="label" role="status"><strong>并排对照</strong><small>第二份可留空</small></div>
+<input type="file" hidden accept=".json,application/json" aria-label="记录 B"><button class="open" aria-label="选择记录 B">选择文件</button><button class="clear" aria-label="移除记录 B" hidden>移除</button></div>
+</section>
+<p class="note">工程包的 <code>TIMING.json</code> 记录后台浏览器中的离线操作。决策与复核耗时来自脚本，不能用来估计在线模型速度。</p>
+<section id="empty" aria-label="读图提示">
+<div><small>01　/　等了多久</small><h2>第一次尝试输入</h2><p>从这一步开始，到把点击交给宿主执行。没有尝试输入的步骤会单独计数。</p></div>
+<div><small>02　/　在哪等</small><h2>分开看八个阶段</h2><p>分开看取图、决策、执行与核验的耗时。按代理、本地或未完成筛选，也可以逐步查看。</p></div>
+<div><small>03　/　做完了吗</small><h2>核对结果和遗漏</h2><p>先看实际完成的步数和仍待处理的输入。两份记录的任务、起点和核验要求需要另行核实。</p></div>
+</section>
+<section id="results" hidden>
+<div class="line"><h2>查看记录</h2><div class="filters" role="group" aria-label="范围">
+<button data-view="all">全部</button><button data-view="agent">代理选择</button><button data-view="local">本地选择</button><button data-view="unfinished">未完成</button><button data-view="step">逐步</button>
+</div></div>
+<div id="scope" class="pager" hidden><button id="prev">← 上一步</button><label>第 <input id="idx" type="number" min="1" step="1" value="1" aria-label="步骤编号"> 步</label><button id="next">下一步 →</button></div>
+<table aria-label="当前范围耗时与执行情况"><thead id="heads"></thead><tbody id="body"></tbody></table>
+<p class="note">横条长度表示该阶段占当前列累计耗时的比例。高亮表示这一列占时最长的阶段。提交点击前的等待从该步起点算到发出点击请求，已包含在耗时内。两列按各自的记录顺序显示，步骤编号相同也可能对应不同任务。</p>
+</section>
+<details><summary>数据格式和计时口径</summary>
+<p>导入 <code>turn.timing</code> 组成的 JSON 数组。每份限 8 MiB，1 到 10,000 步。仅接受规定字段，请勿导入截图、凭据或带私有信息的完整操作日志。</p>
+<p>步骤用时相加包含未完成步骤，不含启动、关闭和步骤之间的空档。第一次尝试输入的中位数只统计有点击尝试的步骤，实际点击成功与否还需看结果。代理等待是决策与代理复核的合计。</p>
+<p>“本地选择”表示落点由本地决定。点击后仍可能调用代理看图复核。完成情况只统计通过检查的步骤，代理调用次数和等待时间也包含未通过或被打断的复核。</p>
+<p>执行时间覆盖宿主收到动作到返回结果。业务核验检查任务要求，最终读回则检查结果画面是否稳定。其他时间含处理截图、匹配、学习与调用开销。数据保留原精度计算，页面以毫秒显示。</p>
+<p>返回时仍在处理的宿主操作可能在计时结束后继续，所需时间未计入。它可能由超时或取消引起，仅凭这组字段无法断定原因。未完成包括待检查、交还控制与停手，不能当作已完成样本。</p>
+</details>
+</main>
+<footer><span>仅在当前页面读取，不上传、不持久保存。</span><span>关闭页面或移除记录即可清空。</span></footer>
+<script>
+'use strict';
+const phases={captureMs:'初次取图',decisionMs:'代理决策',actMs:'宿主执行',reviewMs:'代理复核',localCheckMs:'本地检查',outcomeMs:'业务核验',receiptMs:'最终读回',otherMs:'其他处理'};
+const phaseKeys=Object.keys(phases),counts=['decisions','reviews','localChecks','outcomeChecks'];
+const keys=['elapsedMs',...phaseKeys,'dispatchMs',...counts,'attempted','pendingHost','route','status'];
+const statuses={selected:'完成',inspect:'待检查',handoff:'交还控制',stopped:'停手'};
+const routes={agent:'原代理',local:'本地',none:'未分派'};
+const maxBytes=8*1024*1024,maxRows=10000;
+const validTime=v=>Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER;
+const invalid=()=>{throw Error('invalid');};
+function decode(text){
+  if(typeof text!=='string'||text.length>maxBytes||(/[^\x00-\x7F]/.test(text)&&new TextEncoder().encode(text).length>maxBytes))invalid();
+  const list=JSON.parse(text);
+  if(!Array.isArray(list)||!list.length||list.length>maxRows)invalid();
+  // Only protocol field names and closed enums may be strings. No permitted
+  // name or value contains a colon. Count delimiters before accepting a
+  // parsed record, so a duplicate member cannot silently replace a field.
+  let n=0;
+  for(let i=0;i<text.length;i++)if(text[i]===':')n++;
+  if(n!==list.length*keys.length)invalid();
+  let total=0;
+  for(const row of list){
+    if(!row||Array.isArray(row)||typeof row!=='object'||Object.keys(row).length!==keys.length||
+       !keys.every(k=>Object.hasOwn(row,k)))invalid();
+    if(!validTime(row.elapsedMs)||!validTime(total+=row.elapsedMs)||
+       !phaseKeys.every(k=>validTime(row[k]))||
+       Math.abs(phaseKeys.reduce((a,k)=>a+row[k],0)-row.elapsedMs)>1e-5||
+       !counts.every(k=>row[k]===0||row[k]===1)||
+       typeof row.attempted!=='boolean'||typeof row.pendingHost!=='boolean'||
+       typeof row.route!=='string'||!Object.hasOwn(routes,row.route)||
+       typeof row.status!=='string'||!Object.hasOwn(statuses,row.status)||
+       (row.attempted?(!validTime(row.dispatchMs)||row.dispatchMs>row.elapsedMs):row.dispatchMs!==null)||
+       (row.status==='selected'&&(!row.attempted||row.pendingHost||!(row.reviews||row.localChecks)))||
+       (row.route==='none'&&row.attempted)||
+       (row.route!=='agent'&&row.decisions)||
+       (row.route!=='local'&&row.localChecks)||
+       // A local decision may be checked by the agent instead of a local
+       // verifier. The independent business check remains a separate phase.
+       (row.reviews&&(row.localChecks||(row.route!=='local'&&!row.decisions)))||
+       (row.outcomeChecks&&!(row.reviews||row.localChecks))||
+       (!row.attempted&&(row.reviews||row.localChecks||row.actMs||row.receiptMs))||
+       (row.attempted&&(row.dispatchMs+1e-5<row.captureMs+row.decisionMs||
+          row.dispatchMs+row.actMs+row.reviewMs+row.localCheckMs+row.outcomeMs+row.receiptMs>row.elapsedMs+1e-5))||
+       (!row.decisions&&row.decisionMs)||(!row.reviews&&row.reviewMs)||
+       (!row.localChecks&&row.localCheckMs)||(!row.outcomeChecks&&row.outcomeMs))invalid();
+  }
+  return list;
+}
+function summarize(rows){
+  if(!rows.length)return null;
+  const sums={};
+  for(const k of [...phaseKeys,...counts,'elapsedMs'])sums[k]=rows.reduce((a,r)=>a+r[k],0);
+  const dispatch=rows.filter(r=>r.attempted).map(r=>r.dispatchMs).sort((a,b)=>a-b);
+  const n=dispatch.length;
+  return {...sums,n:rows.length,attempted:n,
+    median:n?(dispatch[(n-1)>>1]+dispatch[n>>1])/2:null,
+    slow:sums.decisionMs+sums.reviewMs,
+    peak:Math.max(...phaseKeys.map(k=>sums[k])),
+    completed:rows.filter(r=>r.status==='selected').length,
+    local:rows.filter(r=>r.status==='selected'&&r.route==='local').length,
+    localReviewed:rows.filter(r=>r.status==='selected'&&r.route==='local'&&r.reviews).length,
+    inspect:rows.filter(r=>r.status==='inspect').length,
+    handoff:rows.filter(r=>r.status==='handoff').length,
+    stopped:rows.filter(r=>r.status==='stopped').length,
+    pending:rows.filter(r=>r.pendingHost).length};
+}
+const id=k=>document.getElementById(k);
+const make=(tag,label)=>{const node=document.createElement(tag);if(label!==undefined)node.textContent=label;return node;};
+function time(ms){
+  if(ms===null)return '—';
+  if(ms>0&&ms<.001)return '<0.001';
+  return ms.toLocaleString('zh-CN',{maximumFractionDigits:3});
+}
+const files={A:null,B:null};
+let view='all',index=1;
+const filters=[...document.querySelectorAll('[data-view]')];
+function show(){
+  const slots=Object.keys(files).filter(k=>files[k]);
+  const empty=!slots.length;
+  id('empty').hidden=!empty;
+  id('results').hidden=empty;
+  id('body').replaceChildren();id('heads').replaceChildren();
+  if(empty)return;
+  const step=view==='step';
+  const size=Math.max(...slots.map(k=>files[k].length));
+  index=Math.min(index,size);
+  id('scope').hidden=!step;
+  id('idx').max=size;id('idx').value=index;
+  id('prev').disabled=index===1;id('next').disabled=index===size;
+  for(const b of filters)b.setAttribute('aria-pressed',String(b.dataset.view===view));
+  const selections=slots.map(k=>step?files[k].slice(index-1,index):
+    files[k].filter(r=>view==='all'||(view==='unfinished'?r.status!=='selected':r.route===view)));
+  const totals=selections.map(summarize);
+  const header=make('tr');header.append(make('th','单位 · 毫秒'));
+  slots.forEach((k,i)=>{
+    const rows=selections[i];
+    const hint=!rows.length?'无对应步骤':step?routes[rows[0].route]+' · '+statuses[rows[0].status]:rows.length+' 步';
+    header.append(make('th',k+'　'+hint));
+  });
+  id('heads').append(header);
+  function row(title,render,style=''){
+    const tr=make('tr');tr.className=style;
+    const th=make('th',title);th.scope='row';tr.append(th);
+    for(const s of totals){
+      const cell=make('td');
+      if(!s)cell.textContent='—';
+      else render(s,cell);
+      tr.append(cell);
+    }
+    id('body').append(tr);
+  }
+  const item=(title,fn)=>row(title,(s,cell)=>{cell.textContent=fn(s);});
+  row('步骤累计耗时',(s,cell)=>{cell.className='major';cell.textContent=time(s.elapsedMs);
+    if(!step)cell.append(make('small','每步均值 '+time(s.elapsedMs/s.n)));});
+  item('等待原代理',s=>time(s.slow));
+  row(step?'提交点击前的等待':'提交点击前的等待中位数',(s,cell)=>{cell.textContent=time(s.median);
+    cell.append(make('small','　'+s.attempted+' 次尝试，'+(s.n-s.attempted)+' 步未输入'));});
+  item('完成情况',s=>s.completed+' 完成　'+(s.n-s.completed)+' 未完成');
+  item('本地选择并完成',s=>s.local+' 步　其中 '+s.localReviewed+' 步由代理复核');
+  item('未完成明细',s=>s.inspect+' 待检查　'+s.handoff+' 交还　'+s.stopped+' 停手');
+  item('返回时仍在处理',s=>s.pending+' 步');
+  row('分阶段耗时',(s,cell)=>cell.append(make('small','累计耗时 / 占比')),'head');
+  for(const key of phaseKeys)row(phases[key],(s,cell)=>{
+    const p=s.elapsedMs>0?Math.min(1,s[key]/s.elapsedMs):0;
+    if(s.peak>0&&s[key]===s.peak)cell.className='hot';
+    const text=make('div'),track=make('div'),fill=make('span');
+    text.className='amount';text.append(make('b',time(s[key])),make('small',s.elapsedMs===0?'—':(p*100).toFixed(1)+'%'));
+    track.className='track';fill.style.width=p*100+'%';track.append(fill);
+    cell.append(text,track);
+  });
+  item('代理调用',s=>s.decisions+' 次决策　'+s.reviews+' 次复核');
+  item('额外检查',s=>s.localChecks+' 次本地检查　'+s.outcomeChecks+' 次业务核验');
+}
+for(const b of filters)b.onclick=()=>{view=b.dataset.view;show();};
+id('prev').onclick=()=>{index=Math.max(1,index-1);show();};
+id('next').onclick=()=>{index++;show();};
+id('idx').onchange=e=>{const value=e.target.valueAsNumber;if(Number.isInteger(value)&&value>0)index=value;show();};
+for(const slot of ['A','B']){
+  const box=id(slot),input=box.querySelector('input'),open=box.querySelector('.open'),clear=box.querySelector('.clear');
+  const label=box.querySelector('strong'),hint=box.querySelector('small');
+  const empty=[label.textContent,hint.textContent];
+  let generation=0;
+  function reset(){
+    generation++;files[slot]=null;input.value='';clear.hidden=true;
+    open.textContent='选择文件';box.classList.remove('ready','over');
+    [label.textContent,hint.textContent]=empty;
+    view='all';index=1;show();
+  }
+  async function load(list){
+    const file=list.length===1?list[0]:null;
+    reset();
+    const current=generation;
+    const reject=reason=>{label.textContent='未导入';hint.textContent=reason;};
+    if(!file)return reject('一次只选一个文件');
+    if(!file.size||file.size>maxBytes)return reject('文件超出大小限制或为空');
+    label.textContent='正在读取';hint.textContent='仅在本页处理';clear.hidden=false;
+    try{
+      const text=await file.text();
+      if(current!==generation)return;
+      const records=decode(text);
+      files[slot]=records;
+      label.textContent=records.length+' 步';hint.textContent='已校验计时格式';
+      open.textContent='替换';box.classList.add('ready');show();
+    }catch{
+      if(current!==generation)return;
+      reset();reject('请检查计时字段、数值与步数');
+    }
+  }
+  // Packaged walkthrough only. No file reads, network or persistent storage.
+  const sample=null;
+  if(slot==='A'&&sample){
+    files.A=decode(JSON.stringify(sample));
+    label.textContent=files.A.length+' 步 · 离线示例';hint.textContent='脚本决策，实际点击';
+    open.textContent='替换';clear.hidden=false;box.classList.add('ready');show();
+  }
+  open.onclick=()=>input.click();
+  clear.onclick=reset;
+  input.onchange=()=>load([...input.files]);
+  box.ondragover=e=>{e.preventDefault();box.classList.add('over');};
+  box.ondragleave=()=>box.classList.remove('over');
+  box.ondrop=e=>{e.preventDefault();box.classList.remove('over');load([...e.dataTransfer.files]);};
+}
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>e.preventDefault());
+</script>
+</body>
+</html>

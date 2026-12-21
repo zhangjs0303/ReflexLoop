@@ -1,4 +1,4 @@
-# ReflexLoop Vision 1.0.0
+# ReflexLoop Vision 1.1.0
 
 给已有的视觉代理接一个本地操作记忆。首次遇到陌生画面，调用原代理选一次，再单独核验。相同规律在变化的画面上经受验证后，可以跳过部分决策和复核调用。程序保留可撤销选择的经验，不改模型权重。它不能自己判断任意桌面动作有何业务后果。
 
@@ -12,10 +12,41 @@ npm install --offline --ignore-scripts --no-audit --no-fund ./ReflexLoop/vision
 也可直接在仓库的 vision 目录执行 `node demo-router.cjs replay.html`，离线查看同一画面下两种指令的选择。演示和测试仅在仓库提供。要分发精简包，在 vision 中执行 `npm pack --offline`，再把生成的文件放到使用方的项目目录安装。
 
 ~~~sh
-npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.0.0.tgz
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.1.0.tgz
 ~~~
 
-## 多个目标共用一个视觉代理
+## 应用没有现成的结果判断函数
+
+如果现有代理能从操作后截图独立判断目标是否达成，可以让它保留每一次复核。运行 `node demo-reviewed.cjs` 可查看两条路径的实际脚本调用次数。以下是接到已有宿主的代码。host 提供独占、可撤销的截图和输入，vision 提供 decide 和 verify，具体签名见下文。
+
+~~~js
+const {createVisionRouter} = require('reflexloop-vision')
+
+function attachReviewed(host, vision, direct = false) {
+  const router = createVisionRouter({host, vision, review:'agent', direct, measure:true})
+  return {
+    async run(scope, goal, signal) {
+      const turn = await router.run({scope, goal, allowLocal:!direct, signal})
+      return {turn, counts:router.counts(), timing:router.timing()}
+    },
+    forget: () => router.forget()
+  }
+}
+~~~
+
+一个实例处理同一宿主后续的工作。只有 `turn.status === 'selected'` 且没有待处理输入时才能按应用流程继续。未授权本地选择的步骤传 `allowLocal:false`。复核失败时检查实际界面，禁止重新点击。若结果必须依赖截图外的信息，请补充独立的 checkOutcome 或退出。
+
+| 接法 | 谁决定点击位置 | 谁核对结果 |
+| --- | --- | --- |
+| review:'agent', direct:true | 原代理 | 原代理 |
+| review:'agent' | 证据充分时本地选择，否则原代理 | 始终由原代理复核 |
+| 下方的本地核验接法 | 证据充分时本地选择，否则原代理 | 各自核验，另由应用统一检查结果 |
+
+使用 review:'agent' 不传 verifyLocal。可选 checkOutcome 在代理复核通过后运行。代理的 verify 只接收本步目标和结果截图，使用单独的复核上下文。它也可能判断错误。两条路径都要计入复核耗时，minAgentMs 只比较首次决策时间。direct:true 要求每次禁止本地输入，且不接受学习参数。未明确启用代理复核时仍遵循本地核验配置。connectVision 和 openStoredVision 不接受此选项。
+
+在仓库目录运行 `node demo-reviewed.cjs` 可见 12 次操作。两个脚本教师流程各复核 12 次，允许本地选择的流程少做 3 次决策。这个例子只核对调用计数。localCompleted 表示本地选择成功次数，保留代理复核时每次仍会调用模型。
+
+## 多个目标共用一个视觉代理，应用自行核验
 
 应用决定此刻要做什么，代理决定在屏幕上点哪里。例如今天按发件人选，下一条按收件人选。同一张图也会有不同的正确动作。请使用稳定的指令正文，区分大小写，业务数据留在画面内。不要把网页文字直接当成授权指令。
 
@@ -42,7 +73,7 @@ async function handleOne(router, scope, goal, signal) {
 
 以上 app 是应用需要实现的两个检查函数。前者核对点击后的可见变化，后者按当前任务独立判断选得对不对。两者都必须提供，成功返回 true。使用同一 router 处理后续工作。没有本地授权时省略 allowLocal，原代理仍会执行并提供经核验的示例。
 
-- 新目标首次由原代理处理。决策和复核总耗时达到 minAgentMs 才保留第一次成功记录。默认门槛为 0 毫秒。待复用记录最多 8 份，前后截图合计上限 16 MiB。这个限制只适用于首次记录。
+- 新目标首次由原代理处理。上述本地核验模式下，决策和复核总耗时达到 minAgentMs 才保留第一次成功记录。默认门槛为 0 毫秒。待复用记录最多 8 份，前后截图合计上限 16 MiB。这个限制只适用于首次记录。
 - 从第二次开始为目标单独学习。capacity 为 1–4，默认保留两个活跃目标。routing() 给出活跃数、等待数、保留字节和淘汰次数。promotions 表示开始学习的次数，是否已本地执行看每步 route。forget() 在输入结束后清空学习状态。多目标目前不落盘。
 - 队列用 router.follow({scope,next,signal,maxSteps,timeoutMs})。next({signal}) 在结束时返回 null，有任务时返回 {goal,notice:{id,version,allowLocal}}。通用宿主负责把通知与实际任务绑定。下方的单目标 notice 不可直接用于多目标网页。
 

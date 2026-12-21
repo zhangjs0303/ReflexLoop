@@ -12,18 +12,40 @@ function split(raw){
      validGoal(p.goal.value))return {goal:p.goal.value,notice:p.notice.value};
 }
 function options(config){
-  const {capacity=2,minAgentMs=0,checkOutcome,verifyLocal,shadowMatches=2,auditEvery=8}=config;
-  if(Object.keys(config).some(k=>!['host','vision','checkOutcome','verifyLocal','measure',
-    'capacity','minAgentMs','shadowMatches','auditEvery'].includes(k))||
-    typeof checkOutcome!=='function'||typeof verifyLocal!=='function'||
+  // A review policy controls whether another model call is allowed. Take it
+  // from explicit own data properties, never from a prototype or getter.
+  const invalid=()=>{throw Error('invalid-router-options');};
+  if(!config||typeof config!=='object'||isProxy(config))invalid();
+  const props=Object.getOwnPropertyDescriptors(config);
+  const tuning=['capacity','minAgentMs','shadowMatches','auditEvery'];
+  const allowed=['host','vision','checkOutcome','verifyLocal','measure','review','direct',...tuning];
+  if(Reflect.ownKeys(props).some(k=>!allowed.includes(k)||!props[k].enumerable||
+      !Object.hasOwn(props[k],'value')))invalid();
+  const settings=Object.assign(Object.create(null),config);
+  const {capacity=2,minAgentMs=0,checkOutcome,verifyLocal,shadowMatches=2,auditEvery=8,
+    review,direct=false}=settings;
+  const agentReview=review==='agent';
+  if((review!==undefined&&!agentReview)||typeof direct!=='boolean'||
+    (direct&&(!agentReview||tuning.some(k=>Object.hasOwn(settings,k))))||
+    (checkOutcome!==undefined&&typeof checkOutcome!=='function')||
+    (agentReview?Object.hasOwn(settings,'verifyLocal'):
+      typeof checkOutcome!=='function'||typeof verifyLocal!=='function')||
     !Number.isInteger(capacity)||capacity<1||capacity>4||
     !Number.isFinite(minAgentMs)||minAgentMs<0||minAgentMs>1800000||
     !Number.isInteger(shadowMatches)||shadowMatches<2||shadowMatches>16||
-    !Number.isInteger(auditEvery)||auditEvery<2||auditEvery>64)throw Error('invalid-router-options');
-  return {capacity,minAgentMs,shadowMatches,auditEvery};
+    !Number.isInteger(auditEvery)||auditEvery<2||auditEvery>64)invalid();
+  return {settings,policy:{capacity,minAgentMs,shadowMatches,auditEvery,agentReview,direct}};
 }
 const capBytes=16*1024*1024;
-function createGoalMemory({capacity,minAgentMs,shadowMatches,auditEvery,agentWait}){
+function createGoalMemory({capacity,minAgentMs,shadowMatches,auditEvery,agentWait,direct}){
+  if(direct){
+    // Same host lock, single-use versions, action and reviewer, no learner
+    // or seed buffers. Every goal uses the direct path.
+    const loop=createAgentLoop({direct:true});
+    const empty=Object.freeze({capacity:0,activeGoals:0,waitingGoals:0,retainedSeedBytes:0,
+      promotions:0,evictions:0,bypassed:0});
+    return {run:loop.run,discardViews:loop.discardViews,routing:()=>empty};
+  }
   const recent=new Map(),active=new Map();
   let bytes=0,promotions=0,evictions=0,bypassed=0;
   function routing(){

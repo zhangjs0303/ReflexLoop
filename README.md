@@ -1,12 +1,12 @@
-# ReflexLoop 1.0.0
+# ReflexLoop 1.1.0
 
 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
 
-**让视觉代理从自己做过的操作里学会复用。** 同一张图，目标变了，落点也该变。Vision 1.0 让已有代理决定陌生任务，在反复核验过的步骤上尝试本地选择。应用仍掌管权限和结果检查。
+**让视觉代理从自己做过的操作里学会复用。** 同一张图，目标变了，落点也该变。Vision 让已有代理决定陌生任务，在反复核验过的步骤上尝试本地选择。应用仍掌管权限和结果检查。
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
-[Vision SDK 与接入示例](vision/README.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
+[Vision SDK 与接入示例](vision/README.md) · [1.1 新功能](vision/RELEASE-1.1.md) · [1.0 变更与迁移](vision/RELEASE-1.0.md) · [可运行示例](vision/demo-router.cjs)
 
 ## 两分钟试用 · Quick start
 
@@ -21,7 +21,22 @@ node --test test/*.test.cjs
 
 打开新生成的 `replay.html`，在第六张图上切换两个目标。前五张由脚本演示。第六张本地直接选择，按上方图案选中第三行，按下方图案选中第一行。脚本只在操作后核对这两次结果。这个例子没有调用在线模型或测量提速。
 
-Open `replay.html` to inspect both choices on the same image. The offline fixture uses a scripted teacher. Its checks do not establish a speedup with a live agent. The SDK can run on a native or browser host that controls an exclusive, reversible surface. The host must supply a trusted goal, input authorization and an independent outcome check.
+Open `replay.html` to inspect both choices on the same image. The offline fixture uses a scripted teacher. Its checks do not establish a speedup with a live agent. The SDK can run on a native or browser host that controls an exclusive, reversible surface. The host must supply a trusted goal, input authorization and either an independent outcome check or a separate visual review of every click.
+
+## 1.1 · 应用没有现成的判题器时
+
+**复用点击决策，保留原代理复核。** 已有视觉代理提供 decide 和 verify 时，为 createVisionRouter 设置 `review:'agent'`。每次点击后，verify 都只得到目标和结果截图。如果目标无法从画面独立核对，应用需要另行验证业务状态。复核拒绝后停止输入，不自动重试。
+
+Run `node demo-reviewed.cjs` in the vision directory to compare the same twelve steps. The direct path makes twelve decisions and twelve reviews. With reuse enabled, the script makes nine decisions and still reviews all twelve clicks. This counts scripted callbacks only. It makes no requests to an online model.
+
+[逐步调用示例](vision/demo-reviewed.cjs) · [离线计时查看器](vision/report/timing.html)
+
+在自己的应用里启用 `measure:true` 后，可将 follow 返回的每步 timing 保存到一个新文件。在本地浏览器打开 vision/report/timing.html，导入一份或两份记录，查看哪些选择保留了代理复核。运行 `node check-timing.cjs my-timing.json` 可在终端复查。只导出时间和计数，避免把截图或任务内容交给查看器。
+
+```js
+const rows = result.steps.map(turn => turn.timing)
+require('node:fs').writeFileSync('my-timing.json', JSON.stringify(rows), {flag:'wx', mode:0o600})
+```
 
 ## 早期演示 · 0.x
 
