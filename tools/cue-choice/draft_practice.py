@@ -10,19 +10,9 @@ import time
 from playwright.async_api import async_playwright
 from reflexloop_draft import DraftSession
 
+from checklist_fixture import CASES, HIGHEST, LOWEST
+
 TITLE = "Review queue"
-HIGHEST = "Preview the highest score among eligible items"
-LOWEST = "Preview the lowest score among eligible items"
-# Reuse the filtered-maximum regression and add a goal reversal and return.
-CASES = [
-    ([9, 6, 4, 3], [0, 1, 1, 0], HIGHEST, 1),
-    ([3, 2, 8, 4], [1, 0, 0, 1], HIGHEST, 3),
-    ([6, 8, 4, 7], [1, 0, 1, 0], HIGHEST, 0),
-    ([1, 3, 4, 7], [0, 1, 1, 0], HIGHEST, 2),
-    ([10, 5, 7, 8], [0, 1, 0, 1], HIGHEST, 3),
-    ([10, 5, 7, 8], [0, 1, 0, 1], LOWEST, 1),
-    ([11, 9, 8], [0, 1, 1], HIGHEST, 1),
-]
 
 
 async def populate(page, index):

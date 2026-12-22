@@ -128,9 +128,10 @@ class Checklist:
                                    choose_section=choose_section, choose_row=None,
                                    permit=permit, verify=verify, within_ms=within_ms)
 
-    async def _execute(self, host, *, record, authorize, choose_section, choose_row, permit, verify, within_ms):
+    async def _execute(self, host, *, record, authorize, choose_section, choose_row, permit, verify, within_ms, practice=None):
         direct = self._fragments is None
-        if (direct and not callable(choose_row)) or (not direct and choose_row is not None):
+        if ((direct or practice is not None) and not callable(choose_row)) or (
+                not direct and practice is None and choose_row is not None):
             raise ValueError("invalid decision mode")
         if (self._busy or self._retired or type(within_ms) is not int or not 1 <= within_ms <= 1800000
                 or not all(callable(f) for f in (authorize,choose_section,permit,verify))):
@@ -138,6 +139,7 @@ class Checklist:
         self._busy = True
         deadline = time.monotonic_ns() + within_ms * 1000000
         events, done = [], ()
+        observations, forecasts = [], []
         status, reason, attempted = "handoff", None, False
 
         def guard():
@@ -177,6 +179,8 @@ class Checklist:
             _name(record)
             _need(self._budget > 0, "source-audit-due")
             _need(await call(authorize, record, self._goal, self._steps) is True, "authority-denied")
+            if practice is not None:
+                practice._begin(record)
             view = await read()
             _need(not view.done and view.active is None, "not-empty")
             self._budget -= 1
@@ -190,17 +194,34 @@ class Checklist:
                 name = candidate if local else await call(choose_section, view)
                 _need(type(name) is str and name in view.available, "no-section")
                 table = await apply(view, "open", name, "local" if local else "teacher")
-                if local:
+                if local and practice is None:
                     self._spent[key] = self._spent.get(key,0)+1
-                if direct:
-                    choice = await call(choose_row, table)
-                    _need(type(choice) is str and choice in [r[0] for r in table.rows], "no-row")
+                shadow = None
+                if practice is not None:
+                    choice, shadow = practice._propose(table)
+                    if shadow is not None:
+                        forecasts.append(dict(section=name,revision=table.revision,predicted=shadow))
+                elif direct:
+                    choice = None
                 else:
                     choice = _predict(table, *self._rules[name])
-                view = await apply(table, "pick", choice, "teacher" if direct else "local")
+                asked = choice is None
+                if asked:
+                    choice = await call(choose_row, table)
+                    _need(type(choice) is str and choice in [r[0] for r in table.rows], "no-row")
+                if shadow is not None:
+                    forecasts[-1].update(teacher=choice,matched=shadow==choice)
+                view = await apply(table, "pick", choice, "teacher" if asked else "local")
+                if practice is not None:
+                    observations.append((table, choice, local, not asked, shadow))
                 done = view.done
             _need(await call(verify, view) is True, "review-denied")
             _need(await read() == view, "view-changed")
+            if practice is not None:
+                # The host may permanently seal the surface at this point.
+                _need(await call(practice._review, view, tuple(item[0] for item in observations)) is True,
+                      "practice-review-denied")
+                practice._commit(record, observations, guard)
             status = "done"
         except _Stop as exc:
             reason = str(exc)
@@ -217,4 +238,5 @@ class Checklist:
                 status = "inspect" if attempted else "handoff"
             self._busy = False
         return dict(status=status, reason=reason, done=done, events=events,
-                    remaining=self.remaining, retired=self._retired)
+                    remaining=self.remaining, retired=self._retired,
+                    **(dict(shadow=forecasts) if practice is not None else {}))

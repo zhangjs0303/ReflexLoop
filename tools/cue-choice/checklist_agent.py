@@ -1,7 +1,6 @@
 """Offline Chromium to AppKit walkthrough. No live model and no system input."""
 import argparse
 import asyncio
-import base64
 import json
 from pathlib import Path
 import subprocess
@@ -9,58 +8,8 @@ import sys
 import tempfile
 
 from playwright.async_api import async_playwright
-from fragment_agent import NAMES, STEPS, sections, series
-
-
-class Preview:
-    """Single-owner pipe to the bundled private NSView. Never connect to external apps."""
-    def __init__(self, process):
-        self._p = process
-        self._busy = self._closed = False
-
-    async def request(self, op, **args):
-        if self._busy or self._closed:
-            raise RuntimeError("preview unavailable")
-        self._busy = True
-        try:
-            self._p.stdin.write((json.dumps(dict(op=op, **args))+"\n").encode())
-            await self._p.stdin.drain()
-            return json.loads(await asyncio.wait_for(self._p.stdout.readline(), 5))
-        except BaseException:
-            self._closed = True
-            raise
-        finally:
-            self._busy = False
-
-    async def read(self):
-        return await self.request("read")
-
-    async def press(self, revision, kind, name, deadline):
-        response = await self.request("press", revision=revision, kind=kind, title=name, deadline=deadline)
-        return response == {"ok": True}
-
-    async def image(self, path):
-        result = await self.request("image")
-        path.write_bytes(base64.b64decode(result["png"], validate=True))
-
-
-def draft(i, tie=False):
-    # Different field order, labels, slot order and data. The preview does not
-    # receive the teacher's itinerary, rule or expected selection.
-    result = []
-    order = NAMES[::-1] if i==4 else NAMES[3:]+NAMES[:3]
-    for j,title in enumerate(order):
-        values = [19+j, 3+j, 76+j, 28+j] if i==4 else [35+j, 103+j, 12+j, 88+j]
-        if tie and title == "Carrier":
-            values[0] = max(values[2:])
-        rows = [[f"{title} {i+1}.{k+1}", str(k!=1).lower(), str(value)] for k,value in enumerate(values)]
-        offset = (j+i)%4
-        columns = ["Eligible","Score"]
-        if i==5:
-            columns.reverse()
-            rows = [[label,score,flag] for label,flag,score in rows]
-        result.append(dict(title=title,columns=columns,rows=rows[offset:]+rows[:offset]))
-    return result
+from checklist_fixture import NAMES, STEPS, sections, Preview, draft
+from fragment_agent import series
 
 
 async def train():

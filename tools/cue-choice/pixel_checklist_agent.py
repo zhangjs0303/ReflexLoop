@@ -5,21 +5,12 @@ import base64
 import hashlib
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
-from checklist_agent import Preview, STEPS, sections, draft, train
+from checklist_fixture import Preview, STEPS, sections, draft, build
+from checklist_agent import train
 from reflexloop_pixels import PixelChecklist, VisionWorker
-
-
-async def build(directory):
-    src=Path(__file__).resolve().parent/"macos"
-    app, ocr = directory/"app", directory/"ocr"
-    for out, args in ((app,["-parse-as-library",str(src/"ChecklistPreview.swift")]),
-                      (ocr,["-O",str(src/"local-ocr.swift")])):
-        await asyncio.to_thread(subprocess.run,["/usr/bin/swiftc",*args,"-o",str(out)],check=True)
-    return app,ocr
 
 
 async def operate(skill, i, record, capture, tap, recognize, retry, *, interrupt=None):

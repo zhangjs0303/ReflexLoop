@@ -1,6 +1,6 @@
 # 把截图交给谁？ / One pixel interface, two decision paths
 
-[English](#english) · [接口](reflexloop_pixel_harness.py) · [本机预检](check_pixel_harness.py) · [跨端离线回归](test/test_pixel_harness.py) · [截图格式与宿主责任](PIXEL-CHECKLIST.md)
+[English](#english) · [直接在桌面学习 / Desktop practice](DESKTOP-PRACTICE.md) · [接口](reflexloop_pixel_harness.py) · [本机预检](check_pixel_harness.py) · [跨端离线回归](test/test_pixel_harness.py) · [截图格式与宿主责任](PIXEL-CHECKLIST.md)
 
 在受控草稿中，代理可以逐步请 DeepSeek Harness 看图，也可以带着已核验的浏览器经验，只在分支处请它帮忙。两种模式都要识别当前画面、核准操作、按坐标点击、再检查回执。模型只能返回一个完整的按钮名称或停止。它拿不到系统鼠标权限。
 
@@ -50,7 +50,7 @@ async def handle(panel, policy, target, skill=None):
 ```
 
 - 创建一次 target，保留到整批结束。在同一事件循环使用。源端参考 [DraftRoutine](DRAFT-TEACHER.md)，传入同一个 `deepseek=target`，启用 `learn_fragments=True`，使用内存会话和 `reuse=True`。不要同时设置存储。核验完成、所有表格都有可用规则之后，在源端会话内执行 `skill = await runner.take_checklist()`，再关闭浏览器。交接限制见 [Checklist](NATIVE-CHECKLIST.md)。
-- 省略 skill 走直通。传入 skill 在目标端只读复用，不增加训练样本。身份、目标、步骤或单号不匹配即拒绝。授权口令不要当成 owner。owner 是同步返回的非敏感、稳定的主体标识。其余回调为异步。每张单重新创建 surface。
+- 省略 skill 走直通。传入浏览器交接的 Checklist 在目标端只读复用，不增加训练样本。传入 DesktopPractice 则开启独立验收后的学习。身份、目标、步骤或单号不匹配即拒绝。授权口令不要当成 owner。owner 是同步返回的非敏感、稳定的主体标识。其余回调为异步。每张单重新创建 surface。
 - 步骤为 2 至 8 个栏目，格式如 `{"Route": ("Choose the highest eligible route score", True), "Packaging": ("Choose the lowest eligible packaging score", True)}`。goal 必须说明实际业务顺序约束，行指令须完整。不得让模型猜隐藏的测试顺序。绑定的目标和步骤改变时重新检查流程。
 - 允许外发的回调接收规范化 PNG 和任务文本。图上包含单号与已有回执。外发内容不附带本地预测、候选框、预设路径或正确答案。只有明确返回 True，且授权、版本和截图仍有效，才消耗一次额度。后续被拒、取消或失败不返还。
 - 无经验的栏目分支才询问教师。并列、读不清、版本改变、权限失效均停止。收到模型回复后核对当前图，点击许可后再核对。已尝试输入而未完成时返回 inspect，需独立检查已发生的效果。不要自动重放。permit 要核准具体动作，verify 要检查真实业务结果。
@@ -62,7 +62,7 @@ Use the two commands above from the repository root with the [pixel dependencies
 
 The synthetic source consumed 53 mock grants. Direct requested decisions for all 14 desktop actions. Reuse requested decisions on actions 1, 3, 11 and 13. Both desktop paths produced identical rasters, taps and receipts. Shared requests had the same outgoing images and instructions. Scripted labels exercise routing and transport. They provide no live model accuracy, timing or break-even evidence.
 
-The integration snippet above can incur real service charges when allowed. Create one DeepSeekTarget for the batch. Supply it to the [browser routine](DRAFT-TEACHER.md#english) with learn_fragments enabled, in-memory storage only and reuse enabled. After verified practice call `await runner.take_checklist()` inside the session, then close the source browser. Omit skill for direct operation. Supply the returned skill for reuse under the original owner, goal and steps. Use a fresh PixelChecklist for every record. The host controls independent authorization, atomic dispatch, revocation and outcome verification on an exclusive reversible draft. The synchronous owner callback returns a stable nonsecret identifier. Other callbacks are async.
+The integration snippet above can incur real service charges when allowed. Create one DeepSeekTarget for the batch. Supply it to the [browser routine](DRAFT-TEACHER.md#english) with learn_fragments enabled, in-memory storage only and reuse enabled. After verified practice call `await runner.take_checklist()` inside the session, then close the source browser. Omit skill for direct operation. Supply the returned skill for reuse under the original owner, goal and steps. Pass DesktopPractice to learn directly on the desktop with a separate final review. Use a fresh PixelChecklist for every record. The host controls independent authorization, atomic dispatch, revocation and outcome verification on an exclusive reversible draft. The synchronous owner callback returns a stable nonsecret identifier. Other callbacks are async.
 
 The teacher receives a normalized screenshot, including any visible identifier and receipts, plus a task instruction. The goal must describe real ordering constraints. No hidden test plan, local prediction or candidate boxes are appended. Approve only non-sensitive images and tasks. A grant remains spent after cancellation or failure. Ambiguity, invalid labels, unreadable views or changed context stop the run. Inspect partial effects before proceeding. Never retry blind.
 

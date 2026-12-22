@@ -10,16 +10,9 @@ from journey_agent import ROOT, allow, fields, open_ticket
 from pointer_agent import fixture_point
 from reflexloop_routine import DraftRoutine
 
-NAMES = ("Items", "Address", "Route", "Carrier", "Packaging", "Insurance", "Pickup")
+from checklist_fixture import NAMES, STEPS, sections
+
 PAGES = {name: ("tab"+str(i), None) for i, name in enumerate(sorted(NAMES))}
-STEPS = {name: ("Choose the " + ("lowest" if name == "Packaging" else "highest")
-                + " eligible " + name + " score", True) for name in sorted(NAMES)}
-
-
-def sections(i):
-    first, middle, last = NAMES[:2], NAMES[2:5], NAMES[5:]
-    return (first[::-1] if i % 2 else first) + middle + (last[::-1] if i in (1, 2, 5) else last)
-
 
 def data(i, title):
     source = title if title in ("Packaging", "Carrier") else "Route"

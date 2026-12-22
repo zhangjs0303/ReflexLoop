@@ -5,8 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from checklist_agent import Preview, STEPS, draft
-from pixel_checklist_agent import build
+from checklist_fixture import Preview, STEPS, draft, build
 from reflexloop_draft import DeepSeekTarget, check_deepseek
 from reflexloop_pixels import PixelChecklist, VisionWorker
 from reflexloop_pixel_harness import run_pixels

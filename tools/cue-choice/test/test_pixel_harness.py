@@ -179,6 +179,63 @@ class PixelHarness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.target.grants,self.taps),(1,[]))
         self.assertFalse(Path(self.requests()[0]["view"]).exists())
 
+    @unittest.skipUnless(sys.platform=="darwin" and shutil.which("swiftc"),"requires macOS and Swift")
+    async def test_native_practice_under_one_budget_without_browser(self):
+        from checklist_fixture import Preview, STEPS as names, build
+        from desktop_practice import practice_draft, _expected, GOAL
+        from reflexloop_practice import DesktopPractice
+
+        async def review(final, tables):
+            # The recording is disclosed only once input is permanently sealed.
+            frames=(await host.request("finish"))["frames"]
+            return (len(frames)==15 and frames[-1]["done"]==expected and
+                    [v["rows"] for v in frames[1::2]]==[[list(r) for r in t.rows] for t in tables])
+
+        authority=lambda:"local"
+        skill=DesktopPractice(goal=GOAL,steps=names,authority=authority,review=review,reversible_draft=True)
+        app,ocr=await build(self.tmp)
+        target=self.budget(61)
+        primary, retry=VisionWorker(ocr,english=True),VisionWorker(ocr)
+        try:
+            for i,grants in enumerate([14,14,14,11,4,4]):
+                record=f"Desktop-{i+1}"
+                sections=practice_draft(i)
+                expected=_expected(i,sections)
+                self.answers=[]
+                for j,(title,row) in enumerate(expected):
+                    if i<3 or j not in (2,3,4):
+                        self.answers.append(title)
+                    if i<4:
+                        self.answers.append(row)
+                p=await asyncio.create_subprocess_exec(str(app),"--pixels",stdin=-1,stdout=-1,limit=12*1024**2)
+                host=Preview(p)
+                async def capture():
+                    result=await host.request("image")
+                    return result["revision"],base64.b64decode(result["png"],validate=True)
+                async def tap(revision,x,y,deadline):
+                    return await host.request("tap",revision=revision,x=x,y=y,deadline=deadline)=={"ok":True}
+                try:
+                    await host.request("load",record=record,sections=sections)
+                    panel=PixelChecklist(record=record,overview="Preview",capture=capture,tap=tap,
+                                         recognize=primary,retry=retry,reuse_receipt_titles=True)
+                    r=await run_pixels(panel,target=target,record=record,goal=GOAL,steps=names,
+                                       authority=authority,authorize=yes,permit=yes,verify=yes,
+                                       skill=skill,node=OFFLINE,within_ms=60000)
+                    self.assertEqual((r["status"],r["mode"],r["grants"]),("done","practice",grants),r)
+                    self.assertEqual(r["practice"]["records"],i+1)
+                    self.assertTrue(all(x["matched"] for x in r["shadow"]))
+                finally:
+                    p.stdin.close()
+                    await asyncio.wait_for(p.wait(),5)
+        finally:
+            await primary.close()
+            await retry.close()
+        self.assertEqual((target.remaining,len(self.requests())),(0,61))
+        for req in self.requests():
+            self.assertNotIn("shadow",req["prompt"].lower())
+            self.assertNotIn("Route 3.1",req["prompt"])
+            self.assertNotIn("Route 4.3",req["prompt"])
+
     @unittest.skipUnless(sys.platform=="darwin" and async_playwright and shutil.which("swiftc"),
                          "requires macOS, Swift and Chromium")
     async def test_native_direct_and_reuse_same_inputs_receipts_and_teacher_frames(self):

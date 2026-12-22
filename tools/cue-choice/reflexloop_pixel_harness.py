@@ -10,6 +10,7 @@ import time
 from reflexloop_checklist import Checklist, _need, _name, _Stop
 from reflexloop_draft import DeepSeekTarget, DraftSession
 from reflexloop_pixels import PixelChecklist
+from reflexloop_practice import DesktopPractice
 
 
 def _instruction(view, goal, steps):
@@ -32,7 +33,7 @@ async def run_pixels(surface, *, target, record, goal, steps, authority, authori
     No teacher is started when all current decisions can be made locally.
     """
     if (type(target) is not DeepSeekTarget or type(surface) is not PixelChecklist
-            or (skill is not None and type(skill) is not Checklist)
+            or (skill is not None and type(skill) not in (Checklist, DesktopPractice))
             or type(steps) is not dict or not 2 <= len(steps) <= 8
             or not all(callable(f) for f in (authority, authorize, permit, verify))
             or type(within_ms) is not int or not 1 <= within_ms <= 1800000):
@@ -161,6 +162,8 @@ async def run_pixels(surface, *, target, record, goal, steps, authority, authori
         if skill is None:
             result = await Checklist.direct(BoundSurface(), goal=goal, steps=steps,
                                             authority=authority, choose_row=ask, **options)
+        elif type(skill) is DesktopPractice:
+            result = await skill.run(BoundSurface(), choose_row=ask, **options)
         else:
             result = await skill.run(BoundSurface(), **options)
     finally:
@@ -168,7 +171,8 @@ async def run_pixels(surface, *, target, record, goal, steps, authority, authori
             await port.close()
     elapsed = time.monotonic_ns()-start
     # Intervals are nested. Never add the teacher duration to the clock again.
-    return dict(**result, mode="direct" if skill is None else "reuse",
+    mode = "direct" if skill is None else "practice" if type(skill) is DesktopPractice else "reuse"
+    return dict(**result, mode=mode,
                 elapsedNs=elapsed, teacherPathNs=sum(e["elapsedNs"] for e in audit),
                 inputs=checkpoints, harness=audit,
                 grants=sum(e["authorized"] for e in audit), targetRemaining=target.remaining)

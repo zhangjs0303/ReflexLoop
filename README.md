@@ -6,6 +6,14 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+## 从第一张桌面单开始练习 / Start on desktop
+
+在 Mac 上直接运行 `python3 tools/cue-choice/desktop_practice.py`。六张合成草稿每张 14 步，脚本教师请求依次为 **14、14、14、11、4、4**。每单操作结束后独立核对，通过才更新记忆。
+
+Run on macOS with Swift, Python and Pillow. No browser required. The example uses a scripted teacher and private AppKit controls. Live provider speed is unmeasured.
+
+[中英说明与接入 / Guide](tools/cue-choice/DESKTOP-PRACTICE.md) · [学习器 / Python](tools/cue-choice/reflexloop_practice.py) · [离线示例 / Demo](tools/cue-choice/desktop_practice.py)
+
 ## 在浏览器练习，换到 Mac 还能用吗？ / Chromium to AppKit
 
 四张浏览器草稿练完后关闭 Chromium。两张新单换到离屏 Mac 原生控件，每单 14 次操作里，10 次使用本地规则。最高分不符合资格时跳过，两项合格分数并列时停止。桌面端不再学习。

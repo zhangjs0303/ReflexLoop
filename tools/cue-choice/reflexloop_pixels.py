@@ -27,7 +27,7 @@ class Word:
         return self.x+self.width//2, self.y+self.height//2
 
 
-def _bands(frame, size):
+def _bands(frame, size, *, heading_image=None):
     _need((frame["width"],frame["height"]) == size and 1 <= len(frame["lines"]) <= 256, "ocr-size")
     words = []
     for line in frame["lines"]:
@@ -42,7 +42,16 @@ def _bands(frame, size):
         rows[-1].append(word)
     for row in rows:
         row.sort(key=lambda z:z.x)
-        _need(all(a.x+a.width <= b.x for a,b in zip(row,row[1:])), "ocr-overlap")
+        for a,b in zip(row,row[1:]):
+            overlap=a.x+a.width-b.x
+            if overlap>0:
+                # The title is never a target. A narrow, completely white
+                # strip shared by two heading boxes carries no text.
+                _need(heading_image is not None and row is rows[0]
+                      and 4*overlap<=min(a.height,b.height)
+                      and heading_image.crop((b.x,min(a.y,b.y),a.x+a.width,
+                                              max(a.y+a.height,b.y+b.height))).getextrema()==(255,255),
+                      "ocr-overlap")
     return rows
 
 
@@ -126,6 +135,65 @@ def _compatible(first, second):
         remaining.remove(matches[0])
 
 
+def _patch(image, word):
+    # Include a margin around the word. Hash the RGB pixels before conversion
+    # to grey, so a colour change with the same brightness cannot slip through.
+    pad=max(4,word.height//3)
+    box=(word.x-pad,word.y-pad,word.x+word.width+pad,word.y+word.height+pad)
+    if min(box)<0 or box[2]>image.width or box[3]>image.height:
+        return None
+    return hashlib.sha256(image.crop(box).convert("RGB").tobytes()).digest()
+
+
+def _overlap(a,b):
+    dx=min(a.x+a.width,b.x+b.width)-max(a.x,b.x)
+    dy=min(a.y+a.height,b.y+b.height)-max(a.y,b.y)
+    intersection=max(0,dx)*max(0,dy)
+    return intersection/(a.width*a.height+b.width*b.height-intersection)
+
+
+def _repair_titles(image, frame, history):
+    # Only previously verified static receipt headings. Never invent a
+    # missing box or substitute a current option, receipt value or score.
+    lines=[]
+    repaired=set()
+    for line in frame["lines"]:
+        if not 0<=line["confidence"]<0.5:
+            lines.append(line)
+            continue
+        x,y,w,h=(line[k] for k in ("x","y","width","height"))
+        _need(all(type(n) is int for n in (x,y,w,h)) and 0<=x<x+w<=image.width
+              and 0<=y<y+h<=image.height,"ocr-uncertain")
+        weak=Word(line["text"],x,y,w,h)
+        matches=[word for word,digest,count,size in history.values()
+                 if count>=2 and size==image.size and _overlap(weak,word)>=0.55
+                 and _patch(image,word)==digest]
+        _need(len(matches)==1 and matches[0].text not in repaired,"ocr-uncertain")
+        word=matches[0]
+        repaired.add(word.text)
+        lines.append(dict(**vars(word),confidence=0.5))
+    return dict(frame,lines=lines),repaired
+
+
+def _title_history(image, frame, bands, history):
+    confident={Word(l["text"],l["x"],l["y"],l["width"],l["height"])
+               for l in frame["lines"] if l["confidence"]==1}
+    new={}
+    for word in bands[1]:
+        if word not in confident:
+            continue
+        digest=_patch(image,word)
+        if digest is None:
+            continue
+        count=1
+        if word.text in history:
+            old,prior,seen,size=history[word.text]
+            if size==image.size and _overlap(old,word)>=0.7 and _patch(image,old)==prior:
+                count=seen+1
+        new[word.text]=(word,digest,count,image.size)
+    return new
+
+
 class VisionWorker:
     """One framed local Vision OCR process. No screen capture and no network."""
     def __init__(self, executable, *, english=False):
@@ -170,7 +238,7 @@ class PixelChecklist:
     (expected_revision, pixel_x, pixel_y, monotonic_deadline_ns) atomically.
     No selection label crosses the tap interface. Recreate for each draft.
     """
-    def __init__(self, *, record, overview, capture, tap, recognize, retry=None):
+    def __init__(self, *, record, overview, capture, tap, recognize, retry=None, reuse_receipt_titles=False):
         self.record, self.overview = _name(record),_name(overview)
         _need(not any(c in record+overview for c in "/|"))
         self._capture,self._tap,self._recognize,self._retry=capture,tap,recognize,retry
@@ -180,6 +248,10 @@ class PixelChecklist:
         self._next=None
         self._closed=False
         self._busy=False
+        _need(type(reuse_receipt_titles) is bool)
+        self._reuse_titles=reuse_receipt_titles
+        self._titles={}
+        self.title_reuses=[]
         self.scans=self.retries=self.hits=0
 
     async def _decode(self, png):
@@ -189,18 +261,31 @@ class PixelChecklist:
             _need("transparency" not in raw.info and ("A" not in raw.getbands()
                   or raw.getchannel("A").getextrema()==(255,255)),"transparent-frame")
             image=raw.convert("L")
+            rgb=raw.convert("RGB") if self._reuse_titles and self._expected else None
         self.scans+=1
-        first=_bands(await self._recognize(png), image.size)
+        frame=await self._recognize(png)
+        repaired=set()
+        if rgb is not None and self._titles:
+            frame,repaired=_repair_titles(rgb,frame,self._titles)
+        first=_bands(frame,image.size,heading_image=image)
         args=(self.record,self.overview,self._expected,self._menu,self._active)
         try:
-            return _parse_panel(image,first,*args)
+            answer=_parse_panel(image,first,*args)
         except _Stop as e:
             if self._retry is None or str(e) not in ("missing-cell","unread-ink"):
                 raise
             self.retries+=1
-            second=_bands(await self._retry(png), image.size)
+            frame=await self._retry(png)
+            second=_bands(frame,image.size,heading_image=image)
             _compatible(first,second)
-            return _parse_panel(image,second,*args)
+            answer=_parse_panel(image,second,*args)
+            first=second
+        if rgb is not None:
+            _need(repaired<={w.text for w in first[1]},"ocr-uncertain")
+            self._titles=_title_history(rgb,frame,first,self._titles)
+            if repaired:
+                self.title_reuses.append(dict(scan=self.scans,labels=sorted(repaired)))
+        return answer
 
     async def read(self):
         _need(not self._closed and not self._busy,"pixel-session-closed")
