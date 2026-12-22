@@ -47,6 +47,26 @@ struct Request: Decodable {
     private var frames = [[String:Any]]()
     private var raster: (rev:Int, w:Int, h:Int)?
 
+    // Retain one independently rendered raw frame for a single pixel client.
+    private var prior: NSBitmapImageRep?
+
+    private func identical(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Bool {
+        guard a !== b, a.pixelsWide == b.pixelsWide, a.pixelsHigh == b.pixelsHigh,
+              !a.isPlanar, !b.isPlanar, a.bitsPerPixel == 32, b.bitsPerPixel == 32,
+              a.bitsPerSample == 8, b.bitsPerSample == 8,
+              a.samplesPerPixel == b.samplesPerPixel, a.hasAlpha == b.hasAlpha,
+              a.colorSpace == b.colorSpace, a.bitmapFormat == b.bitmapFormat,
+              let x = a.bitmapData, let y = b.bitmapData, x != y else {return false}
+        let width = a.pixelsWide * 4
+        guard a.bytesPerRow >= width, b.bytesPerRow >= width else {return false}
+        for row in 0..<a.pixelsHigh {
+            if memcmp(x.advanced(by:row*a.bytesPerRow),y.advanced(by:row*b.bytesPerRow),width) != 0 {
+                return false
+            }
+        }
+        return true
+    }
+
     private func label(_ text: String, _ x: Int, _ y: Int, _ width: Int) -> NSTextField {
         let field = NSTextField(labelWithString:text)
         field.frame = NSRect(x:x,y:y,width:width,height:26)
@@ -123,7 +143,7 @@ struct Request: Decodable {
             if frames.isEmpty && cmd.op != "load" {return ["ok":false]}
             if !frames.isEmpty && cmd.op == "load" {return ["ok":false]}
             if cmd.op == "finish" {
-                locked = true
+                locked = true; prior = nil; raster = nil
                 return ["frames":frames]
             }
         }
@@ -146,9 +166,16 @@ struct Request: Decodable {
             revision += 1; interrupted = true; drawControls()
             if pixels {frames.append(state())}
             return ["ok":true]
-        case "image":
+        case "image", "compareImage":
+            let compare = cmd.op == "compareImage"
+            guard !compare || pixels else {return ["ok":false]}
             guard let rep = canvas.bitmapImageRepForCachingDisplay(in:canvas.bounds) else {return ["ok":false]}
             canvas.cacheDisplay(in: canvas.bounds, to:rep)
+            if compare, let old = prior, let last = raster,
+               cmd.revision == revision, last.rev == revision, identical(old, rep) {
+                return ["revision":revision,"unchanged":true]
+            }
+            prior = compare ? rep : nil
             guard let png = rep.representation(using:.png,properties:[:]) else {return ["ok":false]}
             if pixels {
                 raster = (revision,rep.pixelsWide,rep.pixelsHigh)
@@ -169,7 +196,7 @@ struct Request: Decodable {
                   !button.isHidden, button.superview === canvas,
                   clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < deadline else {return ["ok":false]}
             let before = revision
-            raster = nil
+            raster = nil; prior = nil
             button.performClick(nil)
             if revision == before+1 {frames.append(state())}
             return ["ok":revision == before+1]

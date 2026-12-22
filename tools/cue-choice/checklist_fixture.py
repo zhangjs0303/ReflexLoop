@@ -61,6 +61,35 @@ class Preview:
         path.write_bytes(base64.b64decode(result["png"], validate=True))
 
 
+class PreviewCapture:
+    """Single-owner capture. Always request a fresh render, even for a cache hit."""
+    def __init__(self,host,*,compare=False):
+        self.host=host
+        self.compare=compare
+        self._rev=self._png=None
+        self.hits=self.payload=0
+
+    async def __call__(self):
+        if self.compare:
+            frame=await self.host.request("compareImage",revision=self._rev)
+        else:
+            frame=await self.host.request("image")
+        rev=frame.get("revision")
+        if type(rev) is not int or rev<0:
+            raise RuntimeError("invalid capture")
+        if (self.compare and self._rev==rev and frame.get("unchanged") is True
+                and set(frame)=={"revision","unchanged"}):
+            self.hits+=1
+            return rev,self._png
+        if set(frame)!={"revision","png"}:
+            raise RuntimeError("unexpected native state")
+        png=base64.b64decode(frame["png"],validate=True)
+        self.payload+=len(png)
+        if self.compare:
+            self._rev,self._png=rev,png
+        return rev,png
+
+
 def draft(i, tie=False):
     # Different field order, labels, slot order and data. The preview does not
     # receive the teacher's itinerary, rule or expected selection.

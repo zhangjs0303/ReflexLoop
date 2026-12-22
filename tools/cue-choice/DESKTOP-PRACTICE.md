@@ -1,6 +1,6 @@
 # 第一次就在桌面做 / Practice directly on desktop
 
-[English](#english) · [纯 Python 学习器](reflexloop_practice.py) · [示例](desktop_practice.py) · [接入 Harness](PIXEL-HARNESS.md) · [测试](test/test_desktop_practice.py)
+[English](#english) · [局部识别 / Receipt OCR](INCREMENTAL-MENU.md) · [纯 Python 学习器](reflexloop_practice.py) · [示例](desktop_practice.py) · [接入 Harness](PIXEL-HARNESS.md) · [测试](test/test_desktop_practice.py)
 
 从第一张空白草稿开始，教师负责不熟悉的选择。ReflexLoop 先看它打开哪一栏，再看它从当前表格选了哪一行。两个动作分别学习。每次候选规则开始单独预测时，先记下本地答案，仍由教师决定实际点击。只有整单通过独立验收，才更新经验。
 

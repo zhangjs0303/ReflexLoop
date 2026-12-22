@@ -1,14 +1,14 @@
 """Desktop-only checklist practice. Offline teacher, no browser, no global input."""
 import argparse
 import asyncio
-import base64
 import hashlib
 import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 
-from checklist_fixture import CASES, NAMES, STEPS, Preview, build, draft, sections
+from checklist_fixture import CASES, NAMES, STEPS, Preview, PreviewCapture, build, draft, sections
 from reflexloop_pixels import PixelChecklist, VisionWorker
 from reflexloop_practice import DesktopPractice
 
@@ -50,7 +50,9 @@ def _expected(i,tables):
 
 
 class Demo:
-    def __init__(self):
+    def __init__(self, *, incremental=False, compare=False):
+        self.compare=compare
+        self.incremental=incremental
         self.memory=DesktopPractice(goal=GOAL,steps=STEPS,authority=lambda:"local-demo",
                                     review=self.review,reversible_draft=True)
 
@@ -76,11 +78,24 @@ class Demo:
         process=await asyncio.create_subprocess_exec(str(app),"--pixels",stdin=-1,stdout=-1,limit=12*1024**2)
         host=self.host=Preview(process)
 
+        stream=PreviewCapture(host,compare=self.compare)
+        timings=dict(captureNs=0,ocrNs=0,ocrPixels=0,ocrCalls=0)
+
+        def timed(worker):
+            async def scan(png):
+                then=time.monotonic_ns()
+                timings["ocrCalls"]+=1
+                timings["ocrPixels"]+=int.from_bytes(png[16:20],"big")*int.from_bytes(png[20:24],"big")
+                try:
+                    return await worker(png)
+                finally:
+                    timings["ocrNs"]+=time.monotonic_ns()-then
+            return scan
+
         async def capture():
-            frame=await host.request("image")
-            if set(frame)!={"revision","png"}:
-                raise RuntimeError("unexpected native state")
-            rev,png=frame["revision"],base64.b64decode(frame["png"],validate=True)
+            then=time.monotonic_ns()
+            rev,png=await stream()
+            timings["captureNs"]+=time.monotonic_ns()-then
             digest=hashlib.sha256(png).hexdigest()
             if capture_dir:
                 path=capture_dir/f"{record}-{rev:02}-{digest[:12]}.png"
@@ -95,7 +110,8 @@ class Demo:
             return ok
 
         surface=PixelChecklist(record=record,overview="Preview",capture=capture,tap=tap,
-                               recognize=recognize,retry=retry,reuse_receipt_titles=True)
+                               recognize=timed(recognize),retry=timed(retry) if retry else None,reuse_receipt_titles=True,
+                               incremental_menu=self.incremental)
 
         class Recorder:
             async def read(self):
@@ -136,10 +152,12 @@ class Demo:
         try:
             if await host.request("load",record=record,sections=self.tables)!={"ok":True}:
                 raise RuntimeError("native draft unavailable")
+            start=time.monotonic_ns()
             r=await self.memory.run(Recorder(),record=record,authorize=authorize,
                                     choose_section=choose_section,choose_row=choose_row,
                                     permit=permit,verify=verify,within_ms=60000)
             frames=await self.seal()
+            timings.update(elapsedNs=time.monotonic_ns()-start,unchanged=stream.hits,pngBytes=stream.payload)
         finally:
             process.stdin.close()
             try:
@@ -148,15 +166,16 @@ class Demo:
                 process.kill()
                 await process.wait()
         return dict(record=record,**r,taps=taps,questions=questions,frames=frames,observed=observed,
-                    captures=shots,retries=surface.retries,scans=surface.scans,titleReuses=surface.title_reuses)
+                    captures=shots,timing=timings,retries=surface.retries,scans=surface.scans,titleReuses=surface.title_reuses,
+                    menuReads=surface.menu_reads)
 
 
-async def practice(*,fault=None,capture_dir=None):
+async def practice(*,fault=None,capture_dir=None,incremental=False,compare=False):
     if sys.platform!="darwin":
         raise RuntimeError("macOS required")
     if capture_dir:
         capture_dir.mkdir(exist_ok=False)
-    demo=Demo()
+    demo=Demo(incremental=incremental,compare=compare)
     results=[]
     with tempfile.TemporaryDirectory() as tmp:
         app,ocr=await build(Path(tmp))
@@ -178,16 +197,19 @@ async def practice(*,fault=None,capture_dir=None):
         ok=ok and end["status"]=="inspect" and end["reason"]==reason and len(end["taps"])==count and end["retired"]
     else:
         ok=ok and end["status"]=="done" and len(end["taps"])==14 and end["frames"]==end["observed"]
-    return dict(passed=ok,teacher="offline scripted",modelCalls=0,fault=fault,records=results)
+    return dict(passed=ok,teacher="offline scripted",modelCalls=0,fault=fault,records=results,
+                incrementalMenu=incremental,compareImage=compare)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compare-image",action="store_true")
+    parser.add_argument("--incremental-menu",action="store_true")
     parser.add_argument("--trace",action="store_true")
     parser.add_argument("--fault",choices=("tie","interrupt"))
     parser.add_argument("--capture",type=Path)
     args=parser.parse_args()
-    result=asyncio.run(practice(fault=args.fault,capture_dir=args.capture))
+    result=asyncio.run(practice(fault=args.fault,capture_dir=args.capture,incremental=args.incremental_menu,compare=args.compare_image))
     if args.trace:
         print(json.dumps(result,ensure_ascii=False,indent=2))
     else:
@@ -195,5 +217,8 @@ if __name__=="__main__":
         for r in result["records"]:
             print(r["record"],r["status"],r["reason"] or "-",len(r["questions"]),"teacher requests,",
                   sum(e["source"]=="local" for e in r["events"]),"local decisions")
+        print(sum(len(r["menuReads"]) for r in result["records"]), "receipt crops,",
+              sum(r["timing"]["unchanged"] for r in result["records"]), "identical rechecks,",
+              round(sum(r["timing"]["elapsedNs"] for r in result["records"])/1e6), "ms inside drafts")
     if not result["passed"]:
         raise SystemExit("offline check failed")

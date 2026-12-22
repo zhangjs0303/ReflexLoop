@@ -12,6 +12,7 @@ import struct
 
 from PIL import Image, ImageDraw
 from reflexloop_checklist import _need, _name, _names, _Stop
+from reflexloop_menu import ReturningMenu
 
 
 @dataclass(frozen=True)
@@ -238,7 +239,8 @@ class PixelChecklist:
     (expected_revision, pixel_x, pixel_y, monotonic_deadline_ns) atomically.
     No selection label crosses the tap interface. Recreate for each draft.
     """
-    def __init__(self, *, record, overview, capture, tap, recognize, retry=None, reuse_receipt_titles=False):
+    def __init__(self, *, record, overview, capture, tap, recognize, retry=None, reuse_receipt_titles=False,
+                 incremental_menu=False):
         self.record, self.overview = _name(record),_name(overview)
         _need(not any(c in record+overview for c in "/|"))
         self._capture,self._tap,self._recognize,self._retry=capture,tap,recognize,retry
@@ -249,6 +251,10 @@ class PixelChecklist:
         self._closed=False
         self._busy=False
         _need(type(reuse_receipt_titles) is bool)
+        _need(type(incremental_menu) is bool)
+        self._incremental=incremental_menu
+        self._template=None
+        self.menu_reads=[]
         self._reuse_titles=reuse_receipt_titles
         self._titles={}
         self.title_reuses=[]
@@ -261,14 +267,28 @@ class PixelChecklist:
             _need("transparency" not in raw.info and ("A" not in raw.getbands()
                   or raw.getchannel("A").getextrema()==(255,255)),"transparent-frame")
             image=raw.convert("L")
-            rgb=raw.convert("RGB") if self._reuse_titles and self._expected else None
+            remember_titles=self._reuse_titles and self._expected
+            rgb=raw.convert("RGB") if (remember_titles or (self._incremental and self._active is None)) else None
         self.scans+=1
+        args=(self.record,self.overview,self._expected,self._menu,self._active)
+        if self._template is not None and self._active is None:
+            part=self._template.locate(rgb,self._menu)
+            event=dict(scan=self.scans,origin=part.origin,size=part.size,verified=False)
+            self.menu_reads.append(event)
+            frame=await self._recognize(part.png)
+            lines=_bands(frame,part.size)
+            first=self._template.assemble(part,lines)
+            answer=_parse_panel(image,first,*args)
+            self._template.accept(part,first)
+            event["verified"]=True
+            # A reused title is not an independent full-image observation.
+            self._titles={}
+            return answer
         frame=await self._recognize(png)
         repaired=set()
         if rgb is not None and self._titles:
             frame,repaired=_repair_titles(rgb,frame,self._titles)
         first=_bands(frame,image.size,heading_image=image)
-        args=(self.record,self.overview,self._expected,self._menu,self._active)
         try:
             answer=_parse_panel(image,first,*args)
         except _Stop as e:
@@ -280,7 +300,9 @@ class PixelChecklist:
             _compatible(first,second)
             answer=_parse_panel(image,second,*args)
             first=second
-        if rgb is not None:
+        if self._incremental and self._menu is None:
+            self._template=ReturningMenu.learn(rgb,first)
+        if remember_titles:
             _need(repaired<={w.text for w in first[1]},"ocr-uncertain")
             self._titles=_title_history(rgb,frame,first,self._titles)
             if repaired:

@@ -12,7 +12,7 @@
 
 Run on macOS with Swift, Python and Pillow. No browser required. The example uses a scripted teacher and private AppKit controls. Live provider speed is unmeasured.
 
-[中英说明与接入 / Guide](tools/cue-choice/DESKTOP-PRACTICE.md) · [学习器 / Python](tools/cue-choice/reflexloop_practice.py) · [离线示例 / Demo](tools/cue-choice/desktop_practice.py)
+[中英说明与接入 / Guide](tools/cue-choice/DESKTOP-PRACTICE.md) · [局部识别 / Receipt OCR](tools/cue-choice/INCREMENTAL-MENU.md) · [学习器 / Python](tools/cue-choice/reflexloop_practice.py) · [离线示例 / Demo](tools/cue-choice/desktop_practice.py)
 
 ## 在浏览器练习，换到 Mac 还能用吗？ / Chromium to AppKit
 
