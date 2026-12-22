@@ -14,7 +14,7 @@ async function populate(page,[days,names=['Oak','Fir','Ash','Yew'],reverse=false
   const fields=swap?['Preview','Due','Delivery']:['Delivery','Due','Preview'];
   const data=days.map((d,i)=>[names[i],'2026-10-'+String(d).padStart(2,'0')]);
   await page.evaluate(({fields,data,instruction})=>{
-    const t=document.getElementById('queue');
+    const t=document.querySelector('table');
     t.replaceChildren();t.createCaption().textContent=instruction;
     const head=t.createTHead().insertRow();
     for(const f of fields){
@@ -43,17 +43,19 @@ async function open(){
     return {page,close:()=>browser.close()};
   }catch(e){await browser.close();throw e;}
 }
-async function practice({reuseChoice=true,ocr=false}={}){
+async function practice({reuseChoice=true,ocr=false,discover=false}={}){
   const app=await open(),{page}=app;
   let adapter,reader,calls=0;
   const entries=[];
   try{
+    if(discover)await page.locator('table').evaluate(t=>t.removeAttribute('id'));
     if(ocr)reader=require('./macos/ocr-worker.cjs').createMacOCRWorker({language:'en-US'});
     const visual=ocr?{allowScreenshots:true,decideFromImage:async(frame,opts)=>{
       calls++;
       return readExample(frame,await reader(frame.png,opts));
     }}:undefined;
-    adapter=await attachDraftTable({page,tableId:'queue',labelColumn:'Delivery',checkColumn:'Preview',
+    const columns=discover?{discover:true}:{tableId:'queue',labelColumn:'Delivery',checkColumn:'Preview'};
+    adapter=await attachDraftTable({page,...columns,
       reversibleDraft:true,...(visual??{decide({instruction,rows}){
         calls++;
         const list=[...rows].sort((a,b)=>a.values.Due.localeCompare(b.values.Due));
@@ -62,11 +64,11 @@ async function practice({reuseChoice=true,ocr=false}={}){
     for(const round of rounds){
       const instruction=await populate(page,round),start=calls;
       const r=await adapter.run({instruction,on:true,reuseChoice});
-      const actual=await page.locator('#queue input').evaluateAll(nodes=>nodes.map(node=>node.checked));
+      const actual=await page.locator('table input').evaluateAll(nodes=>nodes.map(node=>node.checked));
       const days=round[0],index=days.indexOf((round[2]?Math.max:Math.min)(...days));
       assert.equal(r.status,'changed',JSON.stringify(r));
       assert.deepEqual(actual,days.map((_,i)=>i===index));
-      entries.push({step:entries.length+1,...(ocr?{visual:r.visual}:{}),source:r.choice.source,stage:r.choice.stage,
+      entries.push({step:entries.length+1,...(discover?{mapping:r.mapping}:{}),...(ocr?{visual:r.visual}:{}),source:r.choice.source,stage:r.choice.stage,
         calls:calls-start,selected:actual.indexOf(true)+1,decisionMs:r.decisionMs,actual,wallMs:r.wallMs,dispatched:r.dispatched});
     }
     return {teacher:ocr?'apple-vision-script':'scripted',input:'DOM checkbox activation',reuseChoice,calls,entries};
@@ -74,11 +76,12 @@ async function practice({reuseChoice=true,ocr=false}={}){
 }
 if(require.main===module){
   const args=process.argv.slice(2);
-  assert.ok(args.every(x=>['--direct','--trace','--ocr'].includes(x)));
-  practice({reuseChoice:!args.includes('--direct'),ocr:args.includes('--ocr')}).then(out=>{
+  assert.ok(args.every(x=>['--direct','--trace','--ocr','--discover'].includes(x)));
+  practice({reuseChoice:!args.includes('--direct'),ocr:args.includes('--ocr'),discover:args.includes('--discover')}).then(out=>{
     if(args.includes('--trace'))console.log(JSON.stringify(out));
     else{
       console.log('Offline Chromium / '+out.teacher+' / DOM activation / no model calls');
+      if(out.entries[0].mapping)console.log('Discovered',JSON.stringify(out.entries[0].mapping));
       for(const e of out.entries)console.log(e.step,e.source.padEnd(5),e.stage.padEnd(10),'row',e.selected,...(e.visual?['captures',e.visual.captures]:[]),Math.round(e.wallMs)+' ms');
       console.log('Scripted decisions',out.calls);
     }

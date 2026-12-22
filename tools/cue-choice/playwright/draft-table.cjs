@@ -2,8 +2,9 @@
 // Native semantic path for trusted, reversible HTML drafts. All page
 // comparisons and activation share one renderer turn. No pixel action,
 // form submission, retry, persisted examples or background model.
+const {isProxy}=require('node:util/types');
 const {performance}=require('node:perf_hooks');
-const {createRowHabit}=require('../row-habit.cjs');
+const {createRowHabit,describeRowSchema}=require('../row-habit.cjs');
 const {textKey}=require('../switch-map.cjs');
 const {visualChoice}=require('./draft-visual.cjs');
 const held=new WeakSet();
@@ -11,7 +12,7 @@ const need=(v,code='invalid-draft')=>{if(!v)throw Object.assign(Error(code),{cod
 
 // Serialized by Playwright. The JSHandle belongs to the original document.
 // No remote string is compiled. Only visible columns go to the planner.
-function install({tableId,labelColumn,checkColumn,visual}){
+function install({tableId,labelColumn,checkColumn,visual,discover}){
   let active;
   const check=(ok,reason='draft-unavailable')=>{if(!ok)throw Error(reason);};
   function visible(el){
@@ -72,12 +73,72 @@ function install({tableId,labelColumn,checkColumn,visual}){
     }
     for(const el of table.querySelectorAll('*'))paint(el);
   }
+  // The owner provides the exact caption. Never prefer the first,
+  // largest or most similar table, even if a duplicate is hidden.
+  function locate(instruction){
+    if(!discover){
+      const nodes=document.querySelectorAll('#'+CSS.escape(tableId));
+      check(nodes.length===1);
+      return nodes[0];
+    }
+    const matches=Array.from(document.querySelectorAll('table > caption')).filter(c=>
+      c.textContent.trim()===instruction||c.innerText.trim()===instruction);
+    check(matches.length===1,'draft-table-ambiguous');
+    const table=matches[0].parentElement;
+    check(table.querySelectorAll(':scope > caption').length===1&&
+      table.querySelectorAll(':scope > thead').length===1&&
+      !table.matches('[aria-label],[aria-labelledby],[role]'),'draft-table-ambiguous');
+    return table;
+  }
+  function infer(body,headers){
+    const rows=Array.from(body.rows),explicit=new Set(),picks=new Set();
+    const code='draft-columns-ambiguous';
+    let named=0;
+    for(const row of rows){
+      check(row.cells.length===headers.length,code);
+      const cells=Array.from(row.cells);
+      let marked=false;
+      const controls=row.querySelectorAll('input,button,textarea,select,[role=checkbox],[role=switch]');
+      const box=controls[0];
+      check(controls.length===1&&box instanceof HTMLInputElement&&box.type==='checkbox',code);
+      const pick=cells.indexOf(box.parentElement);
+      check(pick>=0,code);picks.add(pick);
+      for(const [i,c] of cells.entries()){
+        if(c.tagName==='TH'){
+          check(c.scope==='row'&&i!==pick,code);
+          explicit.add(i);marked=true;
+        }
+      }
+      const ref=box.getAttribute('aria-labelledby'),label=box.getAttribute('aria-label');
+      if(ref!==null||label!==null){
+        check(ref===null||label===null,code);
+        const matches=cells.filter((c,i)=>i!==pick&&(ref!==null?ref&&c.id===ref:c.textContent===label));
+        check(matches.length===1,code);explicit.add(cells.indexOf(matches[0]));marked=true;
+      }
+      if(marked)named++;
+    }
+    check(picks.size===1&&explicit.size<=1,code);
+    const [pick]=picks;
+    let [label]=explicit;
+    if(named!==rows.length){
+      // Numbers, ISO dates and flags are possible data. A numeric name
+      // requires positive semantic evidence, never an ordinal guess.
+      const names=headers.map((_,i)=>i).filter(i=>i!==pick&&rows.every(row=>{
+        const v=row.cells[i].textContent.normalize('NFKC');
+        return /\p{L}/u.test(v)&&!/^(?:true|false)$/i.test(v);
+      }));
+      check(names.length===1&&(label===undefined||names[0]===label),code);
+      [label]=names;
+    }
+    check(label!==pick,code);
+    return {label,pick};
+  }
   function snapshot(instruction){
     check(window.top===window&&!frames.length&&document.hasFocus()&&document.visibilityState==='visible'&&
       document.fonts.status==='loaded'&&!document.getAnimations().length&&!document.pointerLockElement&&
       !document.querySelector('dialog[open],[aria-modal=true i],:popover-open'));
-    const nodes=document.querySelectorAll('#'+CSS.escape(tableId)),table=nodes[0];
-    check(nodes.length===1&&table instanceof HTMLTableElement&&table.caption&&table.tHead?.rows.length===1&&
+    const table=locate(instruction);
+    check(table instanceof HTMLTableElement&&table.caption&&table.tHead?.rows.length===1&&
       table.tBodies.length===1&&!table.tFoot&&table.rows.length>=3&&table.rows.length<=17);
     const rects=[visible(table.caption)];
     check(text(table.caption)===instruction,'draft-instruction-changed');
@@ -86,11 +147,13 @@ function install({tableId,labelColumn,checkColumn,visual}){
     const headers=Array.from(head.cells,c=>{
       check(c.tagName==='TH'&&c.colSpan===1&&c.rowSpan===1);rects.push(visible(c));return text(c);
     });
-    const label=headers.indexOf(labelColumn),pick=headers.indexOf(checkColumn);
-    check(label!==-1&&pick!==-1&&new Set(headers.map(s=>s.normalize('NFKC').toLowerCase())).size===headers.length);
-    const controls=[],rows=[],states=[];
     const body=table.tBodies[0];
     check(body.rows.length===table.rows.length-1);
+    const {label,pick}=discover?infer(body,headers):
+      {label:headers.indexOf(labelColumn),pick:headers.indexOf(checkColumn)};
+    check(label!==-1&&pick!==-1&&new Set(headers.map(s=>s.normalize('NFKC').toLowerCase())).size===headers.length);
+    const mapping={labelColumn:headers[label],checkColumn:headers[pick]};
+    const controls=[],rows=[],states=[];
     for(const row of body.rows){
       check(row.cells.length===headers.length);
       const data=Array.from(row.cells,(c,i)=>{
@@ -126,7 +189,7 @@ function install({tableId,labelColumn,checkColumn,visual}){
       });
       area={x,y,w,h,vw:innerWidth,vh:innerHeight,boxes};
     }
-    return {table,controls,states,rows,area,shape:JSON.stringify([instruction,location.href,headers,rows,rects,area])};
+    return {table,controls,states,rows,area,mapping,shape:JSON.stringify([instruction,location.href,headers,mapping,rows,rects,area])};
   }
   const events=['input','change','click','pointerdown','keydown','focusin','blur','scroll','pagehide','resize'];
   function stop(){
@@ -144,6 +207,11 @@ function install({tableId,labelColumn,checkColumn,visual}){
     let clicked=false;
     try{
       if(cmd.op==='stop'){stop();return {ok:true};}
+      if(cmd.op==='inspect'){
+        check(!active);
+        const {rows,mapping}=snapshot(cmd.instruction);
+        return {ok:true,rows,mapping};
+      }
       if(cmd.op==='begin'){
         check(!active);
         const at=performance.now(),before=snapshot(cmd.instruction);
@@ -155,7 +223,7 @@ function install({tableId,labelColumn,checkColumn,visual}){
           else x.dirty=true;
         };
         for(const name of events)window.addEventListener(name,x.listen,true);
-        return {ok:true,rows:before.rows,area:before.area};
+        return {ok:true,rows:before.rows,area:before.area,mapping:before.mapping};
       }
       const x=active;
       check(x);
@@ -181,6 +249,7 @@ function install({tableId,labelColumn,checkColumn,visual}){
       return {ok:true,clicked};
     }catch(e){
       return {ok:false,clicked,reason:['draft-effect','draft-changed','draft-instruction-changed','draft-image-overlap',
+        'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }
   };
@@ -195,6 +264,29 @@ function rowsFrom(records){
     return [k,v]; // The row learner also validates the calendar and all types.
   }))}));
 }
+function binding(task,mapping){
+  const {labelColumn,checkColumn}=mapping;
+  need(textKey(labelColumn)===labelColumn&&textKey(checkColumn)===checkColumn,'draft-column');
+  return Object.freeze({labelColumn,checkColumn,fields:describeRowSchema(task)});
+}
+async function inspectDraftTable({page,caption}={}){
+  need(page&&typeof page.evaluateHandle==='function'&&textKey(caption)===caption&&!held.has(page));
+  held.add(page);
+  let handle;
+  try{
+    handle=await page.evaluateHandle(install,{discover:true,visual:false});
+    const data=await handle.evaluate((fn,instruction)=>fn({op:'inspect',instruction}),caption);
+    need(data.ok,data.reason);
+    const rows=rowsFrom(data.rows);
+    const mapping=binding({revision:0,instruction:caption,on:true,rows},data.mapping);
+    return Object.freeze({status:'ready',mapping,rowCount:rows.length});
+  }catch(e){
+    const reason=/^(draft-[a-z-]+|invalid-row-task|invalid-switch-label)$/.test(e?.code)?e.code:'draft-unavailable';
+    return Object.freeze({status:'handoff',reason});
+  }finally{
+    await handle?.dispose().catch(()=>{});held.delete(page);
+  }
+}
 // The planner has no page authority. Late decisions cannot enqueue an
 // activation. Await all renderer calls, even on a cancellation.
 async function choose(plan,c){
@@ -207,16 +299,24 @@ async function choose(plan,c){
   try{return await Promise.race([plan.decide({signal:c.signal}),cancelled]);}
   finally{c.signal.removeEventListener('abort',stop);}
 }
-async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,decide,approve=()=>true,
+async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,decide,approve=()=>true,
   decideFromImage,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined;
   need(!visual||allowScreenshots===true,'screenshots-not-authorized');
   need(visual?decide===undefined&&typeof decideFromImage==='function'&&typeof page?.screenshot==='function':
     typeof decide==='function'&&allowScreenshots===false);
   need(reversibleDraft===true&&page&&typeof page.evaluateHandle==='function'&&!held.has(page)&&
-    typeof tableId==='string'&&/^[A-Za-z][a-zA-Z0-9_-]{0,95}$/.test(tableId)&&
-    textKey(labelColumn)===labelColumn&&textKey(checkColumn)===checkColumn&&labelColumn!==checkColumn&&
-    (caption===undefined||textKey(caption)===caption)&&typeof approve==='function');
+    typeof discover==='boolean'&&(discover?
+      tableId===undefined&&labelColumn===undefined&&checkColumn===undefined:
+      expectedMapping===undefined&&typeof tableId==='string'&&/^[A-Za-z][a-zA-Z0-9_-]{0,95}$/.test(tableId)&&
+      textKey(labelColumn)===labelColumn&&textKey(checkColumn)===checkColumn&&labelColumn!==checkColumn)&&
+    (caption===undefined||textKey(caption)===caption)&&typeof approve==='function'&&!isProxy(approve));
+  let pinned;
+  if(expectedMapping!==undefined){
+    need(discover&&expectedMapping&&typeof expectedMapping==='object');
+    pinned=JSON.stringify(expectedMapping);
+    need(typeof pinned==='string');
+  }
   held.add(page);
   let handle,context,habit,serial=0,closed=false,inspect=false;
   const invoke=cmd=>handle.evaluate((fn,data)=>fn(data),cmd);
@@ -244,12 +344,14 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,de
     }
   }};
   try{
-    handle=await page.evaluateHandle(install,{tableId,labelColumn,checkColumn,visual});
-    habit=createRowHabit({pilot,revision:()=>serial,approve,decide:async(task,opts)=>{
+    handle=await page.evaluateHandle(install,{tableId,labelColumn,checkColumn,visual,discover});
+    habit=createRowHabit({pilot,revision:()=>serial,
+      approve:(task,goal,opts)=>approve(task,goal,discover?Object.freeze({...opts,mapping:context.mapping}):opts),
+      decide:async(task,opts)=>{
       const c=context,at=performance.now();
       try{
         if(visual)return await visualChoice({page,agent:decideFromImage,task,ctx:c,
-          check:()=>invoke({op:'checkpoint'}),signal:opts.signal,labelColumn,checkColumn});
+          check:()=>invoke({op:'checkpoint'}),signal:opts.signal,labelColumn:c.mapping.labelColumn,checkColumn:c.mapping.checkColumn});
         return await decide(task,opts);
       }
       finally{c.decisionMs=performance.now()-at;}
@@ -285,6 +387,12 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,de
       c.area=data.area;
       c.remaining=dispatchWithinMs-elapsed();
       const task={revision:++serial,instruction,on,rows:rowsFrom(data.rows)};
+      c.mapping=discover?binding(task,data.mapping):data.mapping;
+      if(discover){
+        const key=JSON.stringify(c.mapping);
+        pinned??=key;
+        need(key===pinned,'draft-mapping-changed');
+      }
       r=await habit.run({task,reuseChoice});
     }catch(e){
       r={status:c.sent===false?'handoff':'inspect',dispatched:c.sent,reason:c.reason(e)};
@@ -299,7 +407,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,de
       inspect=r.status==='inspect';
       context=undefined;
     }
-    return Object.freeze({...r,...(visual?{visual:Object.freeze({...c.visual})}:{}),route:'native-checkbox',decisionMs:c.decisionMs,wallMs:elapsed()});
+    return Object.freeze({...r,...(discover&&c.mapping?{mapping:c.mapping}:{}),...(visual?{visual:Object.freeze({...c.visual})}:{}),route:'native-checkbox',decisionMs:c.decisionMs,wallMs:elapsed()});
   }
   async function close(){
     need(!context,'draft-session-unavailable');
@@ -310,4 +418,4 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,de
   }
   return Object.freeze({run,close,counts:habit.counts});
 }
-module.exports={attachDraftTable};
+module.exports={attachDraftTable,inspectDraftTable};

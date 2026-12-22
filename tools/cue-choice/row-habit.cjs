@@ -190,4 +190,9 @@ function createRowHabit({pilot,revision,decide,approve}={}){
   }
   return freeze({run,counts,close});
 }
-module.exports={createRowHabit};
+// A read-only adapter can validate the exact same types and names before
+// asking an agent. No candidate, example or row value is returned.
+function describeRowSchema(task){
+  return freeze(snapshot(task).schema.map(([column,kind])=>freeze({column,kind})));
+}
+module.exports={createRowHabit,describeRowSchema};

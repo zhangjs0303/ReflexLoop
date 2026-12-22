@@ -1,6 +1,6 @@
 # 让现有看图代理选择表格行 / Connect a screenshot agent
 
-[English](#english) · [支持的网页](DRAFT-TABLE.md) · [选择规则](ROWS.md) · [图像适配器](playwright/draft-visual.cjs)
+[English](#english) · [自动识别列 / Discover columns](DRAFT-DISCOVERY.md) · [支持的网页](DRAFT-TABLE.md) · [选择规则](ROWS.md) · [图像适配器](playwright/draft-visual.cjs)
 
 当代理还没学会、遇到歧义或需要抽查时，才取图问它。代理按图挑选，本地核对提案并操作。熟练时，同一套本地规则直接读取网页中的新值并选择，不再截图。**这是混合路径。** 代理只收到图像和指令，本地学习器还能读取标准 HTML 表格的可见结构。
 
