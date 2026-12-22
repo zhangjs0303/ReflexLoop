@@ -58,6 +58,93 @@ class RoutineCheckpoint(unittest.IsolatedAsyncioTestCase):
         r, _, _ = await self.visit(1)
         self.assertEqual(r["order_examples"], 2, r)
 
+    async def test_revocation_while_saving_does_not_publish(self):
+        async with self.owner_session() as runner:
+            transaction = runner._session._transaction
+            replies = []
+
+            async def revoke(op, **payload):
+                reply = await transaction(op, **payload)
+                replies.append(op)
+                if op == "save":
+                    self.owner = "other"
+                return reply
+
+            runner._session._transaction = revoke
+            r, _, events = await self.ticket(runner, 0)
+            self.assertEqual(replies, ["open", "save"])
+            self.assertEqual(len(events), 7)
+            self.assertEqual((r["status"], r["reason"], r["retired"]),
+                             ("inspect", "authority-changed", True))
+            self.assertFalse(r["checkpoint"]["committed"])
+            self.assertIs(r["checkpoint"]["published"], False)
+        self.owner = "owner"
+        r, _, events = await self.visit(1)
+        self.assertEqual((r["reason"], events), ("draft-memory-review", []))
+
+    async def test_cancellation_after_prepare_drops_pending_without_publication(self):
+        ready = asyncio.Event()
+        async with self.owner_session() as runner:
+            transaction = runner._session._transaction
+
+            async def hold(op, **payload):
+                reply = await transaction(op, **payload)
+                if op == "save":
+                    ready.set()
+                    await asyncio.Event().wait()
+                return reply
+
+            runner._session._transaction = hold
+            pending = Path(self.config["directory"], ".reflexloop-routine", "reflexloop.pending")
+            job = asyncio.create_task(self.ticket(runner, 0))
+            try:
+                await asyncio.wait_for(ready.wait(), 15)
+                self.assertTrue(pending.is_file())
+                r, _, events = await self.visit(1)
+                self.assertEqual((r["reason"], events), ("vault-busy", []))
+            finally:
+                job.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await job
+        self.assertFalse(pending.exists())
+        r, _, events = await self.visit(1)
+        self.assertEqual((r["reason"], events), ("draft-memory-review", []))
+
+    async def test_revocation_after_publication_reports_disk_state(self):
+        async with self.owner_session() as runner:
+            transaction = runner._session._transaction
+
+            async def revoke(op, **payload):
+                reply = await transaction(op, **payload)
+                if op == "commit":
+                    self.owner = "other"
+                return reply
+
+            runner._session._transaction = revoke
+            r, _, _ = await self.ticket(runner, 0)
+            self.assertEqual((r["status"], r["reason"], r["retired"]),
+                             ("inspect", "authority-changed", True))
+            self.assertFalse(r["checkpoint"]["committed"])
+            self.assertIs(r["checkpoint"]["published"], True)
+        r, _, events = await self.visit(1)
+        self.assertEqual((r["reason"], events), ("draft-domain-mismatch", []))
+
+    async def test_unacknowledged_commit_is_not_reported_as_done_or_rolled_back(self):
+        async with self.owner_session() as runner:
+            transaction = runner._session._transaction
+
+            async def lose_reply(op, **payload):
+                reply = await transaction(op, **payload)
+                if op == "commit":
+                    raise asyncio.TimeoutError
+                return reply
+
+            runner._session._transaction = lose_reply
+            r, _, _ = await self.ticket(runner, 0)
+            self.assertEqual((r["status"], r["reason"], r["retired"]), ("inspect", "deadline", True))
+            self.assertFalse(r["checkpoint"]["committed"])
+            self.assertIsNone(r["checkpoint"]["published"])
+
     async def test_review_denied_after_all_inputs_quarantines_until_explicit_reset(self):
         async def veto(*_):
             return False

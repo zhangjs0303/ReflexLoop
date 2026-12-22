@@ -5,6 +5,7 @@ const path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const {isProxy}=require('node:util/types');
 const {openJournalVault,clearJournalVault}=require('./sdk.cjs');
+const {checkout:reserve}=require('./switch-startup.cjs');
 const kind='reflexloop-choices-v1';
 const need=(ok,code='invalid-choice-history')=>{
   if(!ok)throw Object.assign(Error(code),{code});
@@ -37,9 +38,7 @@ function checkout(input,scope){
   let born=opened,last=opened;
   const value=(items,written)=>({kind,binding,context,generation,born,written,items});
   const owns=r=>r?.kind===kind&&r.binding===binding&&r.context===context;
-  const store=openJournalVault(dir);
-  try{
-    const old=store.read();
+  reserve(input,dir,old=>{
     if(old){
       need(owns(old),'choice-domain-mismatch');
       need(Number.isSafeInteger(old.born)&&Number.isSafeInteger(old.written)&&
@@ -53,8 +52,8 @@ function checkout(input,scope){
         }
       }
     }
-    store.save(value([],opened));
-  }finally{store.close();}
+    return value([],opened);
+  });
   function current(){
     const now=Date.now();
     need(now>=last&&now-born<retentionMs,'choice-history-expired');

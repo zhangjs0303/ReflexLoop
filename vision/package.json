@@ -1,6 +1,6 @@
 {
   "name": "reflexloop-vision",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=20"
@@ -48,5 +48,10 @@
     "vision-timing.cjs",
     "visual-match.cjs",
     "visual-profiles.cjs"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhangjs0303/ReflexLoop.git",
+    "directory": "vision"
+  }
 }

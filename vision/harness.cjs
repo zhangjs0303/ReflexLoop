@@ -161,7 +161,7 @@ function answer(text, {width, height, goal}, {choice, review}) {
   try { a = JSON.parse(text); } catch { throw failure('harness-answer'); }
   valid(a && typeof a === 'object' && !Array.isArray(a));
   const count = Object.keys(a).length;
-  if (choice) valid(memberCount(text) === count);
+  valid(memberCount(text) === count);
   if (review) {
     valid(count === 1 && Object.hasOwn(a, 'complete') && typeof a.complete === 'boolean');
     return a.complete;

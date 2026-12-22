@@ -3,7 +3,10 @@ import hashlib
 import json
 import re
 
-from reflexloop_draft import _check, _text
+if __package__:
+    from .reflexloop_draft import _check, _text
+else:
+    from reflexloop_draft import _check, _text
 
 MAX_TARGETS = 32
 

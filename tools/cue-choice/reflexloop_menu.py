@@ -7,7 +7,10 @@ import hashlib
 from io import BytesIO
 
 from PIL import ImageChops, ImageDraw
-from reflexloop_checklist import _need
+if __package__:
+    from .reflexloop_checklist import _need
+else:
+    from reflexloop_checklist import _need
 
 
 def _runs(image):

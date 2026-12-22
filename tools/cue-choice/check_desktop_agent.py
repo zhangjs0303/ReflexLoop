@@ -12,11 +12,18 @@ from pathlib import Path
 import tempfile
 
 from PIL import Image
-from checklist_fixture import build_ocr
-from desktop_practice import practice_with_target
-from reflexloop_checklist import _Stop
-from reflexloop_pixels import VisionWorker, _bands, _button
-from reflexloop_pixel_harness import ScreenshotTarget
+if __package__:
+    from .checklist_fixture import build_ocr
+    from .desktop_practice import practice_with_target
+    from .reflexloop_checklist import _Stop
+    from .reflexloop_pixels import VisionWorker, _bands, _button
+    from .reflexloop_pixel_harness import ScreenshotTarget
+else:
+    from checklist_fixture import build_ocr
+    from desktop_practice import practice_with_target
+    from reflexloop_checklist import _Stop
+    from reflexloop_pixels import VisionWorker, _bands, _button
+    from reflexloop_pixel_harness import ScreenshotTarget
 
 
 class OfflineReader:

@@ -8,11 +8,18 @@ import sys
 import tempfile
 import time
 
-from checklist_fixture import CASES, NAMES, STEPS, Preview, PreviewCapture, build, draft, sections
-from reflexloop_pixels import PixelChecklist, VisionWorker
-from reflexloop_practice import DesktopPractice
-from reflexloop_pixel_harness import run_pixels, ScreenshotTarget
-from reflexloop_draft import DeepSeekTarget
+if __package__:
+    from .checklist_fixture import CASES, NAMES, STEPS, Preview, PreviewCapture, build, draft, sections
+    from .reflexloop_pixels import PixelChecklist, VisionWorker
+    from .reflexloop_practice import DesktopPractice
+    from .reflexloop_pixel_harness import run_pixels, ScreenshotTarget
+    from .reflexloop_draft import DeepSeekTarget
+else:
+    from checklist_fixture import CASES, NAMES, STEPS, Preview, PreviewCapture, build, draft, sections
+    from reflexloop_pixels import PixelChecklist, VisionWorker
+    from reflexloop_practice import DesktopPractice
+    from reflexloop_pixel_harness import run_pixels, ScreenshotTarget
+    from reflexloop_draft import DeepSeekTarget
 
 GOAL = "Prepare a delivery quote"
 FREE_GOAL = GOAL + ". Complete every section once. Any section order is valid."

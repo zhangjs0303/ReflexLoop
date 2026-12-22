@@ -7,10 +7,16 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 
-from reflexloop_agreement import _parse
-from reflexloop_checklist import Checklist, _need, _name, _predict, _Stop
-from reflexloop_columns import AlignmentError
-from reflexloop_fragments import FragmentMemory
+if __package__:
+    from .reflexloop_agreement import _parse
+    from .reflexloop_checklist import Checklist, _need, _name, _predict, _Stop
+    from .reflexloop_columns import AlignmentError
+    from .reflexloop_fragments import FragmentMemory
+else:
+    from reflexloop_agreement import _parse
+    from reflexloop_checklist import Checklist, _need, _name, _predict, _Stop
+    from reflexloop_columns import AlignmentError
+    from reflexloop_fragments import FragmentMemory
 
 
 def _digest(value):

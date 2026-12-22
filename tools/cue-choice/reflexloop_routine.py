@@ -8,11 +8,18 @@ import re
 import time
 from types import MappingProxyType
 
-import reflexloop_checkpoint as checkpoint
-from reflexloop_fragments import FragmentMemory
-from reflexloop_agreement import choices, unanimous
-from reflexloop_columns import AlignmentError, align, _key
-from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text, _storage_options
+if __package__:
+    from . import reflexloop_checkpoint as checkpoint
+    from .reflexloop_fragments import FragmentMemory
+    from .reflexloop_agreement import choices, unanimous
+    from .reflexloop_columns import AlignmentError, align, _key
+    from .reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text, _storage_options
+else:
+    import reflexloop_checkpoint as checkpoint
+    from reflexloop_fragments import FragmentMemory
+    from reflexloop_agreement import choices, unanimous
+    from reflexloop_columns import AlignmentError, align, _key
+    from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text, _storage_options
 
 __all__ = ["DraftRoutine", "FieldAdvisor", "match_field_words"]
 
@@ -194,7 +201,10 @@ class DraftRoutine:
 
     async def take_checklist(self):
         """Surrender a live, memory-only source before transferring any advice."""
-        from reflexloop_checklist import Checklist
+        if __package__:
+            from .reflexloop_checklist import Checklist
+        else:
+            from reflexloop_checklist import Checklist
         s = self._session
         _check(s._p and not s._busy and not s._closed and not s._routine_store
                and self._fragments and self._rows_ready and self._portable
@@ -259,6 +269,7 @@ class DraftRoutine:
         durable = s._routine_store is not None
         target_key = checkpoint.site_id(template) if durable and transfer else template
         opened = resumed = committed = restored = False
+        published = False
         expires = None
         review = self._review
         confirmed_fields = set()
@@ -809,7 +820,16 @@ class DraftRoutine:
                 payload = checkpoint.dump(self)
                 remaining()
                 result = await s._transaction("save", workflow=payload, count=len(self._titles))
+                # The worker still holds the lock and only a pending file.
+                # A veto here discards that file and leaves the review marker.
+                remaining()
+                _check(result == {"prepared": True})
+                # An unacknowledged publish may have reached disk already.
+                published = None
+                result = await s._transaction("commit")
                 _check(result == {"receipt": {"saved": len(self._titles), "blocked": False}})
+                published = True
+                remaining()
                 committed = True
             status = "done"
         except _Stop as exc:
@@ -861,7 +881,7 @@ class DraftRoutine:
         return dict(status=status, reason=reason, stopped_at=current, completed=done, steps=history,
                     **(dict(fragments=decisions) if self._fragments else {}),
                     order_source=source, order_examples=len(self._samples),
-                    **(dict(checkpoint=dict(resumed=resumed, committed=committed,
+                    **(dict(checkpoint=dict(resumed=resumed, committed=committed, published=published,
                                             local_uses=self._uses)) if durable else {}),
                     **(dict(transfer=dict(active=transfer, ready=not s._closed and self._rows_ready
                                           and len(self._samples) == 3 and self._uses < 5

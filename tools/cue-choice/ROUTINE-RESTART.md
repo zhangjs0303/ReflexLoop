@@ -46,7 +46,8 @@ def with_memory(options, private_directory):
 
 - 保持同一账户、scope、源站模板、任务、教师类型和策略版本。每个目录对应一份流程。回调逻辑或业务含义变更时，宿主应更新 domain，并用新目录。系统无法识别任意回调内部的语义变化。
 - 每次使用 `run(..., reuse=True)` 时，仍由宿主打开当前记录。转站需另行批准，沿用字段对应关系也须核准。选择规则由当前表重新计算。连续五次复用顺序之后，需要回源站重新核对。访问目标站不会刷新额度。
-- 返回的 checkpoint.resumed 表示读到已有记录，committed 表示本次整单通过验收并保存，local_uses 是本轮已连续复用顺序的次数。未完成时先看 status、reason 和实际页面。committed 不能证明外部系统已经提交。
+- `checkpoint.resumed` 表示读到已有记录，`local_uses` 是已连续复用顺序的次数。`committed` 为真表示检查点已发布，且在收到回执后权限和时限检查仍通过。它无法证明外部系统已经提交。
+- 程序先暂存加密候选，重新核对权限和时限后才请求发布。`checkpoint.published` 为 `false` 表示本单未发出发布请求，`true` 表示已收到正式写入回执，`null` 表示发出请求后没有确认结果。权限在最终发布期间改变时，可能已写入原主体的记录，仍会返回 `inspect` 并停用本轮。先检查实际页面和保存状态，切勿直接重试。
 - 每单开始前先持有独占锁并写入待检查标记。未进入页面的目标授权拒绝可原样释放。操作中断、验收失败或状态不明时，后续调用会停下。遇到 `draft-memory-review`，先独立核对页面和实际副作用。确认可以丢弃经验后，用配置相同的空闲新会话显式执行 `await runner.erase_memory()`，再重新学习。删除记录无法撤销点击。强杀进程可能留下 `vault-busy`，程序不会抢锁或重试。
 - 记录包含表题、列名、子路径、回执标识、经过核准的字段关系、规则、候选投票、输入与选项指纹、复用及提问余量。不会保存整页截图、完整表格、登录凭据或可执行脚本。界面文字仍可能敏感。私有子目录 `.reflexloop-routine` 内并存密钥和加密文件，无法防御有权读取整个目录的进程或整目录回滚。
 - 保留期从首次创建算起，默认一天。过期后再次打开时不再使用旧经验，未解决的待检查标记仍会拦截。没有定时删除服务。最多 32 个目标模板，每张表的历史上限为 256 条。正常恢复只会收紧字段与内置教师的剩余额度。删除、过期、更换目录或多账户的全局费用上限由宿主管理。
@@ -56,6 +57,8 @@ def with_memory(options, private_directory):
 Run the commands above from the repository root. The offline fixture starts a fresh Python worker, Node child and headless Chromium for each ticket. A scripted agent practices on A. On C the routine makes nine local row choices across three tickets. On the sixth ticket a local field adviser resolves a column ambiguity. On the seventh, the owner checks that relation again and the current rows produce a different choice. With no history the same last ticket stops before navigation. No live model or speed comparison is involved.
 
 Use the example above with an existing [DraftRoutine setup](SITE-TRANSFER.md), discover_pages=True and an existing local private directory on macOS or Linux. Persistence requires both consent flags. Keep one directory per owner and policy version. Change domain and directory when application meaning or callback policy changes. Reuse never grants permission to navigate, choose a row or skip review. The shared audit count and remaining field and built-in teacher budgets survive normal restarts. Enforce global billing limits separately.
+
+The worker stages a sealed candidate before the host checks authority and time again. `checkpoint.published` is false before a publication request, true on a confirmed write, or null if the outcome is unknown. `committed` also requires the checks to pass after the receipt. Revocation during the final publication can return `inspect` with a record already stored for the original owner. Inspect the page and journal before any further action.
 
 The POSIX vault keeps encrypted schema, binding and voting evidence with a local key. Treat the directory and any exported trace as sensitive. The default lifetime is one day from creation. Expiration is checked at use, with no scheduled deletion. Incomplete attempts can leave a review marker or an exclusive lock. Inspect actual effects before resetting an idle, matching owner with `await runner.erase_memory()`. Erasure cannot undo actions. Never retry blindly. This interface supports trusted reversible drafts only.
 

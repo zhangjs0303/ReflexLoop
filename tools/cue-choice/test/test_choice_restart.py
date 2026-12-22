@@ -3,7 +3,7 @@ import importlib.util
 import sys
 import tempfile
 import unittest
-from test_switch_bridge import Host
+from test_switch_bridge import Host, data
 from test_screen_source import Sheet, paint
 
 
@@ -34,6 +34,40 @@ class Restart(unittest.IsolatedAsyncioTestCase):
             c = await self.one(value)
             self.assertEqual(c["verified"], number)
         self.assertEqual(c["stage"], "ready")
+
+    async def test_indicator_startup_failure_preserves_saved_choices(self):
+        await self.teach()
+        h, sheet = Host(), Sheet()
+        bad = dict(directory=self.opt["directory"], domain="", retainCrops=True)
+        with self.assertRaises(ValueError):
+            async with h.session(memory=bad, choice_memory=self.opt, row_source=sheet.source()):
+                self.fail("opened invalid indicator configuration")
+        self.assertEqual((sheet.captures, h.clicks), (0, []))
+        choice = await self.one(9, save=False)
+        self.assertTrue(choice["rechecking"])
+        self.assertEqual(choice["stage"], "ready")
+
+    async def test_late_sheet_failure_preserves_saved_indicators(self):
+        memory = dict(directory=self.opt["directory"], domain="switches", retainCrops=True)
+        h = Host()
+        async with h.session(memory=memory) as session:
+            for i, step in enumerate(data["steps"][:3]):
+                h.show(i)
+                r = await session.set(step["text"], step["on"], allow_local=True)
+                self.assertEqual(r["status"], "changed")
+            await session.save_and_close()
+
+        h, sheet = Host(), Sheet()
+        # Distinct in Python, duplicate after the reader's NFKC normalization.
+        source = sheet.source(columns=["Name", "Ｎame"])
+        with self.assertRaises(ValueError):
+            async with h.session(memory=memory, row_source=source):
+                self.fail("opened duplicate normalized columns")
+        self.assertEqual((sheet.captures, h.clicks), (0, []))
+        async with h.session(memory=memory) as session:
+            first = data["steps"][0]
+            r = await session.set(first["text"], first["on"], allow_local=True)
+            self.assertEqual((r["route"], r["stage"]), ("agent", "active"))
 
     async def test_partial_learning_survives_four_workers_then_requires_new_table(self):
         await self.teach()

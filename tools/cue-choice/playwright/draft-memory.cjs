@@ -41,7 +41,7 @@ function openRoutineMemory(options){
   const store=require('./draft-store.cjs').checkout(options,capacity,true);
   try{
     const memory=memoryOwner(store);
-    return {memory,workflow:store.workflow,expires:store.expires};
+    return {memory,workflow:store.workflow,expires:store.expires,discard:store.discard};
   }catch(e){store.discard();throw e;}
 }
 function memoryOwner(store){
@@ -54,7 +54,7 @@ function memoryOwner(store){
     need(!bank.closed,'draft-memory-closed');
     need(!bank.busy,'draft-memory-busy');
   }
-  function finish(save,state){
+  function finish(save,state,stage=false){
     idle();bank.closed=true;
     const records=[];
     try{
@@ -73,14 +73,21 @@ function memoryOwner(store){
         store.discard();
         need(false,'draft-incomplete-history');
       }
+      const receipt=Object.freeze({saved:records.length,blocked:bank.blocked});
+      if(stage){
+        need(!bank.blocked,'draft-memory-review');
+        const publish=store.prepare(records,state);
+        return ()=>{publish();return receipt;};
+      }
       store.finish(bank.blocked,records,state);
-      return Object.freeze({saved:records.length,blocked:bank.blocked});
+      return receipt;
     }finally{clear(bank);}
   }
   const owner=Object.freeze({
     clear(){
       idle();clear(bank);bank.blocked=false;
     },
+    ...(store?.routine?{prepare:state=>finish(true,state,true)}:{}),
     ...(store?{saveAndClose:state=>finish(true,state),discardAndClose:()=>finish(false),
       reviewAndClose(){idle();bank.blocked=true;return finish(false);}}:{}),
     counts:()=>Object.freeze({...(store?{closed:bank.closed}:{}),tasks:bank.items.size,capacity,busy:bank.busy,blocked:bank.blocked})

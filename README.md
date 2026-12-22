@@ -1,10 +1,30 @@
-# ReflexLoop 1.4.0
+# ReflexLoop 1.4.1
 
 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
 
 **让视觉代理从自己做过的操作里学会复用。** 同一张图，目标变了，落点也该变。Vision 让已有代理决定陌生任务，在反复核验过的步骤上尝试本地选择。应用仍掌管权限和结果检查。
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
+
+## 先跑起来 / Quick start
+
+从仓库根目录安装。Python 3.10+ 即可试跑，无需模型账号、截图权限或 Node。
+
+Install from the checkout in a fresh environment. No credentials or live desktop access are needed.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+reflexloop demo
+reflexloop doctor
+```
+
+五张合成草稿中，脚本教师分别做了 **4、4、4、2、0** 次选择。最后一张由本地规则完成，宿主仍逐步批准、验收。次数仅描述这个示例，真实模型耗时另测。
+
+**[安装、接口和故障排查 / Setup and API](QUICKSTART.md)** · [Python example](python/reflexloop/example.py) · [Node + Playwright example](examples/draft.cjs)
+
+Use `from reflexloop import DesktopPractice` after installation. For Node 20+ use the local `reflexloop-cu` tarball. The examples below use paths in the source checkout.
 
 ## 接入你的截图代理 / Bring your screenshot agent
 

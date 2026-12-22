@@ -2,6 +2,7 @@
 // Private request/response worker for reflexloop_switch.py. No HTTP listener,
 // GUI APIs, shell commands, model imports or credentials. One pilot per pipe.
 const {createSwitchPilot}=require('./switch-pilot.cjs');
+const {withSwitchStartup}=require('./switch-startup.cjs');
 const {once}=require('node:events');
 const MAX=8*1024*1024,LIMIT=12*1024*1024;
 const need=b=>{if(!b)throw Error('invalid-switch-port');};
@@ -126,8 +127,6 @@ async function main(resources){
   }
   need((shape(c,keys)||shape(c,[...keys,'memory']))&&
     typeof c.pixelLabels==='boolean'&&c.op==='open');
-  const choiceStore=c.choiceMemory&&require('./choice-store.cjs').checkout(c.choiceMemory.storage,
-    [c.choiceMemory.owner,c.sheet??null,!!c.deepseek,c.macOCR??null,c.pixelLabels,c.edgeTolerance,c.learnFromPeers]);
   let clean=true,verified=0;
   let teacher;
   if(c.deepseek){
@@ -158,42 +157,46 @@ async function main(resources){
   const recognize=c.pixelLabels?require('./pixel-labels.cjs').createPixelLabels({recognize:scan}):scan;
   // This signal mirrors the lifetime of one pipe operation only. Python
   // owns the real reservation and checks it on every callback and commit.
-  let reservation;
-  const pilot=createSwitchPilot({host,pairedMarks:true,alwaysAsk:c.alwaysAsk,watchVisit:()=>visit,returnLease:()=>reservation,
-    edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,memory:c.memory,
-    recognize,
-    readState:teacher?teacher.state:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
-    permit:data=>ask('permit',data)});
-  // Python owns the authoritative, revisioned source. Its callbacks see
-  // only the table and the proposed goal, never the learner's rule or route.
-  let generation,firstFrame;
-  const callbacks={pilot,revision:()=>generation,
-    decide:teacher?(task,opts)=>teacher.choose(firstFrame,task.instruction,opts):
-      task=>ask('rowChoose',c.sheet?{rows:task.rows}:{}),
-    approve:(task,goal)=>ask('rowApprove',c.sheet?{rows:task.rows,goal}:goal)};
-  let rows;
-  if(c.sheet){
-    if(c.sheet.macOCR){
-      resources.sheet=require('./macos/ocr-worker.cjs').createMacOCRWorker(
-        c.sheet.macOCR==='en-US'?{language:'en-US'}:{});
-      process.stdin.once('end',()=>{void resources.sheet.close();});
-    }
-    rows=require('./screen-rows.cjs').createScreenRows({...callbacks,
-      columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,reuseParts:c.sheet.reuseParts,retainChoices:true,choiceStore,
-      parallelViews:c.sheet.parallelViews,
-      capture:async()=>{
-        const answer=await ask('sheetCapture',{});
-        need(Number.isSafeInteger(generation)&&answer.version===generation);
-        if(shape(answer,['unchanged','version'])){
-          need(answer.unchanged===true&&firstFrame);
-          return Buffer.from(firstFrame);
-        }
-        const shot=frame(answer);
-        firstFrame??=Buffer.from(shot.png);
-        return shot.png;
-      },
-      recognize:resources.sheet??(png=>ask('sheetOCR',{png:png.toString('base64')}))});
-  }else rows=require('./row-habit.cjs').createRowLibrary(callbacks,choiceStore);
+  let reservation,generation,firstFrame;
+  const {choiceStore,pilot,rows}=withSwitchStartup(enroll=>{
+    const choiceStore=c.choiceMemory&&require('./choice-store.cjs').checkout(enroll(c.choiceMemory.storage),
+      [c.choiceMemory.owner,c.sheet??null,!!c.deepseek,c.macOCR??null,c.pixelLabels,c.edgeTolerance,c.learnFromPeers]);
+    const pilot=createSwitchPilot({host,pairedMarks:true,alwaysAsk:c.alwaysAsk,watchVisit:()=>visit,returnLease:()=>reservation,
+      edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,memory:enroll(c.memory),
+      recognize,
+      readState:teacher?teacher.state:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
+      permit:data=>ask('permit',data)});
+    // Python owns the authoritative, revisioned source. Its callbacks see
+    // only the table and the proposed goal, never the learner's rule or route.
+    const callbacks={pilot,revision:()=>generation,
+      decide:teacher?(task,opts)=>teacher.choose(firstFrame,task.instruction,opts):
+        task=>ask('rowChoose',c.sheet?{rows:task.rows}:{}),
+      approve:(task,goal)=>ask('rowApprove',c.sheet?{rows:task.rows,goal}:goal)};
+    let rows;
+    if(c.sheet){
+      if(c.sheet.macOCR){
+        resources.sheet=require('./macos/ocr-worker.cjs').createMacOCRWorker(
+          c.sheet.macOCR==='en-US'?{language:'en-US'}:{});
+        process.stdin.once('end',()=>{void resources.sheet.close();});
+      }
+      rows=require('./screen-rows.cjs').createScreenRows({...callbacks,
+        columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,reuseParts:c.sheet.reuseParts,retainChoices:true,choiceStore,
+        parallelViews:c.sheet.parallelViews,
+        capture:async()=>{
+          const answer=await ask('sheetCapture',{});
+          need(Number.isSafeInteger(generation)&&answer.version===generation);
+          if(shape(answer,['unchanged','version'])){
+            need(answer.unchanged===true&&firstFrame);
+            return Buffer.from(firstFrame);
+          }
+          const shot=frame(answer);
+          firstFrame??=Buffer.from(shot.png);
+          return shot.png;
+        },
+        recognize:resources.sheet??(png=>ask('sheetOCR',{png:png.toString('base64')}))});
+    }else rows=require('./row-habit.cjs').createRowLibrary(callbacks,choiceStore);
+    return {choiceStore,pilot,rows};
+  });
   await send({ready:true});
   while(true){
     const {value:m,done}=await input.next();

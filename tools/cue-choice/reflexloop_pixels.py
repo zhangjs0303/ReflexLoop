@@ -11,8 +11,12 @@ import json
 import struct
 
 from PIL import Image, ImageDraw
-from reflexloop_checklist import _need, _name, _names, _Stop
-from reflexloop_menu import ReturningMenu
+if __package__:
+    from .reflexloop_checklist import _need, _name, _names, _Stop
+    from .reflexloop_menu import ReturningMenu
+else:
+    from reflexloop_checklist import _need, _name, _names, _Stop
+    from reflexloop_menu import ReturningMenu
 
 
 @dataclass(frozen=True)

@@ -17,3 +17,6 @@ my-aim-demo/
 
 /vision/replay.html
 /vision/*.tgz
+
+/dist/
+/*.tgz

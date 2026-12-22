@@ -9,8 +9,12 @@ import time
 import unicodedata
 from dataclasses import dataclass
 
-from reflexloop_agreement import _parse
-from reflexloop_columns import _key, AlignmentError
+if __package__:
+    from .reflexloop_agreement import _parse
+    from .reflexloop_columns import _key, AlignmentError
+else:
+    from reflexloop_agreement import _parse
+    from reflexloop_columns import _key, AlignmentError
 
 
 class _Stop(Exception):

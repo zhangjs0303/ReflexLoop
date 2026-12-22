@@ -79,6 +79,18 @@ function checkout(options,capacity,routine=false){
     store.save(value(current(),true,[]));
   }catch(e){store.close();throw e;}
   return {items,blocked,current,maxEvents,routine,workflow,expires:born+retentionMs,
+    // Routine checkpoints can be large. Do all serialization and file
+    // writes before requesting the owner's final permission to publish.
+    prepare(records,state){
+      try{
+        need(routine&&records.length&&typeof state==='string'&&state.length<=1048576);
+        const publish=store.prepare(value(current(),false,records,state));
+        return ()=>{
+          try{current();publish();}
+          finally{store.close();}
+        };
+      }catch(error){store.close();throw error;}
+    },
     finish(locked,records,state=null){
       try{
         const at=current();

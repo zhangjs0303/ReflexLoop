@@ -68,18 +68,23 @@ function privateFile(s){
   return s;
 }
 function createFile(name,data,busy=false){
-  let fd;
+  let fd,initial;
   try{fd=fs.openSync(name,C.O_WRONLY|C.O_CREAT|C.O_EXCL|C.O_NOFOLLOW,0o600);}
   catch(e){
     if(e.code==='EEXIST')throw new VaultError(busy?'vault-busy':'vault-conflict');
     throw e;
   }
   try{
-    const initial=privateFile(fs.fstatSync(fd,{bigint:true}));
+    initial=privateFile(fs.fstatSync(fd,{bigint:true}));
     fs.writeFileSync(fd,data);
     fs.fsyncSync(fd);
     need(id(initial,privateFile(stat(name))),'vault-conflict');
     return initial;
+  }catch(error){
+    // Failed writes must not strand a partial key, lock or staged record.
+    // Keep the descriptor open through the identity check.
+    if(initial&&id(initial,stat(name)))fs.unlinkSync(name);
+    throw error;
   }finally{fs.closeSync(fd);}
 }
 function readFile(file,expected,max){
@@ -133,7 +138,7 @@ function acquire(dir,clear,journal=false){
   if(!opened)return;
   const {fd,file}=opened;
   const sync=()=>fs.fsyncSync(fd);
-  let lock,closed=false,record,keyFile,raw,consumed=false;
+  let lock,closed=false,record,keyFile,raw,consumed=false,staged;
   function check(){
     need(!closed,'vault-closed');
     need(id(lock,privateFile(stat(file('lock')))),'vault-lock');
@@ -146,8 +151,14 @@ function acquire(dir,clear,journal=false){
   function close(){
     if(closed)return;
     closed=true;raw?.fill(0);
-    try{if(lock)remove('lock',lock);}
-    finally{fs.closeSync(fd);}
+    try{
+      // Until publish(), the active record is unchanged. EOF cancels a
+      // staged journal without disturbing the last durable review marker.
+      if(staged)remove('tmp',staged);
+    }finally{
+      try{if(lock)remove('lock',lock);}
+      finally{fs.closeSync(fd);}
+    }
   }
   const key=()=>raw.subarray(keyFormat.length);
   function read(){
@@ -165,8 +176,9 @@ function acquire(dir,clear,journal=false){
     remove('record',record);record=undefined;consumed=true;
     return value;
   }
-  function save(value){
+  function prepare(value){
     check();
+    need(!staged,'vault-pending');
     need(!record||consumed,'vault-unread');
     if(!raw){
       raw=Buffer.alloc(keyFormat.length+32);keyFormat.copy(raw);
@@ -177,17 +189,22 @@ function acquire(dir,clear,journal=false){
     need(id(keyFile,privateFile(stat(file('key')))),'vault-conflict');
     const temp=file('tmp'),out=file('record');
     const pending=createFile(temp,bytes);
-    try{
+    staged=pending;
+    return ()=>{
       check();
-      const now=stat(out);
-      need(record?id(record,privateFile(now)):!now,'vault-conflict');
-      need(id(pending,privateFile(stat(temp))),'vault-conflict');
-      fs.renameSync(temp,out);
-      record=pending;consumed=true;sync();
-    }catch(e){
-      if(id(pending,stat(file('tmp'))))remove('tmp',pending);
-      throw e;
-    }
+      need(staged===pending,'vault-consumed');
+      try{
+        const now=stat(out);
+        need(record?id(record,privateFile(now)):!now,'vault-conflict');
+        need(id(keyFile,privateFile(stat(file('key')))),'vault-conflict');
+        need(id(pending,privateFile(stat(temp))),'vault-conflict');
+        fs.renameSync(temp,out);
+        record=pending;consumed=true;sync();
+      }catch(e){
+        if(id(pending,stat(temp)))remove('tmp',pending);
+        throw e;
+      }finally{staged=undefined;}
+    };
   }
   try{
     lock=createFile(file('lock'),Buffer.from('RLLOCK1 '+process.pid+'\n'),true);
@@ -204,7 +221,11 @@ function acquire(dir,clear,journal=false){
       if(keyFile)remove('key',keyFile);
       close();return;
     }
-    return Object.freeze({read:()=>safe(read),save:value=>safe(()=>save(value)),close:()=>safe(close)});
+    return Object.freeze({read:()=>safe(read),save:value=>safe(()=>prepare(value)()),close:()=>safe(close),
+      ...(journal?{prepare:value=>safe(()=>{
+        const publish=prepare(value);
+        return ()=>safe(publish);
+      })}:{})});
   }catch(e){close();throw e;}
 }
 const openVault=dir=>safe(()=>acquire(dir,false));

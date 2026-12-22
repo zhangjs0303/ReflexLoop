@@ -5,6 +5,7 @@ const path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const {isProxy}=require('node:util/types');
 const {openJournalVault,clearJournalVault}=require('./sdk.cjs');
+const {checkout:reserve}=require('./switch-startup.cjs');
 const kind='reflexloop-switch-marks-v1';
 const need=(ok,code='invalid-indicator-history')=>{
   if(!ok)throw Object.assign(Error(code),{code});
@@ -62,9 +63,7 @@ function checkout(input,edgeTolerance,learnFromPeers){
   const {dir,binding,retentionMs}=options(input,edgeTolerance,learnFromPeers);
   const generation=randomUUID(),now=Date.now();
   let shape;
-  const store=openJournalVault(dir);
-  try{
-    const old=store.read();
+  reserve(input,dir,old=>{
     if(old){
       need(owns(old)&&old.binding===binding,'indicator-domain-mismatch');
       need(integer(old.at,1,now)&&typeof old.generation==='string');
@@ -72,8 +71,8 @@ function checkout(input,edgeTolerance,learnFromPeers){
     }
     // Replace before any live use. Failure, ordinary close or a crash
     // leaves no old template to replay. Do not hold a file lock during I/O.
-    store.save({kind,binding,at:now,generation,template:null});
-  }finally{store.close();}
+    return {kind,binding,at:now,generation,template:null};
+  });
   function save(template){
     const next=openJournalVault(dir);
     try{

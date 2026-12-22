@@ -9,10 +9,16 @@ from io import BytesIO
 from PIL import Image
 import time
 
-from reflexloop_checklist import Checklist, _need, _name, _Stop
-from reflexloop_draft import DeepSeekTarget, DraftSession, _DecisionBudget
-from reflexloop_pixels import PixelChecklist
-from reflexloop_practice import DesktopPractice
+if __package__:
+    from .reflexloop_checklist import Checklist, _need, _name, _Stop
+    from .reflexloop_draft import DeepSeekTarget, DraftSession, _DecisionBudget
+    from .reflexloop_pixels import PixelChecklist
+    from .reflexloop_practice import DesktopPractice
+else:
+    from reflexloop_checklist import Checklist, _need, _name, _Stop
+    from reflexloop_draft import DeepSeekTarget, DraftSession, _DecisionBudget
+    from reflexloop_pixels import PixelChecklist
+    from reflexloop_practice import DesktopPractice
 
 
 class ScreenshotTarget(_DecisionBudget):

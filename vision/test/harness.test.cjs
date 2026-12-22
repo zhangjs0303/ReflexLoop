@@ -6,7 +6,7 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHarness, createChoiceHarness, createPixelHarness, createTargetHarness,
-  createSwitchReader, check} = require('../harness.cjs');
+  createSwitchReader, createTableReader, check} = require('../harness.cjs');
 
 const frame = {
   png: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
@@ -390,6 +390,58 @@ test('only exact in-bounds actions and strict boolean reviews are accepted', asy
   for (const a of [{complete: 'true'}, {complete: true, note: 'extra'}, {op: 'done'}]) {
     job.events = [start, call, read, finish(a)];
     await assert.rejects(adapter.verify(frame), {code: 'harness-answer'});
+  }
+});
+
+test('draft decisions reject duplicate actions, coordinates and values after JSON unescaping', async t => {
+  const job = fake(t);
+  for (const text of [
+    '{"op":"stop","op":"done"}',
+    '{"op":"type","x":1,"\\u0078":0,"y":0,"text":"a"}',
+    '{"op":"type","x":0,"y":0,"text":"a","te\\u0078t":"b"}',
+    '{"op":{"name":"a","name":"b"},"op":"stop"}'
+  ]) {
+    job.events = [start, call, read, {type: 'final', text}];
+    await assert.rejects(adapter.decide(frame), {code: 'harness-answer', message: 'harness-answer'});
+  }
+});
+
+test('draft reviews reject duplicate verdicts regardless of value or key spelling', async t => {
+  const job = fake(t);
+  for (const text of [
+    '{"complete":false,"complete":true}',
+    '{"comple\\u0074e":true,"complete":false}',
+    '{"complete":true,"complete":true}'
+  ]) {
+    job.events = [start, call, read, {type: 'final', text}];
+    await assert.rejects(adapter.verify(frame), {code: 'harness-answer', message: 'harness-answer'});
+  }
+});
+
+test('draft text may contain quoted JSON punctuation and keys may use escapes', async t => {
+  const job = fake(t);
+  const action = {op: 'type', x: 0, y: 0, text: '内容: {"x":1,"x":2} \\a:b\\'};
+  const text = JSON.stringify(action).replace('"op"', '"\\u006fp"');
+  job.events = [start, call, read, {type: 'final', text}];
+  assert.deepEqual(await adapter.decide(frame), action);
+  job.events = [start, call, read, {type: 'final', text: ' { "comple\\u0074e" : false } '}];
+  assert.equal(await adapter.verify(frame), false);
+});
+
+test('pixel and table adapters share the duplicate-field check', async t => {
+  const job = fake(t);
+  const png = require('./raster.cjs').image(8, 8, () => [32, 40, 70]);
+  job.png = require('../highlight.cjs').plainScreenshot(png).png;
+  const view = {goal:'Select one', png, width:8, height:8};
+  const pixel = createPixelHarness({allowScreenshots:true});
+  const row = createTableReader({allowScreenshots:true});
+  for (const [request, text] of [
+    [() => pixel.decide(view), '{"op":"click","x":2,"x":3,"y":1}'],
+    [() => pixel.verify({goal:view.goal, after:png}), '{"complete":false,"complete":true}'],
+    [() => row(view), '{"op":"select","text":"blue","te\\u0078t":"red"}']
+  ]) {
+    job.events = [start, call, read, {type: 'final', text}];
+    await assert.rejects(request(), {code: 'harness-answer'});
   }
 });
 

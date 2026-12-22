@@ -8,7 +8,10 @@ from datetime import date
 from math import factorial, prod
 import re
 
-from reflexloop_columns import AlignmentError, _key, _table
+if __package__:
+    from .reflexloop_columns import AlignmentError, _key, _table
+else:
+    from reflexloop_columns import AlignmentError, _key, _table
 
 
 def _require(ok):

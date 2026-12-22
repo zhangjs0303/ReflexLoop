@@ -8,9 +8,12 @@ import sys
 import tempfile
 import time
 from playwright.async_api import async_playwright
-from reflexloop_draft import DraftSession
-
-from checklist_fixture import CASES, HIGHEST, LOWEST
+if __package__:
+    from .reflexloop_draft import DraftSession
+    from .checklist_fixture import CASES, HIGHEST, LOWEST
+else:
+    from reflexloop_draft import DraftSession
+    from checklist_fixture import CASES, HIGHEST, LOWEST
 
 TITLE = "Review queue"
 

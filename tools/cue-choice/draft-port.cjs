@@ -37,7 +37,8 @@ function needAvailable(memory){
 }
 let routine;
 function releaseRoutine(){
-  if(routine&&!routine.memory.counts().closed)routine.memory.discardAndClose();
+  if(routine?.memory.counts().closed)routine.discard();
+  else if(routine)routine.memory.discardAndClose();
   routine=undefined;
 }
 async function main(){
@@ -138,6 +139,13 @@ async function main(){
   for(;;){
     const {value:m}=await input.next();
     if(!m||m.op==='close')return;
+    if(routine?.publish){
+      // No visits or second save while the staged file is awaiting approval.
+      need(m.op==='routine-commit'&&Object.keys(m).length===1);
+      const receipt=routine.publish();
+      routine=undefined;
+      await send({receipt});continue;
+    }
     if(pixels)need(m.op==='menu');
     if(durable&&m.op==='routine-open'){
       need(!routine);
@@ -162,9 +170,8 @@ async function main(){
       need(routine);
       if(m.op==='routine-save'){
         need(routine.visited&&m.count===routine.memory.counts().tasks);
-        const result=routine.memory.saveAndClose(m.workflow);
-        routine=undefined;
-        await send({receipt:result});continue;
+        routine.publish=routine.memory.prepare(m.workflow);
+        await send({prepared:true});continue;
       }
       if(m.op==='routine-release'){
         // Only before the first row attempt, e.g. an unapproved destination.
