@@ -26,6 +26,12 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[**目标还没定，可以先看界面吗？ / Prepare while planning**](tools/cue-choice/MUSCLE.md#prepare)
+
+切换到新的授权面板后，可选用 `prepare()` 提前观察布局。正式请求仍需新截图和授权。命令行会分别记录准备与执行，便于核对总等待时间。
+
+The optional `prepare()` call can overlap local observation with independent planning. It never clicks. A fresh request must recheck the screen and permissions.
+
 ## 更多示例 / More examples
 
 [**没点过这一行，也能一次选对吗？**](tools/cue-choice/samples/marked.html) · [怎样从已核对的操作里学](tools/cue-choice/MARKED.md)

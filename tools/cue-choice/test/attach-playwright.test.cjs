@@ -185,3 +185,17 @@ test('empty OCR never falls back to DOM and a misnamed inventory cannot reach th
     }finally{await p.close();}
   }
 });
+test('Playwright can prepare a new visit while the next target is unknown',offline,async t=>{
+  const {run,pilot,go,events,state}=await build(t);
+  try{
+    for(const text of ['Trim','Bass','Gain'])assert.equal((await run(text)).status,'changed');
+    await go();
+    const before=await events(),ready=await pilot.prepare();
+    assert.equal(ready.status,'prepared',JSON.stringify(ready));
+    assert.deepEqual(await events(),before);assert.equal(state.reads,6);
+    const result=await run('Echo');
+    assert.equal(result.status,'changed');
+    assert.equal(result.watch.mode,'prepared');
+    assert.deepEqual((await events()).at(-1),['c2',true]);assert.equal(state.reads,6);
+  }finally{await pilot.close();}
+});

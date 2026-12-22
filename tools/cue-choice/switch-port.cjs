@@ -69,9 +69,9 @@ async function main(){
   while(true){
     const {value:m,done}=await input.next();
     if(done||m.op==='close')break;
-    need(shape(m,['op','visit','request'])&&m.op==='set'&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
+    need(shape(m,['op','visit','request'])&&['set','prepare'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
     visit=m.visit;
-    const r=await pilot.run(m.request);
+    const r=m.op==='prepare'?await pilot.prepare(m.request):await pilot.run(m.request);
     // Distinguish pipe authorization from an actual input attempt.
     const {dispatch,dispatched,attempted,...info}=r;
     await send({result:info,proposed:dispatched});

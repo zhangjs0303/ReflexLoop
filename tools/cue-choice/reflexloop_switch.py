@@ -117,10 +117,24 @@ class SwitchSession:
                   dispatch_within_ms=None):
         """Issue one request. Never automatically retry a handoff or inspect."""
         dispatch_ms = timeout_ms if dispatch_within_ms is None else dispatch_within_ms
-        _need(self._p is not None and not self._busy and not self._dead)
         _need(type(text) is str and text.strip() == text and 0 < len(text) <= 256)
-        _need(type(on) is bool and type(allow_local) is bool and type(timeout_ms) is int
-              and type(dispatch_ms) is int and 1 <= dispatch_ms <= timeout_ms <= 1800000)
+        _need(type(on) is bool and type(allow_local) is bool)
+        return await self._request("set", {"text": text, "on": on, "allowLocal": allow_local,
+                                           "timeoutMs": timeout_ms, "dispatchWithinMs": dispatch_ms})
+
+    async def prepare(self, *, max_age_ms=3000, timeout_ms=30000):
+        """Observe a new authorized visit without proposing an input or asking a teacher."""
+        _need(type(max_age_ms) is int and 1 <= max_age_ms <= 10000)
+        return await self._request("prepare", {"maxAgeMs": max_age_ms, "timeoutMs": timeout_ms})
+
+    async def _request(self, operation, payload):
+        _need(operation in ("prepare", "set"))
+        preparing = operation == "prepare"
+        timeout_ms = payload["timeoutMs"]
+        dispatch_ms = payload.get("dispatchWithinMs", timeout_ms)
+        _need(self._p is not None and not self._busy and not self._dead)
+        _need(type(timeout_ms) is int and type(dispatch_ms) is int
+              and 1 <= dispatch_ms <= timeout_ms <= 1800000)
         start = time.monotonic()
         self._busy = True
         fired = attempted = False
@@ -139,9 +153,7 @@ class SwitchSession:
                 _need((time.monotonic() - start) * 1000 < (dispatch_ms if dispatch else timeout_ms))
 
             guard(True)
-            await self._send({"op": "set", "visit": visit,
-                              "request": {"text": text, "on": on, "allowLocal": allow_local,
-                                          "timeoutMs": timeout_ms, "dispatchWithinMs": dispatch_ms}})
+            await self._send({"op": operation, "visit": visit, "request": payload})
             try:
                 while True:
                     msg = await self._receive()
@@ -149,13 +161,18 @@ class SwitchSession:
                     if "result" in msg:
                         result = msg["result"]
                         _need(type(result) is dict and msg["proposed"] is fired)
-                        _need(result["status"] in {"already", "changed", "handoff", "inspect"})
+                        if preparing:
+                            _need(not fired and result["status"] in {"prepared", "handoff", "inspect"})
+                        else:
+                            _need(result["status"] in {"already", "changed", "handoff", "inspect"})
                         if result["status"] != "inspect":
                             _need(fired == (result["status"] == "changed"))
                         return result
                     self._serial += 1
                     _need(msg["seq"] == self._serial)
                     kind, data = msg["kind"], msg["data"]
+                    if preparing:
+                        _need(kind in ("capture", "recognize"))
                     if kind == "capture":
                         current = await self._capture()
                         answer = _pack(current)
@@ -165,8 +182,8 @@ class SwitchSession:
                         if kind == "recognize":
                             answer = await self._recognize(png)
                         else:
-                            _need(data["text"] == text)
-                            answer = await self._read(png, text)
+                            _need(data["text"] == payload["text"])
+                            answer = await self._read(png, payload["text"])
                     elif kind == "permit":
                         answer = await self._permit(data)
                     elif kind == "propose":

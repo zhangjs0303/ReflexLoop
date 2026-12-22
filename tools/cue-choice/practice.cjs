@@ -50,6 +50,28 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
     fs.writeFileSync(path.join(save,file),png,{flag:'wx',mode:0o600});
     return file;
   }
+  async function prepare(request){
+    if(locked||stopped)throw Error('sandbox-unavailable');
+    assert.deepEqual(Object.keys(request).sort(),['op','panel']);
+    const {panel,op}=request;
+    assert.ok(op==='prepare'&&['A','B','C'].includes(panel));
+    locked=true;
+    try{
+      const start=performance.now(),index='ABC'.indexOf(panel);
+      const scans=ocr?.stats().completed??0,n=reads;
+      if((await app.read()).index!==index)await app.show(index);
+      const before=await app.read();
+      const result=await pilot.prepare({maxAgeMs:10000});
+      const after=await app.read();
+      if(n!==reads||before.events.length!==after.events.length||result.dispatched||
+          result.status==='inspect'||result.pendingHost)stopped=true;
+      const entry={op,panel,afterStep:steps,teacherReads:reads-n,
+        ocrCalls:(ocr?.stats().completed??0)-scans,events:after.events.slice(before.events.length),
+        elapsedMs:performance.now()-start,result};
+      if(save)fs.appendFileSync(path.join(save,'preparations.jsonl'),JSON.stringify(entry)+'\n',{mode:0o600});
+      return entry;
+    }finally{locked=false;}
+  }
   async function run({panel,text,on,notice}){
     if(locked||stopped)throw Error('sandbox-unavailable');
     assert.equal(typeof on,'boolean');
@@ -102,10 +124,12 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
       return {png:png.toString('base64'),blocked:(await app.read()).blocked};
     }finally{locked=false;}
   }
-  return {names,run,close,log,preview,counts:pilot.counts};
+  return {names,run,prepare,close,log,preview,counts:pilot.counts};
 }
 function describe(e){
   const r=e.result;
+  if(e.op==='prepare')return ['PREPARE',e.panel,r.status,Math.round(e.elapsedMs)+' ms',
+    'reads='+e.teacherReads,'ocr='+e.ocrCalls,'clicks='+e.events.length,r.reason||''].join('  ');
   return [String(e.step).padStart(2,'0'),e.panel,(e.text+' '+(e.on?'on':'off')).padEnd(15),
     r.route.padEnd(6),r.stage.padEnd(10),r.status.padEnd(8),String(Math.round(e.elapsedMs)).padStart(5)+' ms',
     'reads='+e.teacherReads,'ocr='+e.ocrCalls,'clicks='+e.events.length,r.reason||r.watch?.mode||'',e.correct?'OK':'CHECK'].join('  ');
@@ -132,7 +156,7 @@ async function main(args){
       else{
         console.log(locator);console.log('Offline sandbox. Each command is a fresh request. The teacher uses native checkbox state.');
         for(const [i,panel] of session.names.entries())console.log('ABC'[i],panel.join(' / '));
-        console.log('Enter PANEL LABEL on|off [show|hide] or quit. Example with default labels: A API on');
+        console.log('Enter PANEL LABEL on|off [show|hide], prepare PANEL or quit. Example with default labels: A API on');
       }
       try{
         for await(const line of rl){
@@ -141,14 +165,16 @@ async function main(args){
           let request;
           try{
             if(stream)request=JSON.parse(line);
+            else if(/^prepare [ABC]$/.test(line.trim()))request={op:'prepare',panel:line.trim().at(-1)};
             else{
               const m=/^([ABC]) (.+?) (on|off)(?: (show|hide))?$/.exec(line.trim());
               if(!m)throw Error('syntax');
               request={panel:m[1],text:m[2],on:m[3]==='on',notice:m[4]};
             }
-            const r=await session.run(request);
+            if(Object.hasOwn(request,'op')&&request.op!=='prepare')throw Error('unknown operation');
+            const r=request.op==='prepare'?await session.prepare(request):await session.run(request);
             if(stream)print(r);else console.log(describe(r));
-            if(r.result.status==='inspect'||(!r.correct&&r.events.length))break;
+            if(r.result.status==='inspect'||r.result.pendingHost||(!r.correct&&r.events.length))break;
           }catch{
             if(stream)print({error:'invalid-or-failed-request'});else console.log('Check the request or restart the sandbox.');
             break;

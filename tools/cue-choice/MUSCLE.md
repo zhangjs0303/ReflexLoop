@@ -46,6 +46,58 @@ C Mint on hide
 quit
 ```
 
+<a id="prepare"></a>
+
+## 提前看新面板 / Prepare a panel
+
+如果代理正根据独立的任务上下文决定下一步，可以让本地定位器同时观察刚打开的面板。必须已在 A 通过核验，宿主已切换到新的授权访问、允许读取画面，且本地 OCR 不会外发图片。默认关闭。准备阶段不传目标、不问教师、不申请点击。正式请求重新截图，比较访问号、版本和原图字节，重新解读开关状态并逐次申请权限。
+
+在上面的交互命令中，先完成 A 的三项，再逐行执行下方命令。也可以在 `--stdio` 下发 `{"op":"prepare","panel":"B"}`。只有 `prepared` 才表示观察成功。遇到其他状态先停止检查。
+
+```text
+prepare B
+B Mail on
+B Push on
+```
+
+命令行示例把两段串行运行，便于核对花销。使用 `--save NEW_DIRECTORY` 时，`preparations.jsonl` 单独记录导航、准备工作和 OCR 次数，`steps.jsonl` 记录收到目标后的操作。准备记录的外层耗时含练习页切换。正式请求中的 `result.preparation.elapsedMs` 是相同准备阶段的核心耗时，不应重复相加。串行时两段都要计入。并行时从两项工作开始到最终验收测整段墙钟时间。准备过期、取消或白做也要计入。
+
+Below, the planner works only from information it already has. It must not touch the same browser or pilot. Call after a trusted navigation when the pilot is active. Use a local OCR callback and a surface cleared for read access. Only one operation on the pilot may be in progress. `prepare()` accepts no goal or action, calls no teacher, and grants no input.
+
+```js
+async function afterNavigation(pilot, decideFromContext) {
+  const [ready, goal] = await Promise.allSettled([
+    pilot.prepare({maxAgeMs: 3000}), Promise.resolve().then(decideFromContext)
+  ]);
+  if (ready.status !== 'fulfilled' || goal.status !== 'fulfilled' ||
+      ready.value.status !== 'prepared' || !goal.value) {
+    await pilot.close();
+    return {status: 'handoff'};
+  }
+  const {text, on} = goal.value;
+  return pilot.run({text, on, allowLocal: true});
+}
+```
+
+```python
+import asyncio
+
+async def after_navigation(session, decide_from_context):
+    ready, goal = await asyncio.gather(
+        session.prepare(max_age_ms=3000), decide_from_context(),
+        return_exceptions=True,
+    )
+    if (not isinstance(ready, dict) or ready.get("status") != "prepared"
+            or not isinstance(goal, dict)):
+        await session.close()
+        return {"status": "handoff"}
+    return await session.set(goal["text"], goal["on"], allow_local=True)
+```
+
+A prepared candidate is single use. The default freshness limit is 3 seconds, configurable from 1 to 10,000 ms. The interactive demo uses 10 seconds. The limit applies when the next request matches a fresh capture. The request has its own dispatch deadline. A mismatched visit, frame, version or expired candidate stops the request and clears the skill. On cancellation or a discarded plan close the session. Do not send a replacement action until recovery has been checked. If you always run both stages in sequence, preparation can add work.
+
+The CLI writes `preparations.jsonl` separately from `steps.jsonl`. Count preparation including discarded work. A shorter post-goal interval alone cannot establish an end-to-end improvement. The same preparation appears again as metadata on the consuming request. The `raster` counters refer only to normalized images pinned and reused within that particular pilot operation. They exclude the browser and the OCR engine.
+
 ## Playwright
 
 在已有代理中，给受信任的独占预览页指定一个可撤销区域。宿主负责确认界面和授权，不用向学习器提供正确状态或坐标。下面从仓库根目录加载源码，`page`、`getScope` 和 `readVisibleState` 来自你的代理。

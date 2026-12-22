@@ -6,7 +6,7 @@ const {performance}=require('node:perf_hooks');
 const {setTimeout:pause}=require('node:timers/promises');
 const {createLiveHistory}=require('../replay/live-history.cjs');
 const {createDetailWatch}=require('../replay/detail-watch.cjs');
-const {rgbPlane}=require('./sdk.cjs');
+const {readRaster}=require('./frame-scope.cjs');
 const need=(ok,code)=>{if(!ok)throw Object.assign(Error(code),{code});};
 const stamp=png=>createHash('sha256').update(png).digest('hex');
 function scale({width,height,pixels},w,h){
@@ -21,7 +21,7 @@ function scale({width,height,pixels},w,h){
   return out;
 }
 function raster(png){
-  const a=rgbPlane(png);
+  const a=readRaster(png);
   return {rgba:scale(a,128,72),detail:scale(a,960,540)};
 }
 // If a small popup creates a new thumbnail ID, don't silently declare a

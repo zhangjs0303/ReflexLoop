@@ -4,7 +4,8 @@
 // including the click centres, and guarantee independent binary marks.
 const {createHash}=require('node:crypto');
 const {readMarks}=require('./mark-labels.cjs');
-const {snapshot,textKey}=require('./switch-map.cjs');
+const {textKey}=require('./switch-map.cjs');
+const {readRaster:snapshot}=require('./frame-scope.cjs');
 const {matchesInk}=require('./mark-match.cjs');
 const {isWebMarkLabels}=require('./web-mark-labels.cjs');
 const {stateOf}=require('./switch-state.cjs');
@@ -173,9 +174,23 @@ function compile({width,height,rows,boxes,templates,originText,edgeTolerance=fal
   };
 }
 function family(source,shape,key){
-  const layouts=new Map([[key,source]]),owners=new WeakMap();
+  const layouts=new Map([[key,source]]),owners=new WeakMap(),candidates=new WeakMap();
   let closed=false;
   return Object.freeze({initial:source.initial,origin:source.origin,partner:source.partner,
+    // Precompute geometry only. No layout or row evidence gets installed
+    // until a new read matches this private, one-use candidate exactly.
+    async prepare(png,{surface,recognize,guard,signal}){
+      guard();
+      need(!closed,'switch-reader-unavailable');
+      if(layouts.has(surface))return;
+      need(layouts.size<4,'mark-transfer-unavailable');
+      const image=snapshot(png),stamp=digest(png);
+      const rows=await require('./mark-transfer.cjs').discover({image,shape,recognize,guard,signal});
+      guard();need(!closed,'switch-reader-unavailable');
+      const token=Object.freeze({});
+      candidates.set(token,{surface,stamp,rows});
+      return token;
+    },
     async read(png,options){
       const {surface,canTransfer,recognize,guard,signal}=options;
       guard();
@@ -184,7 +199,13 @@ function family(source,shape,key){
       if(!current){
         need(canTransfer&&layouts.size<4,'mark-transfer-unavailable');
         const image=snapshot(png);
-        const rows=await require('./mark-transfer.cjs').discover({image,shape,recognize,guard,signal});
+        let rows;
+        if(options.prepared!==undefined){
+          const item=candidates.get(options.prepared);
+          candidates.delete(options.prepared);
+          need(item&&item.surface===surface&&item.stamp===digest(png),'mark-stale-preparation');
+          rows=item.rows;
+        }else rows=await require('./mark-transfer.cjs').discover({image,shape,recognize,guard,signal});
         guard();
         const boxes=rows.map(r=>({x:r.x+shape.dx,y:r.y+shape.dy,width:shape.width,height:shape.height}));
         const templates=boxes.map(r=>transfer(readPatch(image,r),shape.first,shape.second,r,shape.edgeTolerance));

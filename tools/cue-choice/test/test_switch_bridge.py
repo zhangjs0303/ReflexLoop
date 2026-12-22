@@ -140,6 +140,27 @@ class TestSwitch(unittest.IsolatedAsyncioTestCase):
             start = y*2701+1+x*3
             self.assertEqual(raw[start:start+3], raw[start-96:start-93])
 
+    async def test_preparation_does_not_send_an_action(self):
+        for invalidate in (False, True):
+            host = Host()
+            async with host.session(pixel_labels=True) as session:
+                for i, entry in enumerate(data["steps"][:3]):
+                    host.show(i)
+                    await session.set(entry["text"], entry["on"], allow_local=True)
+                host.show(3)
+                prime = await session.prepare()
+                self.assertEqual(prime["status"], "prepared", prime)
+                self.assertFalse(prime["dispatched"])
+                self.assertEqual((host.reads, host.scans, len(host.clicks)), (6, 2, 3))
+                if invalidate:
+                    host.version += 1
+                goal = data["steps"][3]
+                out = await session.set(goal["text"], goal["on"], allow_local=True)
+                self.assertEqual(out["status"], "handoff" if invalidate else "changed", out)
+                self.assertEqual((len(host.clicks), host.scans, host.reads), (3 if invalidate else 4, 2, 6))
+                if not invalidate:
+                    self.assertEqual(out["watch"]["mode"], "prepared")
+
     async def test_invalid_mode(self):
         with self.assertRaises(ValueError):
             Host().session(pixel_labels="false")

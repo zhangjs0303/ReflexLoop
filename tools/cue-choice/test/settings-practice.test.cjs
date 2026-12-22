@@ -77,3 +77,18 @@ test('two plausible mark columns are ambiguous even with perfect DOM labels',gat
   assert.equal(r.status,'handoff');assert.equal(r.reason,'unknown-mark-layout');
   assert.equal((await app.read()).events.length,0);
 });
+test('preparation has separate accounting and no target or teacher read',gated,async t=>{
+  const s=await createPractice();
+  t.after(()=>s.close());
+  for(const text of ['API','VPN','DNS'])await s.run({panel:'A',text,on:true});
+  await assert.rejects(s.prepare({op:'prepare',panel:'B',text:'Mail'}));
+  const ready=await s.prepare({op:'prepare',panel:'B'});
+  assert.equal(ready.result.status,'prepared');
+  assert.equal(s.log.length,3);
+  assert.equal(ready.teacherReads,0);assert.deepEqual(ready.events,[]);
+  const e=await s.run({panel:'B',text:'Mail',on:true});
+  assert.ok(e.correct);
+  assert.equal(e.result.watch.mode,'prepared');
+  assert.equal(e.result.preparation.elapsedMs,ready.result.elapsedMs);
+  assert.equal(e.result.raster.pinned,2);assert.ok(e.result.raster.reused>=3);
+});

@@ -4,7 +4,10 @@
 // transitions and a separate reviewed transfer can enable a local action.
 const {isProxy}=require('node:util/types');
 const {performance}=require('node:perf_hooks');
-const {createGate,scope,armDispatch,rgbPlane,encodePlane}=require('./sdk.cjs');
+const {createHash}=require('node:crypto');
+const frameKey=png=>createHash('sha256').update(png).digest('hex');
+const {createGate,scope,armDispatch}=require('./sdk.cjs');
+const {frameScope}=require('./frame-scope.cjs');
 const {learnSwitchMap,textKey}=require('./switch-map.cjs');
 const {isDeepStrictEqual}=require('node:util');
 const need=(ok,code='invalid-switch-request')=>{if(!ok)throw Object.assign(Error(code),{code});};
@@ -18,17 +21,14 @@ function fields(value,keys,code){
   }
   return out;
 }
-function pin(view){
+function pin(view,frames){
   const {png,version}=fields(view,['png','version'],'invalid-switch-capture');
   need(!isProxy(png)&&Buffer.isBuffer(png)&&!(png.buffer instanceof SharedArrayBuffer)&&
     png.length>=45&&png.length<=8388608&&
     ((typeof version==='string'&&version.trim().length>0&&version.length<=512)||
      (Number.isSafeInteger(version)&&version>=1)),'invalid-switch-capture');
-  const raw=Buffer.from(png),image=rgbPlane(raw);
-  need(image.width*image.height<=4194304,'invalid-switch-capture');
-  const clean=encodePlane(image).png;
-  need(clean.length<=8388608,'invalid-switch-capture');
-  return {raw,clean,version,width:image.width,height:image.height};
+  const raw=Buffer.from(png);
+  return {raw,version,...frames.clean(raw)};
 }
 function same(frame,saved){
   need(frame.version===saved.version&&Buffer.isBuffer(frame.png)&&saved.raw.equals(frame.png),
@@ -68,32 +68,40 @@ function createSwitchPilot(options){
     host.sessionKey.length>0&&[host.capture,host.act,...teacher,recognize,permit].every(
       f=>!isProxy(f)&&typeof f==='function'),'invalid-switch-pilot');
   const gate=createGate(),owner=scope(host);
-  let pending,model,stateB,suspended,active=false,blocked=false,closed=false;
+  let prepared,acceptedVisit,pending,model,stateB,suspended,active=false,blocked=false,closed=false;
   const totals={decisions:0,reviews:0,accepted:0,localChanges:0,localSkips:0,shadows:0};
   function clear(){
     if(pending){pending.start.fill(0);pending.end.fill(0);}
     model?.close();
-    pending=model=stateB=suspended=undefined;active=false;
+    prepared=acceptedVisit=pending=model=stateB=suspended=undefined;active=false;
   }
   const stage=()=>closed?'closed':blocked?'inspect':suspended?'suspended':active?'active':model?'shadow':pending?'observed':'cold';
   function forget(){gate.idle();clear();panels?.clear();blocked=false;}
   function close(){forget();closed=true;}
-  function run(request){
+  function prepare(options={}){
+    const {timeoutMs=30000,signal,maxAgeMs=3000}=fields(options,['timeoutMs','signal','maxAgeMs']);
+    need(panels&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>=1&&maxAgeMs<=10000,'invalid-panel-preparation');
+    return execute({timeoutMs,signal},maxAgeMs);
+  }
+  function run(request){return execute(request);}
+  function execute(request,preparationAge){
+    const preparing=preparationAge!==undefined;
     const {text,on,allowLocal=false,transferMode,timeoutMs=30000,dispatchWithinMs=timeoutMs,signal}=fields(
       request,['text','on','allowLocal','transferMode','signal','timeoutMs','dispatchWithinMs']);
-    textKey(text);
+    if(!preparing)textKey(text);
     // A transfer-only request may bind layouts, never add a training example.
     // Both modes require the same activated, authorized pixel locator.
     need(transferMode===undefined||marks&&observing&&allowLocal&&
       (transferMode==='teacher'||transferMode==='local'),'invalid-transfer-mode');
     const forceTeacher=transferMode==='teacher';
-    need(!closed&&typeof on==='boolean'&&typeof allowLocal==='boolean'&&
+    need(!closed&&(preparing||typeof on==='boolean')&&typeof allowLocal==='boolean'&&
       Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=1800000&&
       Number.isSafeInteger(dispatchWithinMs)&&dispatchWithinMs>=1&&dispatchWithinMs<=timeoutMs);
     return gate.exclusive(host,{timeoutMs,signal},async job=>{
-      const win=armDispatch(job,dispatchWithinMs),opts=Object.freeze({signal:job.signal});
+      const frames=frameScope(),win=armDispatch(job,dispatchWithinMs),opts=Object.freeze({signal:job.signal});
       let route='none',attempted=false,result,action,used,surface,binding,visit,receipt,watch,observedVersion;
-      const accept=shot=>{if(panels)panels.accept(receipt,shot);};
+      const accept=shot=>{if(panels){panels.accept(receipt,shot);acceptedVisit=visit;}};
+      let prior,nextPreparation,preparation;
       function guard(){
         win.guard();
         if(panels){
@@ -115,19 +123,47 @@ function createSwitchPilot(options){
       }
       async function operation(){
         guard();
+        if(preparing){
+          if(!active||suspended||acceptedVisit===undefined||visit<=acceptedVisit||prepared)
+            return {status:'handoff',reason:'preparation-unavailable'};
+        }else{
+          prior=prepared;prepared=undefined;
+          if(prior){
+            need(visit===prior.visit,'preparation-visit-changed');
+            need(performance.now()<prior.until,'preparation-expired');
+          }
+        }
         need(!transferMode||active&&model,'transfer-needs-calibration');
         const source=await host.capture(opts);
         guard();
-        const before=pin(source),intent=Object.freeze({text,on});
+        const before=pin(source,frames),intent=Object.freeze({text,on});
         guard();
         if(panels){
           observedVersion=before.version;
-          receipt=await panels.route({before,visit,guard,signal:job.signal,resume:suspended,
+          if(prior){
+            need(prior.version===before.version&&frameKey(before.raw)===prior.key,'preparation-frame-changed');
+            const ageMs=performance.now()-prior.at;
+            need(performance.now()<prior.until,'preparation-expired');
+            watch=Object.freeze({id:prior.receipt.id,mode:'prepared',samples:1});
+            receipt=prior.receipt;
+            preparation=Object.freeze({ageMs,elapsedMs:prior.elapsedMs,samples:prior.samples});
+          }else receipt=await panels.route({before,visit,guard,signal:job.signal,resume:suspended,
             read:async()=>{const frame=await host.capture(opts);guard();same(frame,before);},
             diagnose:info=>{watch=Object.freeze(info);}});
           guard();
           surface='watch-'+receipt.id;
           need(!pending||pending.surface===surface,'mark-surface-changed');
+        }
+        if(preparing){
+          // Read-only boundary: no goal, no permission to act, no teacher.
+          const token=await model.prepare(before.clean,{...opts,guard,surface,recognize});
+          guard();
+          const current=await host.capture(opts);
+          guard();same(source,before);same(current,before);
+          const key=frameKey(before.raw),at=performance.now();
+          nextPreparation={at,until:at+preparationAge,samples:watch.samples,
+            token,receipt,visit,version:before.version,key};
+          return {status:'prepared',maxAgeMs:preparationAge};
         }
         let target,inventory,local=false,reached=false,observed,firstPanel;
         const state=marks||(observing?require('./switch-state.cjs'):null);
@@ -160,7 +196,7 @@ function createSwitchPilot(options){
           return state.stateOf(reply,text);
         }
         if(model){
-          const scan=await model.read(before.clean,{...opts,guard,surface,recognize,canTransfer:active&&allowLocal});
+          const scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:prior?.token,canTransfer:active&&allowLocal});
           guard();
           binding=scan.binding;
           used=scan.used;
@@ -239,7 +275,7 @@ function createSwitchPilot(options){
         const response=await win.dispatch(commit=>host.act(live,action,{signal:job.signal,commit}),
           ()=>{same(live,before);same(source,before);guard();});
         guard();
-        const after=pin(response);
+        const after=pin(response,frames);
         need(before.version!==after.version&&before.width===after.width&&before.height===after.height&&
           !before.clean.equals(after.clean),'switch-no-effect');
         if(target)need(model.verify(before.clean,after.clean,target),'switch-wrong-effect');
@@ -301,7 +337,9 @@ function createSwitchPilot(options){
         if(blocked)result={status:'inspect',reason:'needs-reset'};
         else{
           result=await job.io(operation);
-          suspended=undefined;totals.accepted++;
+          if(preparing){
+            if(nextPreparation)prepared=nextPreparation;
+          }else{suspended=undefined;totals.accepted++;}
           if(route==='local')totals[result.status==='changed'?'localChanges':'localSkips']++;
         }
       }catch(e){
@@ -318,12 +356,13 @@ function createSwitchPilot(options){
         }else{clear();panels?.clear();}
         result={status:blocked?'inspect':'handoff',reason};
       }
-      const dispatch=win.close();
-      return Object.freeze({...result,route,stage:stage(),used,...(watch?{watch}:{}),...(binding?{binding}:{}),attempted,dispatch,
-        dispatched:dispatch.committedMs!==null,pendingHost:job.pending(),elapsedMs:performance.now()-job.start});
+      const raster=frames.close(),dispatch=win.close(),elapsedMs=performance.now()-job.start;
+      if(nextPreparation&&prepared===nextPreparation)prepared.elapsedMs=elapsedMs;
+      return Object.freeze({...result,route,stage:stage(),used,raster,...(preparation?{preparation}:{}),...(watch?{watch}:{}),...(binding?{binding}:{}),attempted,dispatch,
+        dispatched:dispatch.committedMs!==null,pendingHost:job.pending(),elapsedMs});
     });
   }
-  return Object.freeze({run,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
+  return Object.freeze({run,prepare,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
 }
 function createHarnessSwitchPilot(options){
   const {host,recognize,permit,allowScreenshots,pairedMarks,surfaceKey,watchVisit,edgeTolerance,learnFromPeers}=fields(options,

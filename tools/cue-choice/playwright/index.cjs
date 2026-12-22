@@ -148,11 +148,11 @@ async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pi
     pilot=createSwitchPilot({host,recognize,permit,pairedMarks:true,watchVisit:()=>owner().visit,
       readState,edgeTolerance,learnFromPeers});
   }catch(e){host?.close();await inspector.dispose().catch(()=>{});throw e;}
-  async function run(request){
+  async function invoke(method,request){
     need(!closed&&!busy&&!quarantined);
     busy=true;
     try{
-      const out=await pilot.run(request);
+      const out=await pilot[method](request);
       pending=out.pendingHost;
       if(out.status==='inspect'||pending)quarantined=true;
       return out;
@@ -167,6 +167,7 @@ async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pi
     try{pilot.close();}catch(e){if(!pending||e.code!=='already-running')throw e;}
     finally{await inspector.dispose().catch(()=>{});}
   }
-  return Object.freeze({run,close,counts:pilot.counts});
+  const run=request=>invoke('run',request),prepare=options=>invoke('prepare',options);
+  return Object.freeze({run,prepare,close,counts:pilot.counts});
 }
 module.exports={attachSwitchPanel};
