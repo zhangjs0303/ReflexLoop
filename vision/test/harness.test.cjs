@@ -466,3 +466,31 @@ test('cancel and timeout terminate the isolated child and clean its directory', 
   await assert.rejects(adapter.verify(frame), {code: 'harness-timeout'});
   assert.throws(() => process.kill(job.pid, 0), {code: 'ESRCH'});
 });
+
+test('a target grant sees only the outgoing raster after preflight, before any file or decision',async t=>{
+  const job=fake(t);
+  const {image}=require('./raster.cjs');
+  const png=image(16,12,()=>[32,80,100]);
+  const sample={width:16,height:12,png,goal:'Select a draft entry'};
+  const target=createTargetHarness({allowScreenshots:true});
+  job.png=require('../highlight.cjs').plainScreenshot(png).png;
+  const check=actual=>{
+    assert.deepEqual(Object.keys(actual).sort(),['goal','height','png','width']);
+    assert.equal(actual.goal,sample.goal);assert.deepEqual(actual.png,job.png);
+    assert.deepEqual(fs.readdirSync(path.join(job.dirs.at(-1),'view')),[]);
+  };
+  for(const value of [false,undefined,1,'true']){
+    await assert.rejects(target.decide(sample,{beforeSend:async frame=>{check(frame);return value;}}),
+      {code:'screenshots-not-authorized'});
+  }
+  await assert.rejects(target.decide(sample,{beforeSend:frame=>{frame.png.fill(0);return true;}}),
+    {code:'screenshots-not-authorized'});
+  const ctl=new AbortController();
+  await assert.rejects(target.decide(sample,{signal:ctl.signal,beforeSend:()=>{ctl.abort();return true;}}),
+    {code:'aborted'});
+  assert.equal(cp.spawn.mock.callCount(),0);
+  job.events=[start,call,read,finish({op:'select',text:'One'})];
+  assert.deepEqual(await target.decide(sample,{beforeSend:async frame=>{check(frame);return true;}}),
+    {op:'select',text:'One'});
+  assert.equal(cp.spawn.mock.callCount(),1);
+});

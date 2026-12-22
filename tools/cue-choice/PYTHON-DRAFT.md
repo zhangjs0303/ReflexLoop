@@ -1,6 +1,6 @@
 # 给正在运行的 Python 代理加上选行记忆 / Add choice memory to Python Playwright
 
-[English](#english) · [示例](draft_practice.py) · [接口](reflexloop_draft.py) · [测试](test/test_draft_bridge.py) · [页面要求](DRAFT-DISCOVERY.md)
+[English](#english) · [Python × DeepSeek Harness](PYTHON-HARNESS.md) · [示例](draft_practice.py) · [接口](reflexloop_draft.py) · [测试](test/test_draft_bridge.py) · [页面要求](DRAFT-DISCOVERY.md)
 
 你的 Python 程序继续持有 Playwright 页面、模型连接和权限判断。ReflexLoop 通过本机管道调用一个 Node 子进程，在重复任务中学习如何选择一行。成熟后直接在当前数据上运算，逐次交给 Python 审核。目标不明确、数据打平或到达复查次数时再问教师。
 

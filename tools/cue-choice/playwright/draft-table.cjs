@@ -58,8 +58,10 @@ async function choose(plan,c){
   finally{c.signal.removeEventListener('abort',stop);}
 }
 async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve=()=>true,
-  decideFromImage,allowScreenshots=false,reversibleDraft=false}={}){
+  decideFromImage,imageAvailable=true,labelOnly=false,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined;
+  need(typeof imageAvailable==='boolean'&&(imageAvailable||visual));
+  need(typeof labelOnly==='boolean'&&(!labelOnly||visual));
   need(!visual||allowScreenshots===true,'screenshots-not-authorized');
   need(visual?decide===undefined&&typeof decideFromImage==='function'&&typeof page?.screenshot==='function':
     typeof decide==='function'&&allowScreenshots===false);
@@ -115,7 +117,8 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       decide:async(task,opts)=>{
       const c=context,at=performance.now();
       try{
-        if(visual)return await visualChoice({page,agent:decideFromImage,task,ctx:c,
+        need(imageAvailable,'draft-image-unavailable');
+        if(visual)return await visualChoice({page,agent:decideFromImage,labelOnly,task,ctx:c,
           check:()=>invoke({op:'checkpoint'}),signal:opts.signal,labelColumn:c.mapping.labelColumn,checkColumn:c.mapping.checkColumn});
         return await decide(task,opts);
       }

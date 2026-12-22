@@ -3,6 +3,7 @@
 // only the local draft-dom module. No script, URL or command crosses out.
 const {attachDraftTable,createDraftMemory,openDraftMemory,eraseStoredDraftMemory}=require('./playwright/index.cjs');
 const {once}=require('node:events');
+const {createTargetHarness,checkHarness}=require('./sdk.cjs');
 const limit=12*1024*1024;
 function need(ok){if(!ok)throw Error('invalid-draft-port');}
 async function* messages(){
@@ -35,9 +36,22 @@ function needAvailable(memory){
 async function main(){
   const input=messages(),temporary=createDraftMemory();
   const {value:init}=await input.next();
+  if(init?.op==='check'&&Object.keys(init).length===1){
+    try{await send({profile:checkHarness()});}
+    catch(e){await send({error:e.code==='harness-isolation'?e.code:'harness-unavailable'});}
+    return;
+  }
   need(init?.op==='open'&&typeof init.visual==='boolean'&&typeof init.scope==='string'&&
     init.scope.trim()===init.scope&&init.scope.length>0&&init.scope.length<=256);
-  let serial=0;
+  need(init.deepseek===undefined||(init.deepseek===true&&init.visual&&init.allowUpload===true));
+  const harness=init.deepseek?createTargetHarness({allowScreenshots:true}):undefined;
+  const session=new AbortController();
+  if(harness){
+    const cancel=()=>session.abort();
+    process.on('SIGTERM',cancel);
+    process.stdin.once('end',cancel);
+  }
+  let serial=0,available=false,external;
   async function ask(kind,data){
     const seq=++serial;
     await send({seq,kind,data});
@@ -61,9 +75,30 @@ async function main(){
       return png;
     }
   };
-  const planner=init.visual?{allowScreenshots:true,
-    decideFromImage:({png,width,height,goal})=>ask('image',{png:png.toString('base64'),width,height,goal})
-  }:{decide:task=>ask('decide',task)};
+  const image=({png,width,height,goal})=>({png:png.toString('base64'),width,height,goal});
+  async function propose(frame,{signal}){
+    if(!harness)return ask('image',image(frame));
+    const receipt=external;
+    if(!available){receipt.outcome='budget';return {op:'stop'};}
+    receipt.outcome='preflight';
+    try{
+      const decision=await harness.decide(frame,{signal,beforeSend:async crop=>{
+        signal.throwIfAborted();
+        const ok=await ask('upload',image(crop));
+        signal.throwIfAborted();
+        receipt.outcome=ok===true?'authorized':'denied';
+        return ok===true;
+      }});
+      receipt.outcome=decision.op;
+      return decision;
+    }catch(e){
+      if(receipt.outcome==='denied')return {op:'stop'};
+      receipt.outcome='failed';
+      throw e;
+    }
+  }
+  const planner=init.visual?{allowScreenshots:true,decideFromImage:propose,
+    labelOnly:!!harness}:{decide:task=>ask('decide',task)};
   await send({ready:true});
   for(;;){
     const {value:m}=await input.next();
@@ -75,6 +110,8 @@ async function main(){
     }
     need(m.op==='visit'&&typeof m.instruction==='string'&&typeof m.caption==='string'&&
       typeof m.on==='boolean'&&typeof m.reuseChoice==='boolean'&&Number.isSafeInteger(m.dispatchWithinMs));
+    available=m.available===true;
+    external={outcome:'unused'};
     let result,memory,attempted=false;
     try{
       // Keep the lock for one request only. A dropped pipe leaves a review
@@ -82,12 +119,12 @@ async function main(){
       memory=init.storage?openDraftMemory(init.storage):temporary;
       needAvailable(memory);
       const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
-        discover:true,reversibleDraft:true,...planner,
+        discover:true,reversibleDraft:true,...planner,imageAvailable:!harness||available,
         approve:(task,goal,{mapping})=>ask('approve',{task,goal,mapping})});
       try{
         attempted=true;
         result=await adapter.run({instruction:m.instruction,on:m.on,reuseChoice:m.reuseChoice,
-          dispatchWithinMs:m.dispatchWithinMs});
+          dispatchWithinMs:m.dispatchWithinMs,signal:session.signal});
       }finally{await adapter.close();}
       if(init.storage){
         need(await ask('commit',{status:result.status,dispatched:result.dispatched})===true);
@@ -102,6 +139,8 @@ async function main(){
     }finally{
       if(init.storage&&memory&&!memory.counts().closed)memory.reviewAndClose();
     }
+    if(result.reason==='draft-image-unavailable')external.outcome='budget';
+    if(harness)result={...result,harness:{...external}};
     await send({result});
     if(result.status==='inspect')return;
   }

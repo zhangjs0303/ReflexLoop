@@ -273,14 +273,26 @@ async function run({cwd, env, args}, frame, request) {
 
 function createAdapter({allowScreenshots} = {}, choice) {
   need(allowScreenshots === true, 'screenshots-not-authorized');
-  async function request({png, width, height, goal} = {}, {signal} = {}, review) {
+  async function request({png, width, height, goal} = {}, {signal, beforeSend} = {}, review) {
     need(signal === undefined || signal instanceof AbortSignal, 'bad-signal');
     need(!signal?.aborted, 'aborted');
+    need(beforeSend === undefined || (choice === 'target' && !review &&
+      typeof beforeSend === 'function' && !isProxy(beforeSend)), 'bad-guard');
     const frame = {png, width, height, goal};
     validateFrame(frame);
     const base = fs.mkdtempSync('/tmp/rl-view-');
     try {
-      return await run(profile(base, true), frame, {choice, review, signal});
+      const resolved = profile(base, true);
+      if (beforeSend) {
+        // Recheck after the CLI preflight and before writing the image or
+        // launching a decision. The owner sees only the exact outgoing crop.
+        need(!signal?.aborted, 'aborted');
+        const copy = Buffer.from(frame.png);
+        const allowed = await beforeSend(Object.freeze({...frame, png: copy}));
+        need(!signal?.aborted, 'aborted');
+        need(allowed === true && copy.equals(frame.png), 'screenshots-not-authorized');
+      }
+      return await run(resolved, frame, {choice, review, signal});
     } finally { fs.rmSync(base, {recursive: true, force: true}); }
   }
   return Object.freeze({

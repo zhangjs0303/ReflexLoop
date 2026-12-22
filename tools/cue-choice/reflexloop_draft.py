@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from weakref import WeakSet
 
-__all__ = ["DraftSession"]
+__all__ = ["DraftSession", "DeepSeekTarget", "check_deepseek"]
 _ROOT = Path(__file__).resolve().parent
 _LIMIT = 12 * 1024 * 1024
 _HELD = WeakSet()
@@ -36,6 +36,55 @@ def _renderer():
     return "(" + source.removesuffix(suffix) + "\n)"
 
 
+def _environment():
+    return {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "TEMP", "TMP",
+            "SystemRoot", "LANG", "LC_ALL") if k in os.environ}
+
+
+async def check_deepseek(*, node="node"):
+    """Local CLI profile check only. No page, screenshot or model request."""
+    proc = await asyncio.create_subprocess_exec(
+        node, str(_ROOT / "draft-port.cjs"), env=_environment(),
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL, limit=4096)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(b'{"op":"check"}\n'), 15)
+        _check(proc.returncode == 0 and len(out) <= 4096)
+        msg = json.loads(out)
+        if msg.get("error") in ("harness-unavailable", "harness-isolation"):
+            raise RuntimeError(msg["error"])
+        _check(set(msg["profile"]) == {"provider", "model", "version", "profile"})
+        return msg["profile"]
+    finally:
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
+
+
+class DeepSeekTarget:
+    """Shared grant budget for the macOS Harness. One event loop only.
+
+    authorize_upload(png, goal) must affirm the exact crop and goal.
+    A granted call counts even if cancelled, failed or refused later.
+    """
+
+    def __init__(self, *, max_calls, authorize_upload, allow_upload=False):
+        _check(allow_upload is True and callable(authorize_upload)
+               and type(max_calls) is int and 0 < max_calls <= 1000000)
+        self._limit = max_calls
+        self._authorize = authorize_upload
+        self._grants = 0
+
+    @property
+    def remaining(self):
+        return self._limit - self._grants
+
+    @property
+    def grants(self):
+        return self._grants
+
+
 class DraftSession:
     """One session per account and workflow. Close on any policy change.
 
@@ -45,13 +94,17 @@ class DraftSession:
     """
 
     def __init__(self, *, scope, authority, approve, decide=None,
-                 decide_from_image=None, reversible_draft=False,
+                 decide_from_image=None, deepseek=None, reversible_draft=False,
                  allow_screenshots=False, storage=None, node="node"):
-        self._visual = decide_from_image is not None
+        _check(deepseek is None or (type(deepseek) is DeepSeekTarget and
+                                   decide is None and decide_from_image is None))
+        self._deepseek = deepseek
+        self._visual = decide_from_image is not None or deepseek is not None
         _check(reversible_draft is True and _text(scope) and callable(authority)
                and callable(approve) and allow_screenshots is self._visual)
-        _check((decide is None and callable(decide_from_image)) if self._visual
-               else callable(decide))
+        if not deepseek:
+            _check((decide is None and callable(decide_from_image)) if self._visual
+                   else callable(decide))
         self._scope, self._authority, self._approve = scope, authority, approve
         self._teacher = decide_from_image if self._visual else decide
         self._storage = None
@@ -90,16 +143,18 @@ class DraftSession:
         self._owner = self._authority()
         _check(_text(self._owner))
         self._source = _renderer()
-        env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "TEMP", "TMP",
-               "SystemRoot", "LANG", "LC_ALL") if k in os.environ}
+        env = _environment()
         self._p = await asyncio.create_subprocess_exec(
             self._node, str(_ROOT / "draft-port.cjs"), env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT)
         try:
             init = {"op": "open", "scope": self._scope, "visual": self._visual}
+            if self._deepseek:
+                init.update(deepseek=True, allowUpload=True)
             if self._storage:
-                binding = json.dumps(["python-draft-v1", self._owner, self._storage["domain"]],
+                channel = "python-deepseek-target-v1" if self._deepseek else "python-draft-v1"
+                binding = json.dumps([channel, self._owner, self._storage["domain"]],
                                      ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 init["storage"] = {**self._storage, "domain": hashlib.sha256(binding).hexdigest()}
             await self._send(init)
@@ -113,7 +168,10 @@ class DraftSession:
         self._closed = True
         if self._p is not None:
             self._p.stdin.close()
-            if self._storage and self._p.returncode is None:
+            if self._deepseek and self._p.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    self._p.terminate()
+            if (self._storage or self._deepseek) and self._p.returncode is None:
                 # EOF lets a worker release the journal and mark an
                 # unfinished operation for independent inspection.
                 with contextlib.suppress(asyncio.TimeoutError):
@@ -156,7 +214,7 @@ class DraftSession:
         deadline = start + dispatch_within_ms / 1000
         handle = grant = None
         attempted = changed = confirmed = asked = approved = False
-        begun = stopped = False
+        begun = stopped = uploaded = False
         commit = None
         captures = 0
         self._busy = True
@@ -192,7 +250,7 @@ class DraftSession:
                 _check(not changed and r["dispatched"] is False)
 
         async def process():
-            nonlocal commit
+            nonlocal commit, uploaded
             nonlocal handle, grant, attempted, changed, confirmed, asked, approved, begun, captures, stopped
             guard()
             handle = await page.evaluate_handle(self._source,
@@ -202,6 +260,7 @@ class DraftSession:
             if remaining <= 0:
                 raise asyncio.TimeoutError
             await self._send({"op": "visit", "instruction": instruction, "caption": title,
+                              "available": self._deepseek is not None and self._deepseek.remaining > 0,
                               "on": on, "reuseChoice": reuse_choice, "dispatchWithinMs": remaining})
             while True:
                 msg = await self._receive()
@@ -260,8 +319,23 @@ class DraftSession:
                                                 scale="css", caret="initial")
                     _check(len(raw) <= 8 * 1024 * 1024)
                     answer = base64.b64encode(raw).decode("ascii")
+                elif kind == "upload":
+                    guard()
+                    _check(self._deepseek and begun and captures == 1 and not asked and not attempted
+                           and set(data) == {"width", "height", "goal", "png"})
+                    asked = True
+                    image = base64.b64decode(data["png"], validate=True)
+                    _check(45 <= len(image) <= 8 * 1024 * 1024 and type(data["goal"]) is str)
+                    target = self._deepseek
+                    answer = False
+                    if target.remaining and await consult(target._authorize, image, data["goal"]) is True:
+                        guard()
+                        if target.remaining > 0:
+                            target._grants += 1
+                            uploaded = answer = True
                 elif kind in ("image", "decide"):
                     guard()
+                    _check(self._deepseek is None)
                     _check(begun and not asked and not attempted and (kind == "image") == self._visual)
                     asked = True
                     if self._visual:
@@ -274,6 +348,8 @@ class DraftSession:
                 elif kind == "approve":
                     guard()
                     _check(begun and not approved and not attempted and (asked or reuse_choice))
+                    if self._deepseek and asked:
+                        _check(uploaded and captures == 2)
                     task, goal = data["task"], data["goal"]
                     _check(task["instruction"] == instruction and task["on"] is on and goal["on"] is on)
                     text = goal["text"]
@@ -309,5 +385,15 @@ class DraftSession:
             finally:
                 self._busy = False
                 _HELD.discard(page)
+        if self._deepseek:
+            result["upload"] = {"authorized": uploaded, "remaining": self._deepseek.remaining}
         result["hostMs"] = (time.monotonic() - start) * 1000
         return result
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Check the local DeepSeek CLI profile without a model call")
+    parser.add_argument("--check-deepseek", action="store_true", required=True)
+    parser.parse_args()
+    print(json.dumps(asyncio.run(check_deepseek())))
