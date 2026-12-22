@@ -127,8 +127,21 @@ class SwitchSession:
         _need(type(max_age_ms) is int and 1 <= max_age_ms <= 10000)
         return await self._request("prepare", {"maxAgeMs": max_age_ms, "timeoutMs": timeout_ms})
 
-    async def _request(self, operation, payload):
-        _need(operation in ("prepare", "set"))
+    async def run_planned(self, decide, *, revision, allow_local=False, overlap=True,
+                          timeout_ms=30000, dispatch_within_ms=None):
+        """One asynchronous goal, independent of the GUI, under one dispatch deadline."""
+        dispatch_ms = timeout_ms if dispatch_within_ms is None else dispatch_within_ms
+        _need(callable(decide) and callable(revision) and type(overlap) is bool
+              and type(allow_local) is bool)
+        epoch = revision()
+        _need(type(epoch) is int and 0 <= epoch < 2**53)
+        return await self._request("planned", {"epoch": epoch, "overlap": overlap,
+                                   "allowLocal": allow_local, "timeoutMs": timeout_ms,
+                                   "dispatchWithinMs": dispatch_ms}, decide, revision)
+
+    async def _request(self, operation, payload, decide=None, revision=None):
+        _need(operation in ("prepare", "set", "planned"))
+        planning = operation == "planned"
         preparing = operation == "prepare"
         timeout_ms = payload["timeoutMs"]
         dispatch_ms = payload.get("dispatchWithinMs", timeout_ms)
@@ -137,20 +150,42 @@ class SwitchSession:
               and 1 <= dispatch_ms <= timeout_ms <= 1800000)
         start = time.monotonic()
         self._busy = True
-        fired = attempted = False
+        fired = attempted = retire = False
 
         async def process():
-            nonlocal fired, attempted
+            nonlocal fired, attempted, retire
             visit = self._visit()
             _need(type(visit) is int and 0 <= visit < 2**53 and visit >= self._last_visit)
             self._last_visit = visit
             active = True
             current = None
+            decision = goal = None
 
             def guard(dispatch=False):
+                if planning:
+                    version = revision()
+                    _need(type(version) is int and version == payload["epoch"])
                 _need(active and not self._dead and self._authority() == self._owner
                       and self._visit() == visit)
                 _need((time.monotonic() - start) * 1000 < (dispatch_ms if dispatch else timeout_ms))
+
+            async def plan(seq):
+                nonlocal goal
+                try:
+                    value = await decide()
+                    if (type(value) is dict and set(value) == {"text", "on"}
+                            and type(value["text"]) is str and 0 < len(value["text"]) <= 256
+                            and type(value["on"]) is bool):
+                        goal = {"text": value["text"], "on": value["on"]}
+                except Exception:
+                    goal = None
+                if not active or self._dead:
+                    return
+                try:
+                    guard()
+                except Exception:
+                    goal = None
+                await self._send({"seq": seq, "answer": goal})
 
             guard(True)
             await self._send({"op": operation, "visit": visit, "request": payload})
@@ -160,6 +195,10 @@ class SwitchSession:
                     guard()
                     if "result" in msg:
                         result = msg["result"]
+                        retire = msg["retire"]
+                        _need(type(retire) is bool)
+                        if planning and result.get("status") in ("already", "changed"):
+                            _need(goal is not None)
                         _need(type(result) is dict and msg["proposed"] is fired)
                         if preparing:
                             _need(not fired and result["status"] in {"prepared", "handoff", "inspect"})
@@ -173,6 +212,14 @@ class SwitchSession:
                     kind, data = msg["kind"], msg["data"]
                     if preparing:
                         _need(kind in ("capture", "recognize"))
+                    if kind == "goal":
+                        _need(planning and decision is None and data == {})
+                        decision = asyncio.create_task(plan(self._serial))
+                        continue
+                    if planning and kind in ("readState", "permit", "propose"):
+                        _need(goal is not None)
+                        if kind == "permit":
+                            _need(data["intent"] == goal)
                     if kind == "capture":
                         current = await self._capture()
                         answer = _pack(current)
@@ -182,8 +229,8 @@ class SwitchSession:
                         if kind == "recognize":
                             answer = await self._recognize(png)
                         else:
-                            _need(data["text"] == payload["text"])
-                            answer = await self._read(png, payload["text"])
+                            _need(data["text"] == (goal if planning else payload)["text"])
+                            answer = await self._read(png, (goal if planning else payload)["text"])
                     elif kind == "permit":
                         answer = await self._permit(data)
                     elif kind == "propose":
@@ -218,10 +265,14 @@ class SwitchSession:
                     await self._send({"seq": self._serial, "answer": answer})
             finally:
                 active = False
+                if decision is not None:
+                    if not decision.done():
+                        decision.cancel()
+                    decision.add_done_callback(lambda f: None if f.cancelled() else f.exception())
 
         try:
             result = await asyncio.wait_for(process(), timeout_ms / 1000)
-            if result["status"] == "inspect":
+            if result["status"] == "inspect" or retire:
                 await self.close()
         except asyncio.CancelledError:
             await self.close()

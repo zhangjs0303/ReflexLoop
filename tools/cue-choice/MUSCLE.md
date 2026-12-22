@@ -62,41 +62,50 @@ B Push on
 
 命令行示例把两段串行运行，便于核对花销。使用 `--save NEW_DIRECTORY` 时，`preparations.jsonl` 单独记录导航、准备工作和 OCR 次数，`steps.jsonl` 记录收到目标后的操作。准备记录的外层耗时含练习页切换。正式请求中的 `result.preparation.elapsedMs` 是相同准备阶段的核心耗时，不应重复相加。串行时两段都要计入。并行时从两项工作开始到最终验收测整段墙钟时间。准备过期、取消或白做也要计入。
 
-Below, the planner works only from information it already has. It must not touch the same browser or pilot. Call after a trusted navigation when the pilot is active. Use a local OCR callback and a surface cleared for read access. Only one operation on the pilot may be in progress. `prepare()` accepts no goal or action, calls no teacher, and grants no input.
-
-```js
-async function afterNavigation(pilot, decideFromContext) {
-  const [ready, goal] = await Promise.allSettled([
-    pilot.prepare({maxAgeMs: 3000}), Promise.resolve().then(decideFromContext)
-  ]);
-  if (ready.status !== 'fulfilled' || goal.status !== 'fulfilled' ||
-      ready.value.status !== 'prepared' || !goal.value) {
-    await pilot.close();
-    return {status: 'handoff'};
-  }
-  const {text, on} = goal.value;
-  return pilot.run({text, on, allowLocal: true});
-}
-```
-
-```python
-import asyncio
-
-async def after_navigation(session, decide_from_context):
-    ready, goal = await asyncio.gather(
-        session.prepare(max_age_ms=3000), decide_from_context(),
-        return_exceptions=True,
-    )
-    if (not isinstance(ready, dict) or ready.get("status") != "prepared"
-            or not isinstance(goal, dict)):
-        await session.close()
-        return {"status": "handoff"}
-    return await session.set(goal["text"], goal["on"], allow_local=True)
-```
+Use the split `prepare()` API only when the host owns the gap between calls. It must exclude every other request in that gap. For an integrated operation, use the planned request below.
 
 A prepared candidate is single use. The default freshness limit is 3 seconds, configurable from 1 to 10,000 ms. The interactive demo uses 10 seconds. The limit applies when the next request matches a fresh capture. The request has its own dispatch deadline. A mismatched visit, frame, version or expired candidate stops the request and clears the skill. On cancellation or a discarded plan close the session. Do not send a replacement action until recovery has been checked. If you always run both stages in sequence, preparation can add work.
 
 The CLI writes `preparations.jsonl` separately from `steps.jsonl`. Count preparation including discarded work. A shorter post-goal interval alone cannot establish an end-to-end improvement. The same preparation appears again as metadata on the consuming request. The `raster` counters refer only to normalized images pinned and reused within that particular pilot operation. They exclude the browser and the OCR engine.
+
+<a id="planned"></a>
+
+## 让观察与决策同时开始 / Plan and observe together
+
+上游已有独立任务信息时，用一次 `runPlanned` 或 `run_planned` 同时启动决策与观察。比如，代理可以在用户授权的预览面板上找控件，同时解析另一份已经拿到的偏好设置。控制器只给决策回调取消信号，Python 使用协程取消。回调不应操作界面、另发输入或读取同一窗口。决策依赖本次 OCR、需要确认或涉及不可逆操作时，不要使用此接口。
+
+- 操作从第一步开始占用同一个控制器，计时包含规划和识别。不要再调用 `prepare()`。默认 `allowLocal` 关闭。只有宿主能明确允许本地执行。
+- 由宿主提供同步递增的任务版本号。用户改主意、目标失效或授权范围改变时立即递增，即使画面仍然相同。版本在执行前变化则不再点击，执行后变化则需人工或独立检查，不补点。
+- 模型输出只允许目标文字和布尔值。缺省、拒答、额外参数或无效类型都会停止。宿主仍独立核对全量清单和点击授权。未学会的界面可能继续调用原有读图教师。
+- `overlap: false` 先等决策完成再读取画面。两种模式都会在决策和识别会合后重新取图。不要在真实账号上试用。
+
+```js
+// The trusted task queue owns the generation number and the immutable input.
+async function applyNext(pilot, queue, decideFromContext) {
+  return pilot.runPlanned({
+    decide: ({signal}) => decideFromContext(queue.input, {signal}),
+    revision: () => queue.generation,
+    allowLocal: true, overlap: true,
+    timeoutMs: 30000, dispatchWithinMs: 15000
+  });
+}
+```
+
+```python
+async def apply_next(session, queue, decide_from_context):
+    return await session.run_planned(
+        lambda: decide_from_context(queue.input),
+        revision=lambda: queue.generation,
+        allow_local=True, overlap=True,
+        timeout_ms=30000, dispatch_within_ms=15000,
+    )
+```
+
+The planner returns exactly `{text: "Mail", on: true}` in JavaScript or `{"text": "Mail", "on": True}` in Python. A decline or invalid answer stops the request. Use a synchronous, nonnegative, monotonically increasing safe integer for the task revision. Change it on every meaningful change of intent. The Python bridge checks it locally, including at the final commit. Use a trusted callback that does no UI work. A canceled request cannot guarantee that an external model service has stopped computing.
+
+The controller holds one lease from planning through verification. The time budget for dispatch includes the wait for both inputs. Treat `inspect`, pending I/O or a closed bridge as a stop requiring independent inspection. Do not automatically retry a handoff. Close the session when discarding a plan.
+
+When available, `timing` gives planner and observation intervals in milliseconds since entry to the Node controller. `overlapMs` is the length of their intersection. It includes waits and scheduling. A canceled interval ends at cancellation. Check `plannerSettled`, `delivered` and `scanFinished` before interpretation. Observation includes the initial capture, Watch, and any learned layout read. Cold-start teaching follows the join. `elapsedMs` includes the controller's final checks. For Python prefer `wallMs` for user-visible time including transport. The timing fields do not include the caller's navigation or upstream queueing. Measure those separately. Overlap alone cannot establish a speedup.
 
 ## Playwright
 

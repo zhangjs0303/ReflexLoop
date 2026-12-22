@@ -32,6 +32,10 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 The optional `prepare()` call can overlap local observation with independent planning. It never clicks. A fresh request must recheck the screen and permissions.
 
+[**一次调用，同时规划和观察 / Plan and observe together**](tools/cue-choice/MUSCLE.md#planned)
+
+`runPlanned` (Playwright) · `run_planned` (Python). The host can invalidate an outdated goal even when the screen has not changed. One dispatch deadline covers planning and observation.
+
 ## 更多示例 / More examples
 
 [**没点过这一行，也能一次选对吗？**](tools/cue-choice/samples/marked.html) · [怎样从已核对的操作里学](tools/cue-choice/MARKED.md)

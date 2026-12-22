@@ -199,3 +199,20 @@ test('Playwright can prepare a new visit while the next target is unknown',offli
     assert.deepEqual((await events()).at(-1),['c2',true]);assert.equal(state.reads,6);
   }finally{await pilot.close();}
 });
+test('one planned request holds the Playwright lease across observation and decision',offline,async t=>{
+  const {run,pilot,go,state,events}=await build(t,'checkbox');
+  try{
+    for(const text of ['Trim','Bass','Gain'])await run(text);
+    await go();
+    const decide=async({signal})=>{
+      await assert.rejects(run('Clap'),/panel-unavailable/);
+      assert.equal(signal.aborted,false);
+      return {text:'Echo',on:true};
+    };
+    const result=await pilot.runPlanned({decide,revision:()=>7,allowLocal:true});
+    assert.equal(result.status,'changed',JSON.stringify(result));
+    assert.equal(result.route,'local');assert.equal(state.reads,6);
+    assert.deepEqual((await events()).at(-1),['c2',true]);
+    assert.ok(result.timing.delivered&&result.timing.scanFinished);
+  }finally{await pilot.close();}
+});

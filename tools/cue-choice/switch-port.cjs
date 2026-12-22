@@ -37,12 +37,36 @@ async function main(){
     const line=JSON.stringify(data)+'\n';need(Buffer.byteLength(line)<=LIMIT);
     if(!process.stdout.write(line))await once(process.stdout,'drain');
   }
+  // A single independent goal may finish before or after host I/O. Only
+  // one pump ever reads stdin, and replies are matched by exact sequence.
+  const waiting=new Map();
+  let reading=false,failed=false;
+  function failPipe(){
+    failed=true;
+    for(const item of waiting.values())item.reject(Error('invalid-switch-port'));
+    waiting.clear();
+  }
+  async function pump(){
+    if(reading)return;
+    reading=true;
+    try{
+      while(waiting.size){
+        const {value:m}=await input.next();
+        need(shape(m,['seq','answer'])&&waiting.has(m.seq));
+        const item=waiting.get(m.seq);
+        waiting.delete(m.seq);item.resolve(m.answer);
+      }
+    }catch{failPipe();}
+    finally{reading=false;}
+  }
   async function ask(kind,data){
+    need(!failed&&waiting.size<2&&(!waiting.size||[...waiting.values()].every(
+      item=>(kind==='goal')!==(item.kind==='goal'))));
     const seq=++serial;
-    await send({kind,seq,data});
-    const {value:m}=await input.next();
-    need(shape(m,['seq','answer'])&&m.seq===seq);
-    return m.answer;
+    return new Promise((resolve,reject)=>{
+      waiting.set(seq,{resolve,reject,kind});
+      send({kind,seq,data}).then(pump,failPipe);
+    });
   }
   const {value:c}=await input.next();
   need(shape(c,['op','edgeTolerance','learnFromPeers','pixelLabels'])&&
@@ -69,13 +93,21 @@ async function main(){
   while(true){
     const {value:m,done}=await input.next();
     if(done||m.op==='close')break;
-    need(shape(m,['op','visit','request'])&&['set','prepare'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
+    need(shape(m,['op','visit','request'])&&['set','prepare','planned'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
     visit=m.visit;
-    const r=m.op==='prepare'?await pilot.prepare(m.request):await pilot.run(m.request);
+    let r;
+    if(m.op==='planned'){
+      const {epoch,...request}=m.request;
+      need(Number.isSafeInteger(epoch)&&epoch>=0);
+      // The Python owner checks this epoch live on each callback and
+      // synchronously at commit. No task details cross the pipe.
+      r=await pilot.runPlanned({...request,decide:()=>ask('goal',{}),revision:()=>epoch});
+    }else r=m.op==='prepare'?await pilot.prepare(m.request):await pilot.run(m.request);
     // Distinguish pipe authorization from an actual input attempt.
     const {dispatch,dispatched,attempted,...info}=r;
-    await send({result:info,proposed:dispatched});
-    if(r.pendingHost||r.status==='inspect')return;
+    const retire=failed||waiting.size>0||r.pendingHost||r.status==='inspect';
+    await send({result:info,proposed:dispatched,retire});
+    if(retire)return;
   }
   pilot.close();
 }

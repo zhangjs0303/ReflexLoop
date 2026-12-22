@@ -161,6 +161,80 @@ class TestSwitch(unittest.IsolatedAsyncioTestCase):
                 if not invalidate:
                     self.assertEqual(out["watch"]["mode"], "prepared")
 
+    async def test_planner_can_finish_before_or_after_local_ocr(self):
+        for overlap in (True, False):
+            with self.subTest(overlap=overlap):
+                host = Host()
+                scanned = asyncio.Event()
+                recognize = host.recognize
+
+                async def observe(png):
+                    result = await recognize(png)
+                    if host.panel == 1:
+                        scanned.set()
+                    return result
+
+                host.recognize = observe
+                async with host.session(pixel_labels=True) as session:
+                    for i, entry in enumerate(data["steps"][:3]):
+                        host.show(i)
+                        await session.set(entry["text"], entry["on"], allow_local=True)
+                    host.show(3)
+
+                    async def decide():
+                        if overlap:
+                            await asyncio.wait_for(scanned.wait(), 3)
+                        elif scanned.is_set():
+                            return None
+                        if len(host.clicks) != 3:
+                            return None
+                        return {k: data["steps"][3][k] for k in ("text", "on")}
+
+                    out = await session.run_planned(decide, revision=lambda: 7, allow_local=True,
+                                                    overlap=overlap, timeout_ms=5000)
+                    self.assertEqual(out["status"], "changed", out)
+                    self.assertEqual(out["timing"]["overlapMs"] > 0, overlap)
+                    self.assertEqual((len(host.clicks), host.reads, host.scans), (4, 6, 2))
+                    host.show(4)
+                    entry = data["steps"][4]
+                    result = await session.set(entry["text"], entry["on"], allow_local=True)
+                    self.assertEqual(result["status"], entry["status"])
+
+    async def test_planner_stale_at_commit_and_deadline(self):
+        for fault in ("revision", "late", "invalid"):
+            with self.subTest(fault=fault):
+                host = Host()
+                version = 6
+                action = host.act
+
+                async def change(before, point, commit):
+                    nonlocal version
+                    version += 1
+                    return await action(before, point, commit)
+
+                host.act = change
+
+                async def choose():
+                    if fault == "late":
+                        await asyncio.sleep(5)
+                    goal = {"text": "BASS", "on": True}
+                    if fault == "invalid":
+                        goal["allowLocal"] = True
+                    return goal
+
+                async with host.session() as session:
+                    out = await session.run_planned(choose, revision=lambda: version, timeout_ms=3000,
+                                                    dispatch_within_ms=100 if fault == "late" else 2500)
+                    # Expiry during the watch interval can leave host I/O outstanding.
+                    # Keep the quarantine stronger than a normal planner refusal.
+                    if fault == "late":
+                        self.assertEqual(out["reason"], "dispatch-expired", out)
+                        self.assertTrue(out["closed"])
+                    inspect = fault == "revision" or out.get("pendingHost", False)
+                    self.assertEqual(out["status"], "inspect" if inspect else "handoff", out)
+                    self.assertFalse(host.clicks)
+                    self.assertFalse(out["dispatched"])
+
     async def test_invalid_mode(self):
         with self.assertRaises(ValueError):
             Host().session(pixel_labels="false")

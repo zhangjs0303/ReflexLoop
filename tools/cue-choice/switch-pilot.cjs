@@ -84,17 +84,24 @@ function createSwitchPilot(options){
     return execute({timeoutMs,signal},maxAgeMs);
   }
   function run(request){return execute(request);}
-  function execute(request,preparationAge){
+  function runPlanned(options){
+    const {decide:planner,revision,overlap=true,signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(
+      options,['decide','revision','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
+    need(panels&&typeof overlap==='boolean'&&[planner,revision].every(f=>!isProxy(f)&&typeof f==='function'),
+      'invalid-goal-planner');
+    return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,{decide:planner,revision,overlap});
+  }
+  function execute(request,preparationAge,plan){
     const preparing=preparationAge!==undefined;
-    const {text,on,allowLocal=false,transferMode,timeoutMs=30000,dispatchWithinMs=timeoutMs,signal}=fields(
+    let {text,on,allowLocal=false,transferMode,timeoutMs=30000,dispatchWithinMs=timeoutMs,signal}=fields(
       request,['text','on','allowLocal','transferMode','signal','timeoutMs','dispatchWithinMs']);
-    if(!preparing)textKey(text);
+    if(!preparing&&!plan)textKey(text);
     // A transfer-only request may bind layouts, never add a training example.
     // Both modes require the same activated, authorized pixel locator.
     need(transferMode===undefined||marks&&observing&&allowLocal&&
       (transferMode==='teacher'||transferMode==='local'),'invalid-transfer-mode');
     const forceTeacher=transferMode==='teacher';
-    need(!closed&&(preparing||typeof on==='boolean')&&typeof allowLocal==='boolean'&&
+    need(!closed&&(preparing||plan||typeof on==='boolean')&&typeof allowLocal==='boolean'&&
       Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=1800000&&
       Number.isSafeInteger(dispatchWithinMs)&&dispatchWithinMs>=1&&dispatchWithinMs<=timeoutMs);
     return gate.exclusive(host,{timeoutMs,signal},async job=>{
@@ -102,8 +109,10 @@ function createSwitchPilot(options){
       let route='none',attempted=false,result,action,used,surface,binding,visit,receipt,watch,observedVersion;
       const accept=shot=>{if(panels){panels.accept(receipt,shot);acceptedVisit=visit;}};
       let prior,nextPreparation,preparation;
+      const planner=plan&&require('./goal-window.cjs').goalWindow(plan,job);
       function guard(){
         win.guard();
+        planner?.check();
         if(panels){
           const current=watchVisit();
           need(Number.isSafeInteger(current)&&current>=0,'watch-invalid-visit');
@@ -134,9 +143,16 @@ function createSwitchPilot(options){
           }
         }
         need(!transferMode||active&&model,'transfer-needs-calibration');
+        if(planner){
+          // A separate prepare() would put unmeasured work outside this window.
+          need(!prior,'goal-already-prepared');
+          planner.begin();
+          if(!plan.overlap)({text,on}=await planner.receive());
+          guard();planner.startScan();
+        }
         const source=await host.capture(opts);
         guard();
-        const before=pin(source,frames),intent=Object.freeze({text,on});
+        const before=pin(source,frames);
         guard();
         if(panels){
           observedVersion=before.version;
@@ -165,7 +181,19 @@ function createSwitchPilot(options){
             token,receipt,visit,version:before.version,key};
           return {status:'prepared',maxAgeMs:preparationAge};
         }
-        let target,inventory,local=false,reached=false,observed,firstPanel;
+        let target,inventory,local=false,reached=false,observed,firstPanel,scan;
+        if(model){
+          scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:prior?.token,canTransfer:active&&allowLocal});
+          guard();
+        }
+        if(planner){
+          planner.endScan();
+          if(plan.overlap)({text,on}=await planner.receive());
+          guard();
+          const fresh=await host.capture(opts);
+          guard();same(source,before);same(fresh,before);
+        }
+        const intent=Object.freeze({text,on});
         const state=marks||(observing?require('./switch-state.cjs'):null);
         const locate=shot=>state.locate({shot,text,recognize,guard,signal:job.signal,decoration:host.cosmetic});
         const family=keyed?{surface}:undefined;
@@ -195,9 +223,7 @@ function createSwitchPilot(options){
           need(png.equals(shot.clean),'switch-frame-changed');
           return state.stateOf(reply,text);
         }
-        if(model){
-          const scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:prior?.token,canTransfer:active&&allowLocal});
-          guard();
+        if(scan){
           binding=scan.binding;
           used=scan.used;
           target=scan.rows.find(r=>r.text===text);
@@ -356,13 +382,14 @@ function createSwitchPilot(options){
         }else{clear();panels?.clear();}
         result={status:blocked?'inspect':'handoff',reason};
       }
+      const timing=planner?.close();
       const raster=frames.close(),dispatch=win.close(),elapsedMs=performance.now()-job.start;
       if(nextPreparation&&prepared===nextPreparation)prepared.elapsedMs=elapsedMs;
-      return Object.freeze({...result,route,stage:stage(),used,raster,...(preparation?{preparation}:{}),...(watch?{watch}:{}),...(binding?{binding}:{}),attempted,dispatch,
+      return Object.freeze({...result,route,stage:stage(),used,raster,...(timing?{timing}:{}),...(preparation?{preparation}:{}),...(watch?{watch}:{}),...(binding?{binding}:{}),attempted,dispatch,
         dispatched:dispatch.committedMs!==null,pendingHost:job.pending(),elapsedMs});
     });
   }
-  return Object.freeze({run,prepare,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
+  return Object.freeze({run,prepare,runPlanned,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
 }
 function createHarnessSwitchPilot(options){
   const {host,recognize,permit,allowScreenshots,pairedMarks,surfaceKey,watchVisit,edgeTolerance,learnFromPeers}=fields(options,
