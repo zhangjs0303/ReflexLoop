@@ -105,11 +105,19 @@ function createSwitchPilot(options){
   }
   function run(request){return execute(request);}
   function runPlanned(options){
-    const {decide:planner,revision,overlap=true,signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(
-      options,['decide','revision','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
+    const {decide:planner,revision,expectedLabels,overlap=true,signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(
+      options,['decide','revision','expectedLabels','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
     need(panels&&typeof overlap==='boolean'&&[planner,revision].every(f=>!isProxy(f)&&typeof f==='function'),
       'invalid-goal-planner');
-    return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,{decide:planner,revision,overlap});
+    let labels;
+    if(expectedLabels!==undefined){
+      need(!isProxy(expectedLabels)&&Array.isArray(expectedLabels)&&expectedLabels.length>=2&&
+        expectedLabels.length<=16&&observing,'invalid-goal-labels');
+      labels=Array.from({length:expectedLabels.length},(_,i)=>Object.getOwnPropertyDescriptor(expectedLabels,i)?.value);
+      need(new Set(labels.map(s=>textKey(s).toLowerCase())).size===labels.length,'invalid-goal-labels');
+      labels.sort();
+    }
+    return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,{decide:planner,revision,overlap,labels});
   }
   function execute(request,preparationAge,plan){
     const preparing=preparationAge!==undefined;
@@ -243,7 +251,11 @@ function createSwitchPilot(options){
           need(png.equals(shot.clean),'switch-frame-changed');
           return state.stateOf(reply,text);
         }
+        function checkInventory(rows){
+          if(plan?.labels)need(isDeepStrictEqual(plan.labels,rows.map(r=>r.text).sort()),'goal-inventory-mismatch');
+        }
         if(scan){
+          checkInventory(scan.rows);
           binding=scan.binding;
           used=scan.used;
           target=scan.rows.find(r=>r.text===text);
@@ -271,6 +283,7 @@ function createSwitchPilot(options){
             firstPanel=Object.freeze({rows,target:peer});
           }else firstPanel=await locate(before);
           guard();
+          checkInventory(firstPanel.rows);
           const fresh=controls(firstPanel.rows);
           need(!inventory||isDeepStrictEqual(inventory,fresh),'switch-panel-changed');
           inventory=fresh;

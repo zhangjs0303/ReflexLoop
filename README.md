@@ -26,6 +26,12 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[**最早到期的刚好都在第一行，换位置还会选吗？ / Learning which row to choose**](tools/cue-choice/ROWS.md)
+
+`node tools/cue-choice/row-practice.cjs` 在隔离浏览器里演示八个请求。上游提供日期表，代理示范选择。换到新布局后分别看谁选目标、谁操作开关。
+
+The offline example separates two skills. The planner learns from a supplied table and verified choices. The switch reader learns from screen changes. A new instruction resets the choice rule.
+
 [**重启后复用 / Reuse after restart**](tools/cue-choice/MUSCLE.md#memory)
 
 按需保留开关的两种图案。重启后重新定位和授权，等一次真实切换通过核验，再恢复本地操作。

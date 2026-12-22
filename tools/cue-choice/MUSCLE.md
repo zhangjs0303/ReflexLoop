@@ -107,6 +107,8 @@ The controller holds one lease from planning through verification. The time budg
 
 When available, `timing` gives planner and observation intervals in milliseconds since entry to the Node controller. `overlapMs` is the length of their intersection. It includes waits and scheduling. A canceled interval ends at cancellation. Check `plannerSettled`, `delivered` and `scanFinished` before interpretation. Observation includes the initial capture, Watch, and any learned layout read. Cold-start teaching follows the join. `elapsedMs` includes the controller's final checks. For Python prefer `wallMs` for user-visible time including transport. The timing fields do not include the caller's navigation or upstream queueing. Measure those separately. Overlap alone cannot establish a speedup.
 
+如果上游还要重复决定选哪一项，可以在目标规划阶段接入[表格选择器 / Row selector](ROWS.md)。它使用单独的授权和记忆，允许两层分别交还给代理。
+
 <a id="memory"></a>
 
 ## 关掉程序后还能认出来吗？ / Recognize a switch after restart
