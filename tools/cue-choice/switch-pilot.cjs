@@ -105,10 +105,12 @@ function createSwitchPilot(options){
   }
   function run(request){return execute(request);}
   function runPlanned(options){
-    const {decide:planner,revision,expectedLabels,overlap=true,signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(
-      options,['decide','revision','expectedLabels','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
+    const {decide:planner,revision,expectedLabels,checkSource,overlap=true,signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(
+      options,['decide','revision','expectedLabels','checkSource','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
     need(panels&&typeof overlap==='boolean'&&[planner,revision].every(f=>!isProxy(f)&&typeof f==='function'),
       'invalid-goal-planner');
+    need(checkSource===undefined||expectedLabels!==undefined&&typeof checkSource==='function'&&!isProxy(checkSource),
+      'invalid-source-check');
     let labels;
     if(expectedLabels!==undefined){
       need(!isProxy(expectedLabels)&&Array.isArray(expectedLabels)&&expectedLabels.length>=2&&
@@ -117,7 +119,7 @@ function createSwitchPilot(options){
       need(new Set(labels.map(s=>textKey(s).toLowerCase())).size===labels.length,'invalid-goal-labels');
       labels.sort();
     }
-    return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,{decide:planner,revision,overlap,labels});
+    return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,{decide:planner,revision,overlap,labels,checkSource});
   }
   function execute(request,preparationAge,plan){
     const preparing=preparationAge!==undefined;
@@ -251,6 +253,11 @@ function createSwitchPilot(options){
           need(png.equals(shot.clean),'switch-frame-changed');
           return state.stateOf(reply,text);
         }
+        async function recheckSource(){
+          guard();
+          need(await plan.checkSource(opts)===true,'goal-source-changed');
+          guard();
+        }
         function checkInventory(rows){
           if(plan?.labels)need(isDeepStrictEqual(plan.labels,rows.map(r=>r.text).sort()),'goal-inventory-mismatch');
         }
@@ -325,11 +332,13 @@ function createSwitchPilot(options){
             guard();
           }
           // No input. Require a stable independent read AFTER the last grant.
+          if(plan?.checkSource)await recheckSource();
           const checked=await host.capture(opts);
           guard();same(checked,before);
           accept(before);
           return {status:'already'};
         }
+        if(plan?.checkSource)await recheckSource();
         attempted=true;
         const response=await win.dispatch(commit=>host.act(live,action,{signal:job.signal,commit}),
           ()=>{same(live,before);same(source,before);guard();});
@@ -359,6 +368,7 @@ function createSwitchPilot(options){
             verdict.text===text&&verdict.from===!on&&verdict.to===on,'switch-review-failed');
         }
         guard();
+        if(plan?.checkSource)await recheckSource();
         const confirm=await host.capture(opts);
         guard();same(response,after);same(confirm,after);
         if(!local&&!transferMode){

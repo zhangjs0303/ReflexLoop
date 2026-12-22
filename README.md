@@ -26,6 +26,12 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[**从一张表的截图操作另一屏 / Read a table and act on a second screen**](tools/cue-choice/SCREEN-ROWS.md)
+
+`node tools/cue-choice/row-practice.cjs --screen` 在 macOS 上从 Canvas 截图读取日期。第 6、7 次换成从未出现过的名称和日期。点击前重查来源，发现变化就停。
+
+The offline macOS preview reads the source table and the target labels from separate screenshots. The planner and the state reader are test doubles. A read-only PNG inspector is included.
+
 [**最早到期的刚好都在第一行，换位置还会选吗？ / Learning which row to choose**](tools/cue-choice/ROWS.md)
 
 `node tools/cue-choice/row-practice.cjs` 在隔离浏览器里演示八个请求。上游提供日期表，代理示范选择。换到新布局后分别看谁选目标、谁操作开关。
