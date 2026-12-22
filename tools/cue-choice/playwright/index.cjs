@@ -1,5 +1,5 @@
 'use strict';
-// Opt-in for a caller-owned, isolated Playwright preview. No page injection,
+// attachSwitchPanel is opt-in for a caller-owned, isolated Playwright preview. No page injection,
 // listeners, model, persistent state, automatic navigation or retry. The app
 // must guarantee exclusive, quiescent input including the final dispatch gap.
 const {createHash}=require('node:crypto');
@@ -176,4 +176,5 @@ async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pi
   const runPlanned=options=>invoke('runPlanned',options);
   return Object.freeze({run,observeVisit,prepare,runPlanned,saveAndClose,close,counts:pilot.counts});
 }
-module.exports={attachSwitchPanel};
+// Separate DOM draft adapter. Its checks and input contract differ.
+module.exports={attachSwitchPanel,attachDraftTable:require('./draft-table.cjs').attachDraftTable};
