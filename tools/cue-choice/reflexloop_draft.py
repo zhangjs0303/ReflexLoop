@@ -92,14 +92,16 @@ class DraftSession:
     decide(task) or decide_from_image(png, goal) is an async teacher.
     approve(task, goal, mapping) is an async independent owner policy.
     In agent_owns_input mode agent_step(instruction, on) executes one
-    already authorized checkbox action. verify_observed(task, goal, mapping)
+    already authorized draft selection. verify_observed(task, goal, mapping)
     checks it after the fact. approve still gates every local proposal.
     """
 
     def __init__(self, *, scope, authority, approve, decide=None,
                  decide_from_image=None, deepseek=None, reversible_draft=False,
                  allow_screenshots=False, storage=None, node="node",
-                 agent_step=None, verify_observed=None, agent_owns_input=False):
+                 agent_step=None, verify_observed=None, agent_owns_input=False, radio_group=None):
+        _check(radio_group is None or _text(radio_group))
+        self._radio = radio_group
         self._watch = agent_step is not None
         if self._watch:
             _check(agent_owns_input is True and callable(agent_step) and callable(verify_observed)
@@ -161,6 +163,8 @@ class DraftSession:
             stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT)
         try:
             init = {"op": "open", "scope": self._scope, "visual": self._visual}
+            if self._radio is not None:
+                init["radioGroup"] = self._radio
             if self._watch:
                 init["watchAgent"] = True
             if self._deepseek:
@@ -169,7 +173,10 @@ class DraftSession:
                 channel = "python-deepseek-target-v1" if self._deepseek else "python-draft-v1"
                 if self._watch:
                     channel = "python-observe-step-v1"
-                binding = json.dumps([channel, self._owner, self._storage["domain"]],
+                keys = [channel, self._owner, self._storage["domain"]]
+                if self._radio is not None:
+                    keys.extend(["radio", self._radio])
+                binding = json.dumps(keys,
                                      ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 init["storage"] = {**self._storage, "domain": hashlib.sha256(binding).hexdigest()}
             await self._send(init)
@@ -221,6 +228,7 @@ class DraftSession:
                   dispatch_within_ms=30000):
         """Bind the owner's current page for one request. No automatic retries."""
         _check(self._p is not None and not self._closed and not self._busy and page not in _HELD)
+        _check(self._radio is None or on is True)
         title = instruction if caption is None else caption
         _check(_text(instruction) and _text(title) and type(on) is bool
                and type(reuse_choice) is bool and type(dispatch_within_ms) is int
@@ -231,7 +239,7 @@ class DraftSession:
         attempted = changed = confirmed = asked = approved = False
         begun = stopped = uploaded = False
         armed = external = False
-        observed = None
+        observed = previous_selection = None
         commit = None
         captures = 0
         self._busy = True
@@ -267,11 +275,13 @@ class DraftSession:
                 _check(not changed and r["dispatched"] is False)
 
         async def process():
-            nonlocal commit, uploaded, armed, external, observed
+            nonlocal commit, uploaded, armed, external, observed, previous_selection
             nonlocal handle, grant, attempted, changed, confirmed, asked, approved, begun, captures, stopped
             guard()
-            handle = await page.evaluate_handle(self._source,
-                                                {"discover": True, "visual": self._visual})
+            options = {"discover": True, "visual": self._visual}
+            if self._radio is not None:
+                options["radioGroup"] = self._radio
+            handle = await page.evaluate_handle(self._source, options)
             guard()
             remaining = int((deadline - time.monotonic()) * 1000)
             if remaining <= 0:
@@ -328,6 +338,9 @@ class DraftSession:
                         answer = await handle.evaluate(_CALL, data)
                     if op == "begin":
                         begun = answer["ok"] is True
+                        if begun and self._radio is not None:
+                            previous_selection = answer["previousSelection"]
+                            _check(_text(previous_selection) and answer["mapping"]["radioGroup"] == self._radio)
                     elif op == "arm":
                         armed = answer["ok"] is True
                     elif op == "observed" and answer["ok"] is True:
@@ -397,6 +410,10 @@ class DraftSession:
                     _check(task["instruction"] == instruction and task["on"] is on and goal["on"] is on)
                     text = goal["text"]
                     _check(_text(text) and sum(r["text"] == text for r in task["rows"]) == 1)
+                    if self._radio is not None:
+                        _check(data["mapping"]["radioGroup"] == self._radio
+                               and data["mapping"]["previousSelection"] == previous_selection
+                               and sum(r["text"] == previous_selection for r in task["rows"]) == 1)
                     callback = self._verify if external else self._approve
                     answer = await consult(callback, task, goal, data["mapping"]) is True
                     if answer:

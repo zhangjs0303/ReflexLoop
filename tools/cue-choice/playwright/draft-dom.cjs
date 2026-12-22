@@ -1,6 +1,7 @@
 // Serialized by Playwright. The JSHandle belongs to the original document.
 // No remote string is compiled. Only visible columns go to the planner.
-function install({tableId,labelColumn,checkColumn,visual,discover}){
+function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
+  const radio=radioGroup!==undefined,kind=radio?'radio':'checkbox';
   let active;
   const check=(ok,reason='draft-unavailable')=>{if(!ok)throw Error(reason);};
   function visible(el){
@@ -86,9 +87,9 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
       check(row.cells.length===headers.length,code);
       const cells=Array.from(row.cells);
       let marked=false;
-      const controls=row.querySelectorAll('input,button,textarea,select,[role=checkbox],[role=switch]');
+      const controls=row.querySelectorAll('input,button,textarea,select,[role=checkbox],[role=switch],[role=radio]');
       const box=controls[0];
-      check(controls.length===1&&box instanceof HTMLInputElement&&box.type==='checkbox',code);
+      check(controls.length===1&&box instanceof HTMLInputElement&&box.type===kind,code);
       const pick=cells.indexOf(box.parentElement);
       check(pick>=0,code);picks.add(pick);
       for(const [i,c] of cells.entries()){
@@ -149,9 +150,12 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
         if(i!==pick)return text(c);
         const box=c.firstElementChild;
         check(c.childElementCount===1&&!c.textContent.trim()&&box instanceof HTMLInputElement&&
-          box.type==='checkbox'&&!box.form&&!box.disabled&&!box.readOnly&&!box.indeterminate&&
+          box.type===kind&&!box.form&&!box.disabled&&!box.readOnly&&!box.indeterminate&&
           !box.matches('[role],[aria-checked],[popovertarget],[form]')&&
           !box.labels.length);
+        if(radio)check(box.name===radioGroup&&box.getRootNode()===document&&
+          !box.matches('[aria-selected],[aria-owns]')&&['auto','radio'].includes(getComputedStyle(box).appearance),
+          'draft-radio-group');
         rects.push(visible(box));controls.push(box);states.push(box.checked);
         return null;
       });
@@ -162,6 +166,19 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
         document.querySelectorAll('#'+CSS.escape(ref)).length===1);
       rows.push({text:data[label],values:Object.fromEntries(headers.flatMap((key,i)=>
         i===label||i===pick?[]:[[key,data[i]]]))});
+    }
+    const peers=[];
+    if(radio){
+      // Reject any same-group member outside the table, even if hidden.
+      // Keep unrelated checked states in this renderer only.
+      const inputs=document.querySelectorAll('input');
+      check(inputs.length<=4096&&states.filter(Boolean).length===1,'draft-radio-group');
+      for(const el of inputs){
+        if(controls.includes(el))continue;
+        if(el.type==='radio')check(el.form!==null||el.name!==radioGroup,'draft-radio-group');
+        if(el.type==='radio'||el.type==='checkbox')peers.push([el,el.checked,el.indeterminate]);
+      }
+      mapping.radioGroup=radioGroup;
     }
     let area;
     if(visual){
@@ -177,7 +194,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
       });
       area={x,y,w,h,vw:innerWidth,vh:innerHeight,boxes};
     }
-    return {table,controls,states,rows,area,mapping,shape:JSON.stringify([instruction,location.href,headers,mapping,rows,rects,area])};
+    return {table,controls,states,rows,area,mapping,peers,shape:JSON.stringify([instruction,location.href,headers,mapping,rows,rects,area])};
   }
   const events=['input','change','click','pointerdown','keydown','focusin','blur','scroll','pagehide','resize'];
   function stop(){
@@ -189,6 +206,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
   function fresh(x){
     const b=snapshot(x.instruction);
     check(!x.dirty&&!x.observer.takeRecords().length&&b.table===x.before.table&&b.shape===x.before.shape&&
+      b.peers.length===x.before.peers.length&&b.peers.every((p,i)=>p.every((v,j)=>v===x.before.peers[i][j]))&&
       b.controls.every((el,i)=>el===x.before.controls[i]&&b.states[i]===x.expected[i]),'draft-changed');
   }
   // Observe only the opted-in interval. Never cancel an owner event,
@@ -208,6 +226,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
     if(e.type==='focusin'&&!x.seen.length)return;
     check(e.type===['click','input','change'][x.seen.length]&&
       (e.type!=='click'||e.button===0&&e.detail===1)&&e.target.checked===x.want,'draft-agent-action');
+    if(radio)x.expected.fill(false);
     x.expected[i]=x.want;
     x.seen.push(e.type);
   }
@@ -235,10 +254,12 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
           else x.dirty=true;
         };
         for(const name of events)window.addEventListener(name,x.listen,true);
-        return {ok:true,rows:before.rows,area:before.area,mapping:before.mapping,href:location.href};
+        return {ok:true,rows:before.rows,area:before.area,mapping:before.mapping,href:location.href,
+          ...(radio?{previousSelection:before.rows[before.states.indexOf(true)].text}:{})};
       }
       const x=active;
       check(x);
+      if(radio&&(cmd.op==='arm'||cmd.op==='activate'))check(cmd.on===true,'draft-radio-group');
       if(cmd.op==='arm'){
         check(!x.done&&!x.observing&&!visual&&typeof cmd.on==='boolean');
         fresh(x);
@@ -263,6 +284,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
       fresh(x);
       check(performance.now()-x.at<cmd.limit,'dispatch-expired');
       if(x.expected[i]!==cmd.on){
+        if(radio)x.expected.fill(false);
         x.expected[i]=cmd.on;
         x.target=x.before.controls[i];
         clicked=true;
@@ -273,7 +295,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
       fresh(x);
       return {ok:true,clicked};
     }catch(e){
-      return {ok:false,clicked,reason:['draft-effect','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
+      return {ok:false,clicked,reason:['draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
         'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }

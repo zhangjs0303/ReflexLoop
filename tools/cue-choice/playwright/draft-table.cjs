@@ -25,14 +25,16 @@ function rowsFrom(records){
 function binding(task,mapping){
   const {labelColumn,checkColumn}=mapping;
   need(textKey(labelColumn)===labelColumn&&textKey(checkColumn)===checkColumn,'draft-column');
-  return Object.freeze({labelColumn,checkColumn,fields:describeRowSchema(task)});
+  return Object.freeze({labelColumn,checkColumn,fields:describeRowSchema(task),
+    ...(mapping.radioGroup===undefined?{}:{radioGroup:mapping.radioGroup})});
 }
-async function inspectDraftTable({page,caption}={}){
+async function inspectDraftTable({page,caption,radioGroup}={}){
   need(page&&typeof page.evaluateHandle==='function'&&textKey(caption)===caption&&!held.has(page));
+  need(radioGroup===undefined||textKey(radioGroup)===radioGroup,'invalid-radio-group');
   held.add(page);
   let handle;
   try{
-    handle=await page.evaluateHandle(install,{discover:true,visual:false});
+    handle=await page.evaluateHandle(install,{discover:true,visual:false,radioGroup});
     const data=await handle.evaluate((fn,instruction)=>fn({op:'inspect',instruction}),caption);
     need(data.ok,data.reason);
     const rows=rowsFrom(data.rows);
@@ -58,9 +60,11 @@ async function choose(plan,c){
   finally{c.signal.removeEventListener('abort',stop);}
 }
 async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve,
-  agentStep,verifyObserved,agentOwnsInput=false,
+  radioGroup,agentStep,verifyObserved,agentOwnsInput=false,
   decideFromImage,imageAvailable=true,labelOnly=false,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined,watching=agentStep!==undefined;
+  const radio=radioGroup!==undefined;
+  need(!radio||discover===true&&textKey(radioGroup)===radioGroup&&typeof approve==='function','invalid-radio-group');
   need(watching?agentOwnsInput===true&&!visual&&decide===undefined&&discover===true&&
     [agentStep,verifyObserved,approve].every(fn=>typeof fn==='function'&&!isProxy(fn)):
     agentOwnsInput===false&&verifyObserved===undefined,'invalid-draft-agent');
@@ -120,9 +124,9 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
     }
   }};
   try{
-    handle=await page.evaluateHandle(install,{tableId,labelColumn,checkColumn,visual,discover});
+    handle=await page.evaluateHandle(install,{tableId,labelColumn,checkColumn,visual,discover,radioGroup});
     host={pilot,revision:()=>serial,
-      approve:(task,goal,opts)=>(context.external?verifyObserved:approve)(task,goal,discover?Object.freeze({...opts,mapping:context.mapping}):opts),
+      approve:(task,goal,opts)=>(context.external?verifyObserved:approve)(task,goal,discover?Object.freeze({...opts,mapping:context.policyMapping}):opts),
       decide:async(task,opts)=>{
       const c=context,at=performance.now();
       try{
@@ -140,7 +144,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
           return seen.text;
         }
         need(imageAvailable,'draft-image-unavailable');
-        if(visual)return await visualChoice({page,agent:decideFromImage,labelOnly,task,ctx:c,
+        if(visual)return await visualChoice({page,agent:decideFromImage,labelOnly,radio,task,ctx:c,
           check:()=>invoke({op:'checkpoint'}),signal:opts.signal,labelColumn:c.mapping.labelColumn,checkColumn:c.mapping.checkColumn});
         return await decide(task,opts);
       }
@@ -150,7 +154,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
   }catch(e){lease?.release();held.delete(page);await handle?.dispose().catch(()=>{});throw e;}
   async function run({instruction,on,reuseChoice=false,signal,dispatchWithinMs=30000}={}){
     need(!context&&!closed&&!inspect,'draft-session-unavailable');
-    need(textKey(instruction)===instruction&&typeof on==='boolean'&&typeof reuseChoice==='boolean'&&
+    need((!radio||on===true)&&textKey(instruction)===instruction&&typeof on==='boolean'&&typeof reuseChoice==='boolean'&&
       (signal===undefined||signal instanceof AbortSignal)&&Number.isSafeInteger(dispatchWithinMs)&&
       dispatchWithinMs>0&&dispatchWithinMs<=1800000);
     const start=performance.now(),elapsed=()=>performance.now()-start;
@@ -180,6 +184,12 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       c.remaining=dispatchWithinMs-elapsed();
       const task={revision:++serial,instruction,on,rows:rowsFrom(data.rows)};
       c.mapping=(discover||lease)?binding(task,data.mapping):data.mapping;
+      c.policyMapping=c.mapping;
+      if(radio){
+        need(c.mapping.radioGroup===radioGroup&&task.rows.filter(r=>r.text===data.previousSelection).length===1,
+          'draft-radio-group');
+        c.policyMapping=Object.freeze({...c.mapping,previousSelection:data.previousSelection});
+      }
       if(discover){
         const key=JSON.stringify(c.mapping);
         pinned??=key;
@@ -187,6 +197,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       }
       if(lease){
         const surface=[scope,data.href,tableId??null,caption??instruction,watching?'observed-agent-v1':visual];
+        if(radio)surface.push('radio',radioGroup);
         r=await lease.run(host,{task,reuseChoice},{surface,mapping:c.mapping});
         const {rule,verified,candidates,shadows,localSinceAudit,stage}=r.choice;
         last=Object.freeze({rule,verified,candidates,shadows,localSinceAudit,stage});
@@ -205,7 +216,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       if(inspect)lease?.review();
       context=undefined;
     }
-    return Object.freeze({...r,...(discover&&c.mapping?{mapping:c.mapping}:{}),...(visual?{visual:Object.freeze({...c.visual})}:{}),...(watching?{executor:c.external?'agent':c.sent?'local':'none'}:{}),route:'native-checkbox',decisionMs:c.decisionMs,wallMs:elapsed()});
+    return Object.freeze({...r,...(discover&&c.mapping?{mapping:c.mapping}:{}),...(visual?{visual:Object.freeze({...c.visual})}:{}),...(watching?{executor:c.external?'agent':c.sent?'local':'none'}:{}),route:radio?'native-radio':'native-checkbox',decisionMs:c.decisionMs,wallMs:elapsed()});
   }
   async function close(){
     need(!context,'draft-session-unavailable');

@@ -1,6 +1,6 @@
 # 从已有代理的点击学习 / Learn from your agent’s clicks
 
-[English](#english) · [Python 示例](observe_agent.py) · [支持的页面](DRAFT-TABLE.md) · [规则学习](ROWS.md) · [Python 测试](test/test_observe_agent.py) · [Node 测试](test/observe-agent.test.cjs)
+[English](#english) · [单选组 / Radio groups](DRAFT-RADIO.md) · [Python 示例](observe_agent.py) · [支持的页面](DRAFT-TABLE.md) · [规则学习](ROWS.md) · [Python 测试](test/test_observe_agent.py) · [Node 测试](test/observe-agent.test.cjs)
 
 已有代理会自己在网页上勾选草稿项。让它照常点一次，ReflexLoop 观察浏览器里哪个复选框变了，再由宿主确认这一步是否值得学习。熟练后，用当前表格重新算出目标，交给宿主放行，省去调用原代理的步骤。代理无需返回行名，也不用事先录制示范。
 

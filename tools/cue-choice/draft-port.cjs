@@ -124,7 +124,7 @@ async function main(){
       memory=init.storage?openDraftMemory(init.storage):temporary;
       needAvailable(memory);
       const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
-        discover:true,reversibleDraft:true,...planner,imageAvailable:!harness||available,
+        discover:true,radioGroup:init.radioGroup,reversibleDraft:true,...planner,imageAvailable:!harness||available,
         approve:(task,goal,{mapping})=>ask('approve',{task,goal,mapping})});
       try{
         attempted=true;
