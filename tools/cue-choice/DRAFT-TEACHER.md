@@ -4,6 +4,8 @@
 
 在同一个草稿里，选下一页和选表格行可以共用一个 `DeepSeekTarget`。陌生步骤向模型请求可见选项的完整文字。练熟后，ReflexLoop 在当前页面重新定位控件、核准权限并复查结果。模型不能直接操作浏览器。适用范围是受信、独占、可撤销、无外部副作用的 HTML 草稿。
 
+跨站模式还可选择[只询问一个字段的含义](FIELD-ADVICE.md)。启用后，选页、选行和字段问题共用同一 DeepSeekTarget 上限。下方默认预检只覆盖选页和选行。
+
 ## 先查接入，不发图
 
 按 [Python 环境说明](PYTHON-DRAFT.md) 配好 Node、Python Playwright 和 Chromium。本机需要安装 macOS DeepSeek Harness。在仓库根目录运行以下命令。

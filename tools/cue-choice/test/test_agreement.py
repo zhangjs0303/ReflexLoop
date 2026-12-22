@@ -5,10 +5,10 @@ import sys
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from reflexloop_agreement import unanimous, AlignmentError
+from reflexloop_agreement import unanimous, choices, AlignmentError
 
 
-def proposal(kinds, matrix, op="max", flag=None):
+def proposal(kinds, matrix, op="max", flag=None, *, assess=unanimous):
     old = ["Label", "Action"] + ["f"+str(i) for i in range(len(kinds))]
     new = ["项目", "预览"] + ["x"+str(i) for i in range(len(kinds))]
     fields = [dict(column=name,kind=t) for name,t in zip(old[2:],kinds,strict=True)]
@@ -20,7 +20,7 @@ def proposal(kinds, matrix, op="max", flag=None):
         rule["key"] = "f0"
     if flag is not None:
         rule["where"] = dict(key="f"+str(kinds.index("flag")),value=flag)
-    return unanimous(old,fields,rule,view,new)
+    return assess(old,fields,rule,view,new)
 
 
 class Agreement(unittest.TestCase):
@@ -74,3 +74,57 @@ class Agreement(unittest.TestCase):
                 proposal(["number"],[["1"],["2"]],op)
         with self.assertRaisesRegex(AlignmentError,"agreement-schema"):
             proposal(["date"],[["1"],["2"]])
+
+    def test_minimal_question_against_exhaustive_partitions(self):
+        # Derive the answer independently by enumerating both full permutations.
+        kinds = ["number","number","flag","flag"]
+        observed=set()
+        for bits in product((0,1),repeat=8):
+            rows = [bits[:4],bits[4:]]
+            matrix=[[str(a),str(b),str(bool(c)).lower(),str(bool(d)).lower()] for a,b,c,d in rows]
+            for op,flag in product(("min","max"),(True,False)):
+                outcomes={}
+                for order in permutations((0,1)):
+                    for mask in permutations((2,3)):
+                        valid = [i for i,r in enumerate(rows) if r[mask[0]]==flag]
+                        best = [i for i in valid if all(
+                            (rows[i][order[0]] <= rows[j][order[0]] if op=="min"
+                             else rows[i][order[0]] >= rows[j][order[0]]) for j in valid)]
+                        outcomes[order[0],mask[0]] = "item"+str(best[0]) if len(best)==1 else None
+                decision=proposal(kinds,matrix,op,flag,assess=choices)
+                sufficient=[]
+                if len(set(outcomes.values()))>1:
+                    for axis in (0,1):
+                        if all(x[axis]!=y[axis] or outcomes[x]==outcomes[y]
+                               for x in outcomes for y in outcomes):
+                            sufficient.append(axis)
+                question=decision.question()
+                if not sufficient:
+                    self.assertIsNone(question)
+                    observed.add("ambiguous" if len(set(outcomes.values()))>1 else "constant")
+                    continue
+                self.assertEqual(len(sufficient),1)
+                axis=sufficient[0]
+                observed.add(axis)
+                expected="f0" if axis==0 else "f2"
+                self.assertEqual(question,(expected,("x0","x1") if axis==0 else ("x2","x3")))
+                for label in question[1]:
+                    target=next(v for k,v in outcomes.items() if k[axis]==int(label[1]))
+                    if target is None:
+                        with self.assertRaisesRegex(AlignmentError,"agreement-undefined"):
+                            decision.decide((expected,label))
+                    else:
+                        a=decision.decide((expected,label))
+                        self.assertEqual((a.selected,a.alternatives,a.checks),(target,2,4))
+                        self.assertEqual(dict(a.witness)[label],expected)
+        self.assertEqual(observed,{0,1,"ambiguous","constant"})
+
+    def test_no_question_if_both_fields_are_needed_without_ties(self):
+        d=proposal(["number","number","flag","flag"],
+                   [["1","4","true","false"],["2","3","true","false"],
+                    ["3","2","false","true"],["4","1","false","true"]],flag=True,assess=choices)
+        self.assertIsNone(d.question())
+        with self.assertRaisesRegex(AlignmentError,"agreement-disputed"):
+            d.decide()
+        with self.assertRaises(AlignmentError):
+            d.decide(("f0","x0"))

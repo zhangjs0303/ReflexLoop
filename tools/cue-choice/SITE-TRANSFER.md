@@ -66,7 +66,7 @@ async def process(queue, agent, policy):
     return {"status": "done"}
 ```
 
-使用 DeepSeek 时，按[共享教师](DRAFT-TEACHER.md)接入 `deepseek`、`allow_screenshots=True` 和 `navigate_from_image=True`，去掉 `next_step` 和 `decide`。源站可能产生模型费用，目标站的转移模式禁止向教师发图。宿主自己编写的权限和验收回调也应在本地运行。
+使用 DeepSeek 时，按[共享教师](DRAFT-TEACHER.md)接入 `deepseek`、`allow_screenshots=True` 和 `navigate_from_image=True`，去掉 `next_step` 和 `decide`。源站可能产生模型费用，目标站默认不向教师发图。只有另外启用[单字段询问](FIELD-ADVICE.md)并核准上传时，才可能发送候选表头图。宿主自己编写的权限和验收回调也应在本地运行。
 
 1. 只用于可信、独占、没有外部副作用、能撤销的原生 HTML 草稿。模板使用 HTTPS 和一个独立的 `{id}` 路径段。沿用[自动发现模式](DISCOVER-PAGES.md)的链接和摘要要求。即便 URL 不同，账户归属、操作权限和任务语义也必须由宿主重新确认。
 2. `permit_transfer` 在进入目标工单前收到源站模板、目标站模板和工单号。必须显式返回 True。每个跳转还要通过 `permit_navigation`，每行选择还要经过 `approve`。此时 mapping 的 `transferURL` 是目标子页的完整地址。宿主独立限制网络请求，确认目标地址、权限、选择结果和整单结果。
@@ -79,6 +79,6 @@ Run the two commands above with Node, Python Playwright and Chromium installed. 
 
 Keep a single DraftRoutine session. Opt in with discover_pages=True and permit_transfer, and provide transfer_route only for an independently approved target with reuse=True. The source template remains the memory key. The target URL binds every actual page check and appears in mapping.transferURL for row approval. The host must separately authorize the workflow, exact links, rows, network and final outcome. By default, keep the same task meaning, instructions, captions, field names and types. [Paired views](COLUMN-ALIGNMENT.md) optionally allow renamed fields under independent authorization. Use only trusted, exclusive and reversible drafts.
 
-A target cannot train the decision rule or fall back to the source teacher. Successful visits retain separate link and receipt bindings, and count toward the same audit interval. If transfer.ready is false, return to the source for verification. On handoff or inspect, stop and check what already happened. A tie or renamed column may be discovered after entering a target page.
+A target cannot train the decision rule or ask the source teacher to choose a row. The optional [field advisor](FIELD-ADVICE.md) can request one header under a separate grant. Successful visits retain separate link and receipt bindings, and count toward the same audit interval. If transfer.ready is false, return to the source for verification. On handoff or inspect, stop and check what already happened. A tie or renamed column may be discovered after entering a target page.
 
 MITNC-1.0

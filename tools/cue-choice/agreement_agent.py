@@ -5,20 +5,38 @@ import json
 from pathlib import Path
 
 from playwright.async_api import async_playwright
-from reflexloop_routine import DraftRoutine
+from reflexloop_routine import DraftRoutine, FieldAdvisor, match_field_words
 from transfer_agent import B, C, ROOT, GOAL, ORDER, STEPS, allow, open_ticket, alternate
 
 
-async def practice(*, ending="split", capture=None):
+async def practice(*, ending="split", capture=None, clarify=False, named=True,
+                   propose=None, verify=None, verify_complete=None, limit=1):
     if ending not in ("split","half-tie"):
         raise ValueError("unknown fixture")
     if capture is not None:
         capture.mkdir(exist_ok=False)
     traces, calls, grants = [], [], []
+    queries, reviews = [], []
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=True)
         try:
             ctx = await browser.new_context(offline=True, service_workers="block")
+
+            async def ask(name, candidates):
+                queries.append([name, list(candidates)])
+                if propose is not None:
+                    return await propose(name, candidates)
+                return await match_field_words(name, candidates)
+
+            async def confirm(url, title, source, target):
+                reviews.append([title,source,target])
+                if verify is not None:
+                    return await verify(url,title,source,target)
+                # Independent fixture metadata. Does not expose any row or value.
+                return (url == page.url and title == "Route" and source == "Score"
+                        and target == "Quote score" and named)
+
+            advisor = FieldAdvisor(propose=ask,verify=confirm,max_questions=limit) if clarify else None
 
             async def plan(goal, titles):
                 calls.append("plan")
@@ -62,9 +80,10 @@ async def practice(*, ending="split", capture=None):
                     rows: Array.from(t.tBodies[0].rows, r=>Array.from(r.cells,
                         c=>c.firstElementChild?.checked ?? c.innerText))
                 })""")
-                await page.screenshot(path=capture/(change+".png"),clip=await table.bounding_box(),
+                filename = key if clarify else change
+                await page.screenshot(path=capture/(filename+".png"),clip=await table.bounding_box(),
                                       caret="initial",scale="css")
-                (capture/(change+".json")).write_text(
+                (capture/(filename+".json")).write_text(
                     json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
 
             async def nav(done,title,record,proposal):
@@ -78,6 +97,8 @@ async def practice(*, ending="split", capture=None):
                 return record == key and prefix[index] in STEPS
 
             async def complete(order,record):
+                if verify_complete is not None and not await verify_complete(order,record):
+                    return False
                 return record == key and await page.locator("aside output").count() == len(STEPS)
 
             async with DraftRoutine(
@@ -85,18 +106,22 @@ async def practice(*, ending="split", capture=None):
                 authority=lambda:"owner",discover_pages=True,reversible_draft=True,
                 plan=plan,agent_step=teacher,agent_owns_input=True,
                 permit_transfer=transfer,permit_permutations=permit,permit_navigation=nav,
+                field_advisor=advisor,
                 permit_step=step,verify_observed=approve,approve=approve,verify_complete=complete,
             ) as runner:
                 jobs = [(ROOT,i,"two-numbers") for i in range(4)]
                 # Reopen a clean copy of C's last ticket, with only one cell
                 # changed. There is no submit or external state on this fixture.
-                jobs.extend([(B,4,"two-numbers"),(C,5,"two-numbers"),(C,5,ending)])
+                if clarify:
+                    jobs.extend([(C,4,"two-numbers"),(C,5,ending),(C,6,"two-numbers")])
+                else:
+                    jobs.extend([(B,4,"two-numbers"),(C,5,"two-numbers"),(C,5,ending)])
                 for template,i,change in jobs:
                     start,previous = len(calls),len(grants)
                     if ctx.pages:
                         raise RuntimeError("old page still open")
                     page,key,requests,events = (await open_ticket(ctx,i,change,opaque=True)
-                                                if template == ROOT else await alternate(ctx,template,i,change=change))
+                                                if template == ROOT else await alternate(ctx,template,i,change=change,named=clarify and named))
                     try:
                         r = await runner.run(page,record_id=key,reuse=True,
                                              transfer_route=None if template == ROOT else template)
@@ -113,7 +138,8 @@ async def practice(*, ending="split", capture=None):
                         await page.close()
         finally:
             await browser.close()
-    return dict(teacher="offline Playwright script",modelCalls=0,records=traces)
+    return dict(teacher="offline Playwright script",modelCalls=0,records=traces,
+                **(dict(questions=queries,reviews=reviews) if clarify else {}))
 
 
 if __name__ == "__main__":
@@ -121,14 +147,22 @@ if __name__ == "__main__":
     parser.add_argument("--trace",action="store_true")
     parser.add_argument("--ending",choices=("split","half-tie"),default="split")
     parser.add_argument("--capture",type=Path,help="save the two offline C tables in a new directory")
+    parser.add_argument("--clarify",action="store_true",help="allow one offline field question")
     args = parser.parse_args()
-    result = asyncio.run(practice(ending=args.ending,capture=args.capture))
+    result = asyncio.run(practice(ending=args.ending,capture=args.capture,clarify=args.clarify))
     if args.trace:
         print(json.dumps(result,indent=2,ensure_ascii=False))
     else:
         for r in result["records"]:
             print(r["site"],r["case"],r["status"],r["reason"] or "-",
                   len(r["teacher"]),"teacher calls,",len(r["approvals"]),"transfer approvals")
+    if args.clarify:
+        if not args.trace:
+            print("Field questions:",result["questions"],"checks:",len(result["reviews"]))
+        if (len(result["records"]) != 7 or any(r["status"]!="done" for r in result["records"])
+                or len(result["questions"])!=1 or len(result["reviews"])!=2):
+            raise SystemExit("unexpected clarification result")
+        raise SystemExit(0)
     last = result["records"][-1]
     expected = "agreement-disputed" if args.ending == "split" else "agreement-undefined"
     if (len(result["records"]) != 7 or last["reason"] != expected or

@@ -14,6 +14,8 @@ Run `python3 tools/cue-choice/agreement_agent.py`. A scripted agent practices on
 
 [使用与推导 / Guide and derivation](tools/cue-choice/ACTION-AGREEMENT.md) · [运行示例 / Demo](tools/cue-choice/agreement_agent.py) · [三种结果 / Replay](tools/cue-choice/samples/action-agreement.png)
 
+**如果两列指向不同的行呢？** [只问影响动作的字段 / Ask about one field](tools/cue-choice/FIELD-ADVICE.md)。运行 `python3 tools/cue-choice/agreement_agent.py --clarify` 复现三张工单。一次只问列名，后续核准字段并按新数据重新选行。离线示例只使用词匹配，选用 DeepSeek 需另行启用和授权。
+
 ## 换个网站，能沿用经验吗？ / Transfer across sites
 
 [跨站接入说明 / Integration guide](tools/cue-choice/SITE-TRANSFER.md) · [离线示例 / Demo](tools/cue-choice/transfer_agent.py) · [共享教师 / DeepSeek Harness](tools/cue-choice/DRAFT-TEACHER.md)

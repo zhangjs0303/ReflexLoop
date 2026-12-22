@@ -292,3 +292,61 @@ class SiteTransfer(unittest.IsolatedAsyncioTestCase):
                 r,_,events=await self.ticket(runner,4,B,"translated")
             self.assertEqual((r["status"],r["retired"],calls,events),("inspect",True,[],[["page","Route"]]))
             self.assertFalse(r["steps"][0]["dispatched"])
+
+    async def test_one_verified_header_then_different_position_without_another_question(self):
+        from agreement_agent import practice as demo
+        data=await demo(clarify=True)
+        rows=data["records"][4:]
+        self.assertEqual(data["questions"],[["Score",["Handling cost","Quote score"]]])
+        self.assertEqual(data["reviews"],[["Route","Score","Quote score"]]*2)
+        self.assertEqual([r["events"][1][2] for r in rows],["Route-5-4","Route-6-2","Route-7-3"])
+        self.assertEqual([r["fields"]["remaining"] for r in rows],[1,0,0])
+        self.assertEqual(rows[0]["fields"]["events"],[])
+        self.assertEqual([r["fields"]["events"][0]["cached"] for r in rows[1:]],[False,True])
+        for r in rows:
+            self.assertEqual((r["status"],r["teacher"],len(r["approvals"])),("done",[],3))
+
+    async def test_unknown_headers_stop_even_with_advisor(self):
+        from agreement_agent import practice as demo
+        data=await demo(clarify=True,named=False)
+        final=data["records"][-1]
+        self.assertEqual((final["reason"],data["reviews"],final["events"]),
+                         ("field-unresolved",[],[["page","Route"]]))
+
+    async def test_wrong_or_revoked_binding_is_not_an_action_grant(self):
+        from agreement_agent import practice as demo
+        async def wrong(name,candidates):
+            return "Handling cost"
+        async def revoke(url,*rest):
+            return "/7006/" in url
+        for opts,n in ((dict(propose=wrong),6),(dict(verify=revoke),7)):
+            data=await demo(clarify=True,**opts)
+            self.assertEqual((len(data["records"]),len(data["questions"])),(n,1))
+            r=data["records"][-1]
+            self.assertEqual((r["reason"],r["approvals"],r["events"]),
+                             ("field-denied",[],[["page","Route"]]))
+
+    async def test_no_row_or_freeform_response_and_no_conflict_means_no_question(self):
+        from agreement_agent import practice as demo
+        async def row(name,candidates):
+            return "Route-6-2"
+        result=await demo(clarify=True,propose=row)
+        self.assertEqual(result["records"][-1]["reason"],"field-unresolved")
+        self.assertEqual(result["reviews"],[])
+        self.assertEqual(result["records"][-1]["events"],[["page","Route"]])
+
+    async def test_advisor_requires_explicit_permutation_policy_and_teacher(self):
+        from reflexloop_routine import FieldAdvisor, match_field_words
+        advisor=FieldAdvisor(propose=match_field_words,verify=yes,max_questions=1)
+        with self.assertRaises(ValueError):
+            self.session(field_advisor=advisor)
+        with self.assertRaises(ValueError):
+            self.session(permit_permutations=yes,field_advisor=FieldAdvisor(
+                propose="deepseek",verify=yes,max_questions=1))
+        for n in (0, True, 1.5):
+            with self.assertRaises(ValueError):
+                FieldAdvisor(propose=match_field_words,verify=yes,max_questions=n)
+        self.assertIsNone(await match_field_words("Score",("Old score","New score")))
+        self.assertIsNone(await match_field_words("Score",("Scored","Highscore")))
+        self.assertEqual(await match_field_words("Due date",("due_date (local)","Created date")),
+                         "due_date (local)")

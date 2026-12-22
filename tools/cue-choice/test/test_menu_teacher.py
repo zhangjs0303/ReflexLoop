@@ -273,3 +273,69 @@ class MenuTeacher(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await page.close()
         self.assertEqual((len(self.approved),len(self.logs()),len(self.logs("profile"))),(21,21,21))
+
+    async def exercise_field(self, *, mode="ok"):
+        from transfer_agent import alternate, C
+        from reflexloop_routine import FieldAdvisor
+
+        self.answers = replies(True)+["Quote score"]
+        sent, checked = [], []
+
+        async def grant(png, prompt):
+            if prompt.startswith("Choose the single header"):
+                sent.append((png,prompt))
+                if mode == "changed":
+                    await self.page.locator("tbody td").first.evaluate("c=>c.textContent='14'")
+                if mode == "deny":
+                    return False
+            return True
+
+        async def confirm(url, caption, source, answer):
+            checked.append((caption,source,answer))
+            return url == self.page.url and source=="Score" and answer=="Quote score"
+
+        teacher = self.target(21 if mode=="budget" else 22,grant)
+        advisor = FieldAdvisor(propose="deepseek", verify=confirm, max_questions=1)
+        async with self.runner(teacher,approve=yes,permit_transfer=yes,permit_permutations=yes,
+                               field_advisor=advisor) as agent:
+            for i in range(4):
+                page,key,_,_=await open_ticket(self.ctx,i,"two-numbers",opaque=True)
+                try:
+                    r=await agent.run(page,record_id=key,reuse=True)
+                    self.assertEqual(r["status"],"done",r)
+                finally:
+                    await page.close()
+            self.assertEqual(len(self.logs()),21)
+            for i in (5,6):
+                page,key,_,events=await alternate(self.ctx,C,i,change="split" if i==5 else "two-numbers",named=True)
+                self.page=page
+                try:
+                    result=await agent.run(page,record_id=key,reuse=True,transfer_route=C)
+                    if mode!="ok":
+                        self.assertEqual(events,[["page","Route"]])
+                        self.assertEqual((teacher.grants,len(self.logs()),checked),(21,21,[]))
+                        return result
+                    self.assertEqual(result["status"],"done",result)
+                    self.assertEqual(result["teacher"]["grants"],int(i==5))
+                    self.assertEqual(events[1][2],"Route-6-2" if i==5 else "Route-7-3")
+                    self.assertEqual(result["fields"]["events"][0]["cached"],i==6)
+                finally:
+                    await page.close()
+        self.assertEqual((teacher.grants,len(self.logs()),len(sent),len(checked)),(22,22,1,2))
+        png,prompt=sent[0]
+        self.assertEqual(hashlib.sha256(png).hexdigest(),self.logs()[-1]["hash"])
+        self.assertEqual((int.from_bytes(png[16:20],"big"),int.from_bytes(png[20:24],"big")),(800,120))
+        self.assertIn('"Score"',prompt)
+        self.assertFalse(any(x in prompt for x in ("7006","office.test","Route","29","28","31")))
+
+    async def test_shared_budget_and_header_only_advice(self):
+        await self.exercise_field()
+
+    async def test_field_denial_spends_no_upload(self):
+        self.assertEqual((await self.exercise_field(mode="deny"))["reason"],"harness-denied")
+
+    async def test_field_approval_cannot_outlive_target(self):
+        self.assertEqual((await self.exercise_field(mode="changed"))["reason"],"draft-workflow-changed")
+
+    async def test_zero_budget_no_field_upload(self):
+        self.assertEqual((await self.exercise_field(mode="budget"))["reason"],"harness-budget")

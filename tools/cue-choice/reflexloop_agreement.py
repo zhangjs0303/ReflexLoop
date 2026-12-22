@@ -1,7 +1,7 @@
 """Check whether a verified rule selects the same row under every typed bijection.
 
-The host vouches for the set of possible meanings. No column translation is
-inferred or remembered. Only the one active record is considered here.
+This pure module evaluates one active record. An optional, independently
+verified field answer can narrow the host-authorized set of meanings.
 """
 from dataclasses import dataclass
 from datetime import date
@@ -42,8 +42,63 @@ class Agreement:
     selected: str
 
 
+@dataclass(frozen=True)
+class Choices:
+    groups: tuple
+    witness: tuple
+    keys: tuple
+    votes: tuple  # (rank header, filter header, row label or None)
+
+    def question(self):
+        """Find one source field whose meaning settles every possible branch."""
+        if len({v[2] for v in self.votes}) == 1:
+            return None
+        for axis, key in enumerate(self.keys):
+            if key is None:
+                continue
+            branches = {}
+            for vote in self.votes:
+                branches.setdefault(vote[axis], set()).add(vote[2])
+            # None is a distinct outcome: that answer must lead to abstention.
+            if all(len(branch) == 1 for branch in branches.values()):
+                return key, tuple(branches)
+        return None
+
+    def decide(self, binding=None):
+        options = prod(factorial(len(old)) for _, old, _ in self.groups)
+        witness = dict(self.witness)
+        votes = self.votes
+        if binding is not None:
+            question = self.question()
+            _require(question is not None)
+            key, candidates = question
+            _require(type(binding) is tuple and len(binding) == 2 and binding[0] == key
+                     and type(binding[1]) is str and binding[1] in candidates)
+            name = binding[1]
+            axis = self.keys.index(key)
+            votes = tuple(v for v in votes if v[axis] == name)
+            options //= len(candidates)
+            prior = next(k for k, v in witness.items() if v == key)
+            witness[prior], witness[name] = witness[name], witness[prior]
+            # The JS adapter forbids reassigning an exact shared header.
+            shared = {_key(k): k for k in witness.values()}
+            if any(shared.get(_key(k), v) != v for k, v in witness.items()):
+                raise AlignmentError("field-name-conflict")
+        winners = {v[2] for v in votes}
+        if None in winners:
+            raise AlignmentError("agreement-undefined")
+        if len(winners) != 1:
+            raise AlignmentError("agreement-disputed")
+        return Agreement(self.groups, options, len(self.votes), tuple(witness.items()), winners.pop())
+
+
 def unanimous(source_names, fields, rule, view, names):
-    """Return ephemeral evidence or abstain, without touching a browser."""
+    """Keep strict behavior for integrations without field advice."""
+    return choices(source_names, fields, rule, view, names).decide()
+
+
+def choices(source_names, fields, rule, view, names):
+    """Compute all relevant votes, including ties and empty selections."""
     rows = _table(view, names, minimum=2)
     _require(len(source_names) == len(names) and len(set(map(_key, source_names))) == len(names))
     before = {f["column"]: f["kind"] for f in fields}
@@ -101,21 +156,15 @@ def unanimous(source_names, fields, rule, view, names):
     # One rank column and at most one flag of a DIFFERENT type are read.
     # Every such pair can be extended to a full bijection by matching the
     # remaining fields within each type. Irrelevant permutations do no work.
-    winners = set()
+    votes = []
+    labels = tuple(rows)
     for flag in filters:
         pool = [i for i in range(len(rows)) if flag is None or values[flag][i] == where["value"]]
-        if not pool:
-            raise AlignmentError("agreement-undefined")
         for rank in ranks:
             best = pool
-            if rank is not None:
+            if rank is not None and pool:
                 optimum = (min if op == "min" else max)(values[rank][i] for i in pool)
                 best = [i for i in pool if values[rank][i] == optimum]
-            if len(best) != 1:
-                raise AlignmentError("agreement-undefined")
-            winners.add(best[0])
-    if len(winners) != 1:
-        raise AlignmentError("agreement-disputed")
-    return Agreement(tuple(groups), prod(factorial(len(old)) for _, old, _ in groups),
-                     len(ranks)*len(filters), tuple((k, representative[k]) for k in names),
-                     list(rows)[winners.pop()])
+            votes.append((rank, flag, labels[best[0]] if len(best) == 1 else None))
+    return Choices(tuple(groups), tuple((k, representative[k]) for k in names),
+                   (rule.get("key"), where["key"] if where else None), tuple(votes))

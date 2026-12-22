@@ -28,6 +28,8 @@ python3 tools/cue-choice/agreement_agent.py --ending half-tie --trace --capture 
 
 最高分对应的行取决于哪一列是评分。第一行的乙为 7 时，两列都支持第一行。乙为 4 时，乙列并列，返回 `agreement-undefined`。乙为 3 时，两列各选一行，返回 `agreement-disputed`。后两种情况都已进入路线页，未申请行审批或勾选，因此整单状态是 `inspect`。宿主检查现场后再决定如何继续，工具不会自行重试。
 
+默认出现分歧就停下。若单个字段足以解决分歧，可以另行启用[单字段询问](FIELD-ADVICE.md)。The optional [field advisor](FIELD-ADVICE.md) may clarify a single header before the decision.
+
 ## 什么时候可以用
 
 - 若能确认同名字段含义一致，用[默认模式](SITE-TRANSFER.md)。

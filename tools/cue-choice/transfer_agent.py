@@ -15,7 +15,7 @@ LINKS = {B: {"Carrier":"truck", "Packaging":"size", "Route":"trip"},
          C: {"Route":"map", "Packaging":"box", "Carrier":"vendor"}}
 
 
-async def alternate(ctx, template, ticket, *, change=None):
+async def alternate(ctx, template, ticket, *, change=None, named=False):
     page = await ctx.new_page()
     key = str(7001+ticket)
     start = template.replace("{id}", key)
@@ -39,7 +39,12 @@ async def alternate(ctx, template, ticket, *, change=None):
             cols.insert(0 if template == B else 2, "Cost")
         table = ""
         if current:
-            rows = list(reversed(fields(ticket, current)))
+            rows = list(reversed(fields(5 if ticket == 6 else ticket, current)))
+            if ticket == 6:
+                # Fresh copy for field reuse. The correct route and row both move.
+                rows = [(label.replace("-6-", "-7-"),
+                         25 if current == "Route" and label.endswith("-2") else score, flag)
+                        for label, score, flag in rows]
             body = ""
             for label, score, eligible in rows:
                 if change == "tie":
@@ -57,8 +62,9 @@ async def alternate(ctx, template, ticket, *, change=None):
             table = (f"<table><caption>{current}</caption><thead><tr>{head}</tr></thead>"
                      f"<tbody>{body}</tbody></table>")
             if dual:
+                metrics = ("Quote score", "Handling cost") if named else ("指标甲","指标乙")
                 for old,new in zip(("Option","Preview","Eligible","Score","Cost"),
-                                   ("方案","预览","可选","指标甲","指标乙"), strict=True):
+                                   ("方案","预览","可选",*metrics), strict=True):
                     table = table.replace(f"<th>{old}</th>",f"<th>{new}</th>")
             if change == "translated":
                 for old,new in zip(("Option","Preview","Eligible","Score"),
