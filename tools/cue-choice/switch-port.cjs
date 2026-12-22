@@ -90,7 +90,7 @@ async function main(resources){
     }catch{failPipe();}
     finally{reading=false;}
   }
-  const planning=kind=>['goal','rowChoose','rowApprove','sheetCapture','sheetOCR'].includes(kind);
+  const planning=kind=>['goal','sheetReady','rowChoose','rowApprove','sheetCapture','sheetOCR'].includes(kind);
   async function ask(kind,data){
     need(!failed&&waiting.size<2&&(!waiting.size||[...waiting.values()].every(
       item=>planning(kind)!==planning(item.kind))));
@@ -180,26 +180,47 @@ async function main(resources){
       await send(result);
       return;
     }
-    need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival','rows'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
+    need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival','rows','sheetArrival'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
     need(!m.reserved||(m.visit>visit&&['set','planned','rows'].includes(m.op)&&m.request.allowLocal===true));
     visit=m.visit;
     const control=m.reserved?new AbortController():undefined;
     reservation=control&&{visit,signal:control.signal};
     const prior=resources.ocr?.stats();
     let r;
-    if(m.op==='rows'){
-      need(shape(m.request,['task','reuseChoice','allowLocal','timeoutMs','dispatchWithinMs']));
-      const {task,...options}=m.request;
-      generation=task.revision;
-      if(c.sheet){
-        need(shape(task,['instruction','revision','on']));
+    if(m.op==='rows'||m.op==='sheetArrival'){
+      const queued=m.op==='sheetArrival';
+      need(shape(m.request,[queued?'maxFrames':'task','reuseChoice','allowLocal','timeoutMs','dispatchWithinMs']));
+      const {maxFrames,task:immediate,...options}=m.request;
+      let task=immediate;
+      if(queued){
+        need(c.sheet&&typeof options.allowLocal==='boolean'&&typeof options.reuseChoice==='boolean');
+        const start=performance.now();
+        const ready=ask('sheetReady',{}).catch(()=>null);
+        const observed=rows.beginVisit({maxFrames,readLayout:c.sheet.parallelViews&&options.allowLocal,
+          timeoutMs:Math.min(10000,options.timeoutMs)});
+        // A failed observation must not keep an absent producer alive.
+        task=await Promise.race([ready,observed.then(o=>['observed','empty'].includes(o.status)?ready:null)]);
+        options.timeoutMs-=Math.ceil(performance.now()-start);
+        options.dispatchWithinMs=Math.min(options.timeoutMs,options.dispatchWithinMs);
+        if(!task||options.dispatchWithinMs<1){
+          const leadIn=await rows.cancelVisit();
+          r={status:leadIn.status==='inspect'?'inspect':'handoff',leadIn,route:'none',
+            reason:leadIn.reason??(task?'dispatch-expired':'sheet-declined'),
+            pendingHost:!!leadIn.pendingHost,dispatched:false};
+        }
+      }
+      if(!r){
+        generation=task.revision;
         try{
-          r=await rows.run({...options,instruction:task.instruction,on:task.on});
+          if(c.sheet){
+            need(shape(task,['instruction','revision','on']));
+            r=await rows.run({...options,instruction:task.instruction,on:task.on});
+          }else r=await rows.run(m.request);
         }finally{
+          generation=undefined;
           firstFrame=undefined;
         }
-      }else r=await rows.run(m.request);
-      generation=undefined;
+      }
     }else if(m.op==='arrival'){
       need(shape(m.request,['maxFrames','earlyLayout','allowLocal','timeoutMs','dispatchWithinMs']));
       need(!m.request.earlyLayout||resources.ocr&&m.request.allowLocal===true);

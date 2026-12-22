@@ -6,6 +6,7 @@ from canvas_source import CanvasSource
 import json
 from pathlib import Path
 import subprocess
+from time import monotonic
 from playwright.async_api import async_playwright
 from reflexloop_switch import RowSource, ScreenSource, SwitchSession
 
@@ -116,7 +117,11 @@ class Preview:
                              row_source=source)
 
 
-async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False):
+async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False,
+                   observe=False, arrival_ms=0):
+    if (type(arrival_ms) is not int or not 0 <= arrival_ms <= 2000 or type(observe) is not bool
+            or (arrival_ms or observe) and not screen):
+        raise ValueError("observation requires screen mode and 0 to 2000 ms")
     if canvas_checks and not screen:
         raise ValueError("canvas checks require screen mode")
     pixels = pixels or screen
@@ -145,6 +150,7 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                     reader = await stack.enter_async_context(CanvasSource(
                         sheet, revision=lambda: owner.task["revision"]))
                 session = await stack.enter_async_context(owner.session(pixels, sheet, reuse_cells, reader))
+                visited = set()
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
                     if (await owner.read())["index"] != index:
                         owner.visit += 1
@@ -152,17 +158,44 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                     await page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}")
                     before = await owner.read()
                     names = [pair[0] for pair in assets["defaults"][index]]
-                    owner.task = dict(instruction=instruction, revision=revision, on=True)
+                    owner.task = None
+                    pending = dict(instruction=instruction, revision=revision, on=True)
                     cells = [[k, f"2026-01-{v:02d}"] for k, v in zip(names, days)]
                     if screen:
                         await sheet.evaluate(canvas["draw"], [["Service", "Date"], *cells])
                     else:
-                        owner.task["rows"] = [dict(text=k, values={"date": v}) for k, v in cells]
+                        pending["rows"] = [dict(text=k, values={"date": v}) for k, v in cells]
                     owner.approved = owner.observed = None
                     reads, choices, approvals = owner.reads, owner.choices, owner.approvals
                     if reader:
                         exports, rechecks = reader.exports, reader.rechecks
-                    result = await session.run_rows(reuse_choice=True, allow_local=True)
+                    # Same scheduled handoff in both modes, only for the first
+                    # B and C visits. No command is published during the gap.
+                    queued = screen and bool(visited) and index not in visited
+                    visited.add(index)
+                    delay = arrival_ms if queued else 0
+                    start = monotonic()
+                    published = None
+
+                    async def ready():
+                        nonlocal published
+                        remaining = start + delay/1000 - monotonic()
+                        if remaining > 0:
+                            await asyncio.sleep(remaining)
+                        owner.task = pending
+                        published = monotonic()
+                        return pending["revision"]
+
+                    if observe and queued:
+                        result = await session.run_rows_on_arrival(ready, reuse_choice=True, allow_local=True)
+                    else:
+                        await ready()
+                        result = await session.run_rows(reuse_choice=True, allow_local=True)
+                    end = monotonic()
+                    delivery = dict(observe=observe and queued, delayMs=delay,
+                                    totalMs=(end-start)*1000,
+                                    waitMs=None if published is None else (published-start)*1000,
+                                    responseMs=None if published is None else (end-published)*1000)
                     result["sourceExports"] = reader.exports-exports if reader else result.get("sourceCaptures", 0)
                     result["canvasRechecks"] = reader.rechecks-rechecks if reader else 0
                     after = await owner.read()
@@ -178,7 +211,7 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                               and all(r["on"] == (i == target or before["rows"][i]["on"])
                                       for i, r in enumerate(after["rows"])))
                     record = dict(step=revision, panel="ABC"[index], days=days, instruction=instruction,
-                                  label=owner.approved, observed=decoded, events=events, passed=passed, result=result,
+                                  delivery=delivery, label=owner.approved, observed=decoded, events=events, passed=passed, result=result,
                                   teacherChoices=owner.choices-choices, stateReads=owner.reads-reads)
                     reports.append(record)
                     if log:
@@ -195,8 +228,12 @@ if __name__ == "__main__":
     parser.add_argument("--screen", action="store_true", help="read a separate Canvas and switch labels with Apple Vision")
     parser.add_argument("--fresh-cells", action="store_true", help="always OCR the Canvas in --screen mode")
     parser.add_argument("--canvas-checks", action="store_true", help="exact renderer rechecks on the isolated source")
+    parser.add_argument("--observe", action="store_true", help="observe B and C while waiting for publication")
+    parser.add_argument("--arrival-ms", type=int, default=0, help="simulate source delay for B and C in both modes")
     parser.add_argument("--trace", action="store_true", help="JSON lines")
     args = parser.parse_args()
+    if not 0 <= args.arrival_ms <= 2000 or (args.observe or args.arrival_ms) and not args.screen:
+        parser.error("--observe and --arrival-ms require --screen and 0 to 2000 ms")
     if args.canvas_checks and not args.screen:
         parser.error("--canvas-checks requires --screen")
     if args.fresh_cells and not args.screen:
@@ -215,6 +252,9 @@ if __name__ == "__main__":
                 calls = result.get("macOCR", {}).get("completed", "-")
                 scan = {True: "yes", False: "no", None: "-"}.get(sheet.get("ocr"))
                 extra = f'      {matches:>5} {scan:>6} {calls:>6} {result.get("sourceCaptures", "-"):>6} {result["sourceExports"]:>5} {result["canvasRechecks"]:>5}'
+                d = item["delivery"]
+                response = d["responseMs"]
+                extra += f' {round(response) if response is not None else "-":>6} {d["totalMs"]:6.0f}'
             print(f'{item["step"]:2} {item["panel"]} {item["label"] or "-":<5} '
                   f'{choice.get("source","-"):6} {result.get("route","-"):6} '
                   f'{result["status"]:8} {choice.get("stage","-"):10} {len(item["events"])}{extra}')
@@ -222,6 +262,7 @@ if __name__ == "__main__":
     if not args.trace:
         print("Offline Chromium | scripted choice and state teachers")
         print(" # UI label choice switch effect   rule       clicks" +
-              ("  hits srcOCR dstOCR checks   PNG  live" if args.screen else ""))
+              ("  hits srcOCR dstOCR checks   PNG  live  reply  total" if args.screen else ""))
     asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells,
-                         canvas_checks=args.canvas_checks))
+                         canvas_checks=args.canvas_checks, observe=args.observe,
+                         arrival_ms=args.arrival_ms))

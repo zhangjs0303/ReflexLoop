@@ -1,6 +1,6 @@
 # 面板先到，任务后到 / Observe a panel before a request arrives
 
-[English](#english) · [双屏读取 / Two views](SCREEN-ROWS.md) · [开关操作 / Switch pilot](MUSCLE.md)
+[English](#english) · [Python 读表接入 / Python ScreenSource](PYTHON-SCREEN-ROWS.md) · [双屏读取 / Two views](SCREEN-ROWS.md) · [开关操作 / Switch pilot](MUSCLE.md)
 
 适用于这样的预览工具。目标面板已经显示，另一个进程还在生成任务。宿主可以利用这段空闲时间观察新面板。任务到达后，系统用新截图核对之前的观察，符合条件才补足剩余的稳定检查。若任务和面板一起出现，直接使用 [并行读取](SCREEN-ROWS.md#parallel) 即可。
 

@@ -299,10 +299,27 @@ class SwitchSession:
         return await self._request("rows", {"reuseChoice": reuse_choice, "allowLocal": allow_local,
                                    "timeoutMs": timeout_ms, "dispatchWithinMs": dispatch_ms})
 
+    async def run_rows_on_arrival(self, ready, *, reuse_choice=False, allow_local=False,
+                                  max_frames=12, timeout_ms=30000, dispatch_within_ms=None):
+        """Observe a new destination while awaiting a ScreenSource revision.
+
+        Awaitable ready() returns the published revision or None. The live
+        snapshot must match on delivery and through commit. Only the total
+        timeout includes the wait. No source reads or grants before delivery.
+        """
+        _need(type(self._rows) is ScreenSource and callable(ready)
+              and type(allow_local) is bool and type(reuse_choice) is bool
+              and type(max_frames) is int and 1 <= max_frames <= 24)
+        dispatch_ms = timeout_ms if dispatch_within_ms is None else dispatch_within_ms
+        return await self._request("sheetArrival", {"maxFrames": max_frames,
+                                   "reuseChoice": reuse_choice, "allowLocal": allow_local,
+                                   "timeoutMs": timeout_ms, "dispatchWithinMs": dispatch_ms}, ready)
+
     async def _request(self, operation, payload, decide=None, revision=None):
-        _need(operation in ("prepare", "set", "planned", "arrival", "rows"))
-        arrival = operation == "arrival"
-        choosing = operation == "rows"
+        _need(operation in ("prepare", "set", "planned", "arrival", "rows", "sheetArrival"))
+        queued = operation == "sheetArrival"
+        arrival = operation == "arrival" or queued
+        choosing = operation == "rows" or queued
         screen = choosing and type(self._rows) is ScreenSource
         planning = operation == "planned" or arrival or choosing
         preparing = operation == "prepare"
@@ -313,7 +330,7 @@ class SwitchSession:
               and 1 <= dispatch_ms <= timeout_ms <= 1800000)
         start = time.monotonic()
         self._busy = True
-        arrived = None
+        arrived = source = None
         fired = attempted = retire = False
         sheet_reads = sheet_transfers = 0
 
@@ -329,12 +346,13 @@ class SwitchSession:
             active = True
             hold = None
             current = None
-            decision = goal = None
+            producer = decision = goal = None
             epoch = payload.get("epoch")
             teacher_label = None
             sheet_png = None
             reviewed = False
-            if choosing:
+            task = selected_source = None
+            if choosing and not queued:
                 _need(self._authority() == self._owner)
                 task = payload["task"] = json.loads(source)
                 if task["revision"] <= self._row_revision:
@@ -363,7 +381,7 @@ class SwitchSession:
                 _need(type(current_visit) is int and current_visit == visit)
                 if hold is not None:
                     _need(self._lease() is hold and not hold._revoked and hold._visit == visit)
-                if choosing:
+                if choosing and source is not None:
                     _need(self._rows._read() == source)
                 now = time.monotonic()
                 _need((now - start) * 1000 < timeout_ms)
@@ -378,6 +396,29 @@ class SwitchSession:
                 guard(not fired)
                 _need(type(png) is bytes and 45 <= len(png) <= _MAX_PNG)
                 return png
+
+            async def receive_sheet(seq):
+                nonlocal source, task, arrived
+                reply = None
+                try:
+                    guard()
+                    published = await decide()
+                    if not active or self._dead:
+                        return
+                    if published is not None:
+                        arrived = time.monotonic()
+                        guard(True)
+                        _need(type(published) is int and self._row_revision < published < 2**53)
+                        source = self._rows._read()
+                        current_task = json.loads(source)
+                        _need(current_task["revision"] == published)
+                        guard(True)
+                        self._row_revision = published
+                        task = reply = current_task
+                except (Exception, asyncio.CancelledError):
+                    reply = None
+                if active and not self._dead:
+                    await self._send({"seq": seq, "answer": reply})
 
             async def choose_row(seq):
                 nonlocal teacher_label
@@ -458,6 +499,12 @@ class SwitchSession:
                     kind, data = msg["kind"], msg["data"]
                     if preparing:
                         _need(kind in ("capture", "recognize"))
+                    if kind == "sheetReady":
+                        _need(queued and producer is None and data == {})
+                        producer = asyncio.create_task(receive_sheet(self._serial))
+                        continue
+                    if queued and task is None:
+                        _need(kind == "capture")
                     if kind == "goal":
                         _need(planning and not choosing and decision is None and data == {})
                         decision = asyncio.create_task(plan(self._serial))
@@ -568,18 +615,20 @@ class SwitchSession:
                     await self._send({"seq": self._serial, "answer": answer})
             finally:
                 active = False
-                if decision is not None:
-                    if not decision.done():
-                        decision.cancel()
-                    decision.add_done_callback(lambda f: None if f.cancelled() else f.exception())
+                for callback in (producer, decision):
+                    if callback is not None:
+                        if not callback.done():
+                            callback.cancel()
+                        callback.add_done_callback(lambda f: None if f.cancelled() else f.exception())
 
         try:
             if choosing:
-                # Pin both ends before wait_for can schedule the transaction
-                # on a later event loop turn. The live guard rechecks both.
+                # Pin the visit now. A queued source is pinned on delivery,
+                # an immediate source before yielding to the event loop.
                 _need(self._authority() == self._owner)
                 submitted_visit = self._visit()
-                source = self._rows._read()
+                if not queued:
+                    source = self._rows._read()
             result = await asyncio.wait_for(process(), timeout_ms / 1000)
             if result["status"] == "inspect" or retire:
                 await self.close()

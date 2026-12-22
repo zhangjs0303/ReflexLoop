@@ -32,7 +32,7 @@ python3 tools/cue-choice/row_practice.py --screen --canvas-checks
 | PNG / live | 来源页面截图导出次数与浏览器内成功复查次数。对应 sourceExports 和 canvasRechecks。 |
 | result.sourceTransfers | Python 向 Node 发送完整来源 PNG 的次数。相同请求内每次重新读图，字节与首图相同才只发确认。 |
 | choice / switch | 选择目标名称和判断开关状态分别走哪条路径。 |
-| result.wallMs | 一次 Python 请求内的全部耗时。含两个进程间的通信和状态检查，不含切页、绘制和评分。 |
+| result.wallMs | 一次 Python 请求内的全部耗时。包括通信和状态检查。排队接口还计入等待发布，常规接口在发布后调用。比较两条路径请看 total。 |
 
 ## 接入
 
@@ -66,6 +66,38 @@ async with SwitchSession(
 - `reuse_cells` 只在请求通过后保存单元格的图像摘要和文字，同列最多复用完全相同的字形。缓存总计最多 256 项，失败后清空。选行与开关复用另行启用。切换指令保留最多八个组合的选行记录。
 - 实际输入前，宿主需独占两个界面并在最终位置和权限检查通过后同步调用 commit。截图不能排除两帧之间的瞬时变化。输入前遇到变化就停手，输入后不确定则独立核查，不自动重试。限可逆预览。
 
+## 面板已经显示，任务还没到
+
+例如你刚刚打开预览面板，上游仍在生成下一张表。可用 `run_rows_on_arrival` 利用这段间隔检查目标面板是否稳定。任务已经就绪时直接用 `run_rows`。不要人为推迟任务。
+
+```python
+# Inside an open SwitchSession with a ScreenSource and a new visit.
+async def ready():
+    publication = await owner.wait_for_sheet()
+    if publication is None:
+        return None
+    return publication.revision
+
+result = await session.run_rows_on_arrival(
+    ready, reuse_choice=True, allow_local=True,
+    max_frames=12, timeout_ms=30000, dispatch_within_ms=15000,
+)
+```
+
+1. 新面板完成授权后由宿主增加 visit。该方法每次访问只能用一次。等待期间仅观察目标面板，最多 1–24 帧。启用 parallel_views 和 allow_local 后可提前用本地 OCR 读布局。此时不会读来源表、调用选择教师或申请点击。
+2. 上游提交完整画面和指令后，ready 返回当前整数 revision。宿主的同步 snapshot 必须给出同一版本。无任务时返回 None。重复版本、变更或过期都不发出新点击。回调必须能被取消，不要在回调中执行输入。
+3. 请求到达后重新取目标图。先前观察和当前图一致才有机会复用。采样断开超过 250 毫秒会舍弃旧观察，重新满足稳定窗口。来源图仍要完整复查。任务发布前的观察不能直接授权。
+4. timeout_ms 包含全部等待。dispatch_within_ms 从 ready 返回起算，包括尚未完成的截图和 OCR。失败后检查 status、closed 和 pendingHost。对于 inspect，先独立确认效果，禁止自动重试。
+
+复用已有 [JavaScript 示例](VISIT.md) 的模拟延迟。在首次进入 B 和 C 时分别延迟 350 毫秒发布指令。两边的表格均已绘好，发布前不允许读表。去掉两条命令中的 `--arrival-ms 350` 可检查立即到达的开销。加 `--trace` 获取明细。
+
+```sh
+python3 tools/cue-choice/row_practice.py --screen --arrival-ms 350
+python3 tools/cue-choice/row_practice.py --screen --arrival-ms 350 --observe
+```
+
+输出 reply 是发布到完成的毫秒数，total 从模拟等待开始计到完成。两者均不含建页、切页、绘制和外部评分。JSON 的 delivery.waitMs、responseMs、totalMs 对应实际等待、响应和合计。result.watch.earlierSamples / liveSamples 只统计稳定性检查采用的提前帧和实时帧，权限核验和读回还需要另外取图。
+
 ## 可选的画布复查
 
 例如第 6 步要打开 Mail。普通读图器每次检查都从浏览器导出一张截图。使用 [CanvasSource](canvas_source.py) 时，首次仍截整页图，并将它解码后与画布的全部像素核对。接下来每次都读取当前画布，逐点对照首图，完全一致才返回原图。下一条请求重新截整页。不会读取绘图指令、文本或业务记录。
@@ -95,6 +127,14 @@ At step 8 the cells move but all glyphs are familiar. OCR can be skipped while t
 Use the Python example with an exclusive, reversible host. The synchronous snapshot returns only instruction, on and revision. Increment revision on every submission and every change. Awaitable capture returns a PNG for the table, while destination capture returns PNG bytes and a version. The planner and independent approval callbacks receive the decoded table with the visible column names. Supply a flat, well-separated grid with one line per cell and exact headers. The first column must match all destination labels. Other columns accept Booleans, safe integers or ISO dates. A confidence threshold cannot guarantee correct OCR.
 
 A local async recognize callback may replace the source Mac reader. Concurrent views are opt-in and require separate authorization and a built-in Mac reader on the destination. Accepted cells can contribute up to 256 exact same-column glyph records per session. Failures clear cell reuse. Up to eight task identities retain separate choice histories. Keep source and destination stable through the synchronous final commit. Stop on drift, inspect uncertain effects separately and never auto-retry.
+
+### Observe a new destination while waiting for a sheet
+
+Use the Python ready callback above only on a newly authorized visit with ScreenSource. Increment visit first. Publish the complete source and intent before returning the current integer revision. It must match the live snapshot and exceed the last consumed revision. Return None to decline. The callback must support cancellation and must never dispatch input. Use run_rows for an available request or a continuing visit.
+
+Up to max_frames destination samples can be collected before publication. With parallel_views and allow_local enabled, local layout recognition may run as well. No source access, teacher selection or input grant occurs during this wait. A fresh destination sample must match after publication. Gaps over 250 ms invalidate earlier samples. The host still protects both views through commit. timeout_ms includes waiting. dispatch_within_ms starts when ready returns and includes outstanding work. Stop on handoff or a closed session. Inspect uncertain effects independently before proceeding.
+
+Run the two arrival commands above with the same simulated delay for the first B and C visits. Remove the delay from both commands to check immediate publication. Compare total from the start of the simulated wait and reply from actual publication, in milliseconds. Both exclude setup, navigation, painting and external scoring. In the trace use delivery.waitMs, responseMs and totalMs. Request wallMs includes the wait only for the queued interface. watch.earlierSamples and liveSamples count stability samples only. Never add delay to a real workflow.
 
 ### Optional Canvas rechecks
 
