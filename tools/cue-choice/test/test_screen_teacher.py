@@ -212,5 +212,80 @@ class ScreensTeacher(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r[1] for r in self.records],[c["hash"] for c in self.calls()])
 
 
+    @unittest.skipUnless(sys.platform=="darwin" and importlib.util.find_spec("playwright"),
+                         "Apple Vision and headless Chromium")
+    async def test_matched_asks_use_same_images_and_authorizations(self):
+        from row_practice import practice
+        from compare_rows import compare
+        from copy import deepcopy
+        script=[("API",False),("API",True),("VPN",False),("DNS",False),("TLS",True),
+                ("Mail",False),("Gray",False),("Blue",False),("Mint",False),("Chat",False)]
+        traces=[]
+        for direct in (True,False):
+            self.replies=[]
+            for step,(label,before) in enumerate(script,1):
+                if direct or step in (1,2,3,4,5,8):
+                    self.replies.append(select(label))
+                if direct or step<=4:
+                    self.replies.extend([state(label,before),state(label,True)])
+            teacher=self.teacher(30)
+            rows=await practice(screen=True,deepseek=teacher,node=NODE,always_ask=direct)
+            self.assertEqual(teacher.grants,30 if direct else 14)
+            traces.append(rows)
+        summary=compare(*traces)
+        self.assertEqual(summary["alwaysAsk"]["teacherChoices"],10)
+        self.assertEqual(summary["alwaysAsk"]["stateReads"],20)
+        self.assertEqual(summary["reuse"]["noTeacher"],[6,7,9,10])
+        self.assertFalse(summary["liveInferenceVerified"])
+        self.assertEqual(len(self.calls()),44)
+        # The first four steps use three requests each. After that only
+        # step 5 and step 8 request the row label. Match even the outbound
+        # normalized image and the exact CLI instruction at shared calls.
+        shared = [*range(12),12,21]
+        self.assertEqual([self.records[i] for i in shared],self.records[30:])
+        prompts = [c["prompt"] for c in self.calls()]
+        self.assertEqual([prompts[i] for i in shared],prompts[30:])
+        self.assertEqual([r[1] for r in self.records],[c["hash"] for c in self.calls()])
+        for key in ("instruction","label","grant"):
+            with self.subTest(shared_error=key):
+                left,right=deepcopy(traces)
+                for trace in (left,right):
+                    if key=="instruction":
+                        trace[7][key]=trace[6][key]
+                    elif key=="label":
+                        trace[7][key]=trace[7]["events"][0]["text"]="Gray"
+                    else:
+                        trace[7]["actionChecks"][1]="0"*64
+                with self.assertRaises(ValueError):
+                    compare(left,right)
+        for key in ("source","before","dispatch","after","events","actionChecks","harness","mode","missing"):
+            with self.subTest(key=key):
+                left,right=deepcopy(traces)
+                if key=="missing":
+                    left.pop()
+                elif key=="events":
+                    right[5]["events"][0]["x"]+=1
+                elif key=="actionChecks":
+                    right[5]["actionChecks"][0]="0"*64
+                elif key=="mode":
+                    right[5]["settings"]["reuseParts"]=True
+                elif key=="harness":
+                    left[5]["result"]["harness"].pop()
+                else:
+                    right[5]["frames"][key]="0"*64
+                with self.assertRaises(ValueError):
+                    compare(left,right)
+
+    async def test_reject_conflicting_control_flags_before_reading_task(self):
+        h,t=self.host,self.sheet
+        async with h.session(row_source=t.source(),always_ask=True,node=NODE) as session:
+            for opts in (dict(allow_local=True),dict(reuse_choice=True)):
+                with self.assertRaises(ValueError):
+                    await session.run_rows(**opts)
+            self.assertEqual((t.captures,h.clicks),(0,[]))
+        with self.assertRaises(ValueError):
+            h.session(always_ask=True)
+
+
 if __name__ == "__main__":
     unittest.main()

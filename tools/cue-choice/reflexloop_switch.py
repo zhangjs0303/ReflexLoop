@@ -163,6 +163,8 @@ class SwitchSession:
     read_state(png_bytes, text) -> {op, text, on} or {op: "stop"}
     deepseek=DeepSeekScreens replaces both choose and read_state. Only
     run_rows and run_rows_on_arrival can use that explicit image teacher.
+    always_ask=True shares layout transfer but requires teacher choices and
+    state reads on every sheet request. Keep both local flags off.
     permit(request_dict) -> a grant or denial
     act(before, point, commit) -> (new_png_bytes, new_version)
     act must call commit() synchronously exactly once, after a final
@@ -171,7 +173,7 @@ class SwitchSession:
 
     def __init__(self, *, authority, visit, capture, recognize=None, mac_ocr=None, read_state=None, deepseek=None,
                  permit, act, exclusive_reversible=False, edge_tolerance=False, return_lease=None,
-                 learn_from_peers=False, pixel_labels=False, memory=None, row_source=None, node="node"):
+                 learn_from_peers=False, pixel_labels=False, memory=None, row_source=None, node="node", always_ask=False):
         _need(exclusive_reversible is True and type(edge_tolerance) is bool
               and type(learn_from_peers) is bool and type(pixel_labels) is bool)
         if mac_ocr is None:
@@ -186,6 +188,8 @@ class SwitchSession:
                   and row_source._choose is None and read_state is None)
         else:
             _need(callable(read_state) and (row_source is None or callable(row_source._choose)))
+        _need(type(always_ask) is bool and (not always_ask or type(row_source) is ScreenSource))
+        self._always_ask = always_ask
         self._teacher = deepseek
         self._rows = row_source
         self._row_revision = -1
@@ -199,6 +203,8 @@ class SwitchSession:
         self._act = act
         self._init = {"op": "open", "edgeTolerance": edge_tolerance,
                       "learnFromPeers": learn_from_peers, "pixelLabels": pixel_labels}
+        if always_ask:
+            self._init["alwaysAsk"] = True
         if deepseek is not None:
             self._init.update(deepseek=True, allowUpload=True)
         if mac_ocr is not None:
@@ -366,6 +372,8 @@ class SwitchSession:
         _need(self._p is not None and not self._busy and not self._dead)
         _need(type(timeout_ms) is int and type(dispatch_ms) is int
               and 1 <= dispatch_ms <= timeout_ms <= 1800000)
+        if self._always_ask:
+            _need(screen and payload["reuseChoice"] is False and payload["allowLocal"] is False)
         teacher = self._teacher
         uploads = []
         if teacher:
@@ -512,7 +520,7 @@ class SwitchSession:
                 await self._send({"seq": seq, "answer": reply})
 
             guard(True)
-            if not arrival and new_visit and self._lease is not None and payload.get("allowLocal") is True:
+            if not arrival and new_visit and self._lease is not None and (self._always_ask or payload.get("allowLocal") is True):
                 hold = self._lease()
                 if hold is not None:
                     _need(type(hold) is PanelReservation)

@@ -107,6 +107,10 @@ async function main(resources){
     need(!c.sheet.parallelViews||c.macOCR);
     keys.push('sheet');
   }
+  if(Object.hasOwn(c,'alwaysAsk')){
+    need(c.alwaysAsk===true&&c.sheet);
+    keys.push('alwaysAsk');
+  }
   if(Object.hasOwn(c,'deepseek')){
     need(c.deepseek===true&&c.allowUpload===true&&c.sheet);
     keys.push('deepseek','allowUpload');
@@ -147,7 +151,7 @@ async function main(resources){
   // This signal mirrors the lifetime of one pipe operation only. Python
   // owns the real reservation and checks it on every callback and commit.
   let reservation;
-  const pilot=createSwitchPilot({host,pairedMarks:true,watchVisit:()=>visit,returnLease:()=>reservation,
+  const pilot=createSwitchPilot({host,pairedMarks:true,alwaysAsk:c.alwaysAsk,watchVisit:()=>visit,returnLease:()=>reservation,
     edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,memory:c.memory,
     recognize,
     readState:teacher?teacher.state:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
@@ -193,7 +197,9 @@ async function main(resources){
       return;
     }
     need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival','rows','sheetArrival'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
-    need(!m.reserved||(m.visit>visit&&['set','planned','rows'].includes(m.op)&&m.request.allowLocal===true));
+    need(!m.reserved||(m.visit>visit&&['set','planned','rows'].includes(m.op)&&(m.request.allowLocal===true||c.alwaysAsk)));
+    if(c.alwaysAsk)need(['rows','sheetArrival'].includes(m.op)&&
+      m.request.reuseChoice===false&&m.request.allowLocal===false);
     if(teacher){
       need(['rows','sheetArrival'].includes(m.op));
       teacher.reset();
@@ -212,7 +218,7 @@ async function main(resources){
         need(c.sheet&&typeof options.allowLocal==='boolean'&&typeof options.reuseChoice==='boolean');
         const start=performance.now();
         const ready=ask('sheetReady',{}).catch(()=>null);
-        const observed=rows.beginVisit({maxFrames,readLayout:c.sheet.parallelViews&&options.allowLocal,
+        const observed=rows.beginVisit({maxFrames,readLayout:c.sheet.parallelViews&&(options.allowLocal||!!c.alwaysAsk),
           timeoutMs:Math.min(10000,options.timeoutMs)});
         // A failed observation must not keep an absent producer alive.
         task=await Promise.race([ready,observed.then(o=>['observed','empty'].includes(o.status)?ready:null)]);
@@ -256,6 +262,10 @@ async function main(resources){
     if(prior){
       const now=resources.ocr.stats();
       info.macOCR={completed:now.completed-prior.completed,starts:now.starts-prior.starts};
+    }
+    if(c.alwaysAsk){
+      need(r.route!=='local'&&r.choice?.source!=='local');
+      info.alwaysAsk=true;
     }
     if(teacher)info.harness=teacher.trace();
     const retire=failed||waiting.size>0||r.pendingHost||r.status==='inspect';

@@ -5,6 +5,7 @@ from contextlib import AsyncExitStack
 from canvas_source import CanvasSource
 from panel_owner import PanelOwner
 import json
+from hashlib import sha256
 from pathlib import Path
 import subprocess
 from time import monotonic
@@ -39,6 +40,8 @@ class Preview:
         for event in ("close", "crash", "framenavigated", "popup"):
             page.on(event, lambda *_: self.panel.invalidate())
         self.captures = self.grants = 0
+        self.frames = {}
+        self.action_checks = []
         self.task = self.observed = None
         self.choices = self.approvals = self.reads = 0
         self.approved = None
@@ -68,6 +71,9 @@ class Preview:
         before = await self.read()
         png = await self.page.screenshot(type="png", scale="css", caret="initial")
         require(before == await self.read(), "unstable frame")
+        digest = sha256(png).hexdigest()
+        self.frames.setdefault("before", digest)
+        self.frames["after"] = digest
         return png, before["version"]
 
     async def recognize(self, _png):
@@ -114,29 +120,35 @@ class Preview:
         reply = dict(allowed=ok, uniformPolarity=True, verifiedMarks=ok, sameMarkFamily=ok)
         if grant.get("operation") == "observe":
             reply["allowObservation"] = ok
+        else:
+            signature = json.dumps(grant, sort_keys=True, separators=(",", ":")).encode()
+            self.action_checks.append(sha256(signature).hexdigest())
         return reply
 
     async def act(self, before, point, commit):
         require(before == await self.capture(), "surface changed")
+        self.frames["dispatch"] = sha256(before[0]).hexdigest()
         commit()
         await self.page.mouse.click(*point)
         return await self.capture()
 
-    def session(self, pixels, sheet=None, reuse_cells=True, reader=None, reuse_parts=False, *, deepseek=None, node="node"):
+    def session(self, pixels, sheet=None, reuse_cells=True, reader=None, reuse_parts=False, *, deepseek=None, node="node", always_ask=False):
         callbacks = dict(snapshot=lambda: self.task, choose=self.choose if deepseek is None else None, approve=self.approve)
         if sheet is None:
             source = RowSource(**callbacks)
         else:
             async def capture_sheet():
-                return await sheet.screenshot(type="png", scale="css", caret="initial")
-            source = ScreenSource(**callbacks, capture=reader.capture if reader else capture_sheet, columns=["Service", "Date"],
+                png = await reader.capture() if reader else await sheet.screenshot(type="png", scale="css", caret="initial")
+                self.frames.setdefault("source", sha256(png).hexdigest())
+                return png
+            source = ScreenSource(**callbacks, capture=capture_sheet, columns=["Service", "Date"],
                                   mac_ocr="en-US", reuse_cells=reuse_cells, parallel_views=True, reuse_parts=reuse_parts)
         return SwitchSession(authority=lambda: "isolated-offline-preview", visit=self.panel.visit,
                              return_lease=self.panel.reservation,
                              capture=self.capture, act=self.act, permit=self.permit,
                              exclusive_reversible=True, learn_from_peers=True, edge_tolerance=True,
                              read_state=self.read_state if deepseek is None else None, deepseek=deepseek,
-                             node=node, pixel_labels=pixels,
+                             node=node, pixel_labels=pixels, always_ask=always_ask,
                              mac_ocr="en-US" if pixels else None,
                              recognize=None if pixels else self.recognize,
                              row_source=source)
@@ -144,7 +156,9 @@ class Preview:
 
 async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False,
                    observe=False, arrival_ms=0, reuse_parts=False, locked_returns=False,
-                   deepseek=None, node="node"):
+                   deepseek=None, node="node", always_ask=False):
+    if always_ask and not screen:
+        raise ValueError("always_ask requires screen mode")
     if deepseek is not None and not screen:
         raise ValueError("screen mode required for the optional image teacher")
     if reuse_parts and (not screen or not reuse_cells):
@@ -180,7 +194,7 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                     reader = await stack.enter_async_context(CanvasSource(
                         sheet, revision=lambda: owner.task["revision"]))
                 session = await stack.enter_async_context(owner.session(
-                    pixels, sheet, reuse_cells, reader, reuse_parts, deepseek=deepseek, node=node))
+                    pixels, sheet, reuse_cells, reader, reuse_parts, deepseek=deepseek, node=node, always_ask=always_ask))
                 visited = set()
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
                     including_nav = monotonic()
@@ -199,6 +213,8 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                         pending["rows"] = [dict(text=k, values={"date": v}) for k, v in cells]
                     owner.approved = owner.observed = None
                     reads, choices, approvals = owner.reads, owner.choices, owner.approvals
+                    owner.frames = {}
+                    owner.action_checks = []
                     captures, grants = owner.captures, owner.grants
                     if reader:
                         exports, rechecks = reader.exports, reader.rechecks
@@ -219,7 +235,7 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                         published = monotonic()
                         return pending["revision"]
 
-                    run = dict(reuse_choice=True, allow_local=True)
+                    run = dict(reuse_choice=not always_ask, allow_local=not always_ask)
                     if deepseek is not None:
                         run.update(timeout_ms=240000, dispatch_within_ms=155000)
                     if observe and queued:
@@ -248,7 +264,13 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                               and all(e["trusted"] and e["text"] == names[target] for e in events)
                               and all(r["on"] == (i == target or before["rows"][i]["on"])
                                       for i, r in enumerate(after["rows"])))
-                    record = dict(step=revision, panel="ABC"[index], days=days, instruction=instruction,
+                    settings = dict(screen=screen, reuseCells=reuse_cells, reuseParts=reuse_parts,
+                                    canvasChecks=canvas_checks, observe=observe, arrivalMs=arrival_ms,
+                                    lockedReturns=locked_returns,
+                                    teacher="scripted" if deepseek is None else "harness-interface")
+                    record = dict(alwaysAsk=always_ask, frames=owner.frames.copy(), settings=settings,
+                                  actionChecks=owner.action_checks.copy(), step=revision,
+                                  panel="ABC"[index], days=days, instruction=instruction,
                                   delivery=delivery, label=owner.approved, observed=decoded, events=events, passed=passed, result=result,
                                   teacherChoices=owner.choices-choices, stateReads=owner.reads-reads)
                     if deepseek is not None:
@@ -275,12 +297,15 @@ if __name__ == "__main__":
     parser.add_argument("--arrival-ms", type=int, default=0, help="simulate source delay for B and C in both modes")
     parser.add_argument("--reuse-parts", action="store_true", help="compose exact numeric strips after shadow checks")
     parser.add_argument("--locked-returns", action="store_true", help="reserve rendered visits on this isolated preview")
+    parser.add_argument("--always-ask", action="store_true", help="shared locator with teacher-only row and state decisions")
     parser.add_argument("--trace", action="store_true", help="JSON lines")
     args = parser.parse_args()
     if not 0 <= args.arrival_ms <= 2000 or (args.observe or args.arrival_ms) and not args.screen:
         parser.error("--observe and --arrival-ms require --screen and 0 to 2000 ms")
     if args.reuse_parts and (not args.screen or args.fresh_cells):
         parser.error("--reuse-parts requires --screen and cell reuse")
+    if args.always_ask and not args.screen:
+        parser.error("--always-ask requires --screen")
     if args.canvas_checks and not args.screen:
         parser.error("--canvas-checks requires --screen")
     if args.fresh_cells and not args.screen:
@@ -320,4 +345,4 @@ if __name__ == "__main__":
     asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells,
                          canvas_checks=args.canvas_checks, observe=args.observe,
                          arrival_ms=args.arrival_ms, reuse_parts=args.reuse_parts,
-                         locked_returns=args.locked_returns))
+                         locked_returns=args.locked_returns, always_ask=args.always_ask))

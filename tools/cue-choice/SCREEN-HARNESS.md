@@ -1,6 +1,6 @@
 # Python 双屏视觉教师 / DeepSeek Harness for two views
 
-[English](#english) · [双屏接口](PYTHON-SCREEN-ROWS.md) · [外发控制](reflexloop_switch.py) · [离线协议测试](test/test_screen_teacher.py)
+[English](#english) · [同屏核对 / Matched traces](MATCHED-ROWS.md) · [双屏接口](PYTHON-SCREEN-ROWS.md) · [外发控制](reflexloop_switch.py) · [离线协议测试](test/test_screen_teacher.py)
 
 一张图是只读表格，另一张是可撤销的预览开关。新任务需要选行时，模型看表格图和指令，回答第一列的完整名称。需要判断开关时，另一个独立会话看面板图和一个名称，回答当前开关状态。模型没有鼠标权限。Python 宿主独立核准整张控件清单、点击位置、实际输入和效果。
 

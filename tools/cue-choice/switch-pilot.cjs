@@ -49,8 +49,8 @@ const apart=(a,b)=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.
 const separate=(rows,area)=>!area||rows.every(r=>apart(r,area)&&apart(r.label,area));
 const controls=rows=>Object.freeze(rows.map(({x,y,width,height,text})=>Object.freeze({text,x,y,width,height})));
 function createSwitchPilot(options){
-  const config=fields(options,['host','decide','review','recognize','permit','readState','pairedMarks','surfaceKey','watchVisit','returnLease','edgeTolerance','learnFromPeers','memory'],'invalid-switch-pilot');
-  const {host,decide,review,recognize,permit,readState,pairedMarks=false,surfaceKey,watchVisit,returnLease,edgeTolerance=false,learnFromPeers=false,memory}=config;
+  const config=fields(options,['host','decide','review','recognize','permit','readState','pairedMarks','surfaceKey','watchVisit','returnLease','edgeTolerance','learnFromPeers','memory','alwaysAsk'],'invalid-switch-pilot');
+  const {host,decide,review,recognize,permit,readState,pairedMarks=false,surfaceKey,watchVisit,returnLease,edgeTolerance=false,learnFromPeers=false,memory,alwaysAsk=false}=config;
   need(typeof learnFromPeers==='boolean'&&(!learnFromPeers||pairedMarks===true),'invalid-switch-pilot');
   need(typeof edgeTolerance==='boolean'&&(!edgeTolerance||pairedMarks===true),'invalid-switch-pilot');
   const observing=Object.hasOwn(config,'readState');
@@ -59,6 +59,9 @@ function createSwitchPilot(options){
   function marksEnabled(){
     return pairedMarks&&surfaceKey===undefined&&!isProxy(watchVisit)&&typeof watchVisit==='function';
   }
+  // Owner-only matched control. Share the visual locator and vetoes,
+  // including transfer to a new layout, but never act on a local state.
+  need(typeof alwaysAsk==='boolean'&&(!alwaysAsk||marksEnabled()&&observing),'invalid-switch-pilot');
   const panels=watchVisit?require('./watch-panels.cjs').createPanelWatch():null;
   need(returnLease===undefined||panels&&typeof returnLease==='function'&&!isProxy(returnLease),'invalid-return-lease');
   // Only the owner can attest that a reversible surface has finished
@@ -237,6 +240,8 @@ function createSwitchPilot(options){
     // Both modes require the same activated, authorized pixel locator.
     need(transferMode===undefined||marks&&observing&&allowLocal&&
       (transferMode==='teacher'||transferMode==='local'),'invalid-transfer-mode');
+    need(!alwaysAsk||transferMode===undefined,'invalid-transfer-mode');
+    const allowLayout=allowLocal||alwaysAsk;
     const forceTeacher=transferMode==='teacher';
     need(!closed&&(preparing||plan||typeof on==='boolean')&&typeof allowLocal==='boolean'&&
       Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=1800000&&
@@ -303,7 +308,7 @@ function createSwitchPilot(options){
           if(!plan.overlap)({text,on}=await planner.receive());
           guard();planner.startScan();
         }
-        if(returnLease&&active&&allowLocal&&!transferMode&&!lead&&!prior&&!suspended&&
+        if(returnLease&&active&&allowLayout&&!transferMode&&!lead&&!prior&&!suspended&&
             !preparing&&acceptedVisit!==undefined&&visit>acceptedVisit){
           lease=readLease(visit);
           if(lease){
@@ -338,7 +343,7 @@ function createSwitchPilot(options){
             let work,started,ended;
             const launch=usingLead=>{
               if(usingLead&&lead?.bind)return;
-              if(!plan?.earlyLayout||!active||!allowLocal||suspended||visit<=acceptedVisit)return;
+              if(!plan?.earlyLayout||!active||!allowLayout||suspended||visit<=acceptedVisit)return;
               guard();
               started=performance.now();speculativeStartMs=started-job.start;
               job.signal.addEventListener('abort',cancel,{once:true});
@@ -348,7 +353,7 @@ function createSwitchPilot(options){
             };
             try{
               receipt=await panels.route({before,acquired,visit,locked:!!lease,guard,signal:job.signal,resume:suspended,
-                lead,onNovel:plan?.earlyLayout&&active&&allowLocal?launch:undefined,waited:ms=>{waitMs+=ms;},
+                lead,onNovel:plan?.earlyLayout&&active&&allowLayout?launch:undefined,waited:ms=>{waitMs+=ms;},
                 read:async()=>{const frame=await capture();guard();same(frame,before);},
                 diagnose:info=>{watch=Object.freeze(info);}});
               guard();
@@ -371,7 +376,7 @@ function createSwitchPilot(options){
           }
           guard();
           surface='watch-'+receipt.id;
-          if(lead?.bind&&watch?.earlierSamples&&watch.mode==='observe'&&active&&plan.earlyLayout&&allowLocal){
+          if(lead?.bind&&watch?.earlierSamples&&watch.mode==='observe'&&active&&plan.earlyLayout&&allowLayout){
             speculative=lead.bind(surface);
             watch=Object.freeze({...watch,earlierLayout:true});
           }
@@ -391,7 +396,7 @@ function createSwitchPilot(options){
         let target,inventory,local=false,reached=false,observed,firstPanel,scan;
         if(model){
           const layoutStart=performance.now();layoutStartMs=layoutStart-job.start;
-          scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:speculative??prior?.token,canTransfer:restoring||active&&allowLocal});
+          scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:speculative??prior?.token,canTransfer:restoring||active&&allowLayout});
           layoutMs=performance.now()-layoutStart;
           guard();
         }
@@ -451,7 +456,7 @@ function createSwitchPilot(options){
           inventory=controls(scan.rows);
           need(separate(scan.rows,host.cosmetic),'switch-decoration-overlap');
           if(!forceTeacher)reached=(target.state==='B'?stateB:!stateB)===on;
-          local=active&&allowLocal&&!forceTeacher;
+          local=active&&allowLocal&&!forceTeacher&&!alwaysAsk;
         }
         if(local){
           route='local';
@@ -572,7 +577,7 @@ function createSwitchPilot(options){
         if(plan?.checkSource&&!pairedReview)await recheckSource();
         const confirm=await capture();
         guard();same(response,after);same(confirm,after);
-        if(!local&&!transferMode){
+        if(!local&&!transferMode&&!(active&&alwaysAsk)){
           if(model){
             if(restoring){
               // This path follows an actual, teacher-reviewed transition
@@ -641,9 +646,9 @@ function createSwitchPilot(options){
   return Object.freeze({run,observeVisit,prepare,runPlanned,saveAndClose,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
 }
 function createHarnessSwitchPilot(options){
-  const {host,recognize,permit,allowScreenshots,pairedMarks,surfaceKey,watchVisit,returnLease,edgeTolerance,learnFromPeers,memory}=fields(options,
-    ['host','recognize','permit','allowScreenshots','pairedMarks','surfaceKey','watchVisit','returnLease','edgeTolerance','learnFromPeers','memory'],'invalid-switch-pilot');
+  const {host,recognize,permit,allowScreenshots,pairedMarks,surfaceKey,watchVisit,returnLease,edgeTolerance,learnFromPeers,memory,alwaysAsk}=fields(options,
+    ['host','recognize','permit','allowScreenshots','pairedMarks','surfaceKey','watchVisit','returnLease','edgeTolerance','learnFromPeers','memory','alwaysAsk'],'invalid-switch-pilot');
   const {createSwitchReader}=require('./sdk.cjs');
-  return createSwitchPilot({host,recognize,permit,pairedMarks,surfaceKey,watchVisit,returnLease,edgeTolerance,learnFromPeers,memory,readState:createSwitchReader({allowScreenshots})});
+  return createSwitchPilot({host,recognize,permit,pairedMarks,surfaceKey,watchVisit,returnLease,edgeTolerance,learnFromPeers,memory,alwaysAsk,readState:createSwitchReader({allowScreenshots})});
 }
 module.exports={createSwitchPilot,createHarnessSwitchPilot};
