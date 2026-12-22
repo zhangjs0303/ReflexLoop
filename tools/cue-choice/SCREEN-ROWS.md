@@ -18,6 +18,34 @@ node tools/cue-choice/row-practice.cjs --screen
 
 `source OCR` 表示这次整表识字，`source cache` 表示每个文字块都命中。分数的分子是已知块数量，分母含表头。标记只描述来源表，目标面板独立定位。只要有一个陌生块就重读整表，并与已知块交叉检查。已知块的像素摘要绑定列、表头或正文身份、尺寸、底色与完整文字区域，允许换行。只有接受的请求才会把新块记在内存中。每个读取器最多保留 256 项，关闭清空。复用识字结果不能纠正第一次误读。
 
+<a id="parallel"></a>
+
+## 等画面稳定时，能先识字吗？
+
+```sh
+node tools/cue-choice/row-practice.cjs --parallel
+node tools/cue-choice/row-practice.cjs --parallel --trace
+```
+
+`--screen` 按顺序读两屏，`--parallel` 让来源表识别和目标面板观察同时开始。两条命令都能在末尾加 `--trace` 输出八次合成请求的 JSON。它包含示例输入、验收结果、调用次数和时间，便于逐步复查。
+
+接入时在下面的 `createScreenRows` 参数中加入 `parallelViews: true`，默认关闭。它允许在决定目标前读取两屏。只应在已授权、可独立读取的两块区域上启用。目标 pilot 需配置本地截图识字器，来源和目标需能同时工作，不能共用同一个单请求 OCR 进程。
+
+在学会开关后，宿主报告进入新面板，Watch 发现陌生截图，就可以先让本机 OCR 找候选名称。此时没有确认页面身份，也没有增加训练证据。Watch 仍要拿到至少四次一致的观察，跨度至少 300 毫秒。只要一帧改变，临时结果就作废。超时、目标变更和撤权仍会阻止输入。来源核对、完整名称集合检查、权限与结果检查都保留。两屏不共享权限。
+
+读日志时先看整个请求的 `wallMs`，再看以下时间。它们可能重叠，不能直接相加。
+
+| 字段 | 毫秒含义 |
+|---|---|
+| `sheet.sourceStartMs` 到 `sheet.initialMs` | 来源首次截取、解析、复查的开始与结束，均相对本次调用 |
+| `sheet.sourceCaptureMs` | 来源所有截图耗时之和，含派发前与回读时的复查 |
+| `timing.watchMs` 与 `timing.waitMs` | 目标稳定检查总时长和其中等待下一帧的时间 |
+| `timing.speculativeMs` 与 `timing.layoutOverlapMs` | 提前定位总时长和其中与稳定检查重合的时长 |
+| `timing.layoutMs` 与 `timing.captureMs` | 稳定后读取布局的耗时，以及整次 pilot 调用中显式请求截图的累计耗时 |
+| `sourceOCR` 与 `destinationOCR` | 示例内分别累计的两端 OCR 调用，首次启动也计入 |
+
+`timing` 下的起点以及 `dispatch.committedMs` 以目标 pilot 为原点。图上对齐到整次调用时可加上 `sheet.pilotOffsetMs`，其中存在微小的函数调用开销。没有点击时派发时间为空。重叠时长表示两个工作区间在时间上重合，实际省时需要另看整次耗时。
+
 ## 只读试一张自己的图
 
 截取单独一张无边框、纯色背景、有完整表头和行列留白的表。下面的列名必须替换成图片里逐字对应的列名。首列为名称，其余列取日期、安全整数或小写 true、false。命令只读本机文件，不接控制器。
@@ -84,6 +112,14 @@ In the JavaScript example, supply a trusted read-only capture function returning
 
 The source is checked after reading, before dispatch and again before accepting an effect. A byte change before input yields a handoff. After dispatch, inspect independently and do not retry. The host must reserve both surfaces through dispatch and advance the synchronous revision on every change. Screenshots cannot close a race between the final check and a click. Use only dedicated reversible previews. Close the controller, pilot and worker separately.
 
-`wallMs` starts at the call to the screen adapter and includes initial capture and parsing, planning, state observation and final checks. It excludes page setup, switching, drawing and external scoring. The source read consumes the input budget before the remaining time is passed to the destination pilot. `sheet.initialMs` measures the first read and its confirmation. Destination timing starts later. Practice timings do not establish an end-to-end speedup over a live model.
+`wallMs` starts at the call to the screen adapter and includes initial capture and parsing, planning, state observation and final checks. It excludes page setup, switching, drawing and external scoring. In sequential mode the initial source read consumes the input budget before the remainder is passed to the destination pilot. `sheet.initialMs` measures the first read and its confirmation. Destination timing starts later. Practice timings do not establish an end-to-end speedup over a live model.
+
+### Reading both views concurrently
+
+Use `--parallel` instead of `--screen` for the same offline requests with overlapping reads. Append `--trace` to either command for JSON. Set `parallelViews: true` on `createScreenRows` only for two independently authorized views and separate local screenshot readers that may run simultaneously. This opt-in permits reading the destination before the goal is known. The source and destination now share a dispatch window. The caller must still guarantee the final input boundary.
+
+On a new visit with an active visual skill, the first unfamiliar frame may start label discovery while Watch observes at least four matching frames over at least 300 ms. Only a confirmed surface and the original frame can use the provisional layout. A change or withdrawn grant vetoes the input. No control becomes authorized through early recognition. A pending reader can require inspection even if nothing was clicked.
+
+Use `wallMs` for the whole request. The source interval runs from `sheet.sourceStartMs` through `sheet.initialMs`. Add `sheet.pilotOffsetMs` to pilot-relative start times for approximate alignment. Watch includes its waits and captures. `timing.layoutOverlapMs` is the intersection of the early layout and Watch intervals. Overlap is not a measured speedup. The start of the pilot and the initial source read may now overlap. Do not add their durations.
 
 License · MITNC-1.0

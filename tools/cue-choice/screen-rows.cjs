@@ -9,15 +9,16 @@ const {textKey}=require('./switch-map.cjs');
 const need=(ok,code='invalid-screen-rows')=>{if(!ok)throw Object.assign(Error(code),{code});};
 const elapsed=start=>performance.now()-start;
 const failure=e=>typeof e?.code==='string'&&/^[a-z][a-z-]{1,48}$/.test(e.code)?e.code:'sheet-unavailable';
-function createScreenRows({pilot,revision,decide,approve,capture,recognize,columns,reuseCells=false}={}){
-  need(typeof pilot?.runPlanned==='function'&&typeof capture==='function');
+function createScreenRows({pilot,revision,decide,approve,capture,recognize,columns,reuseCells=false,parallelViews=false}={}){
+  need(typeof parallelViews==='boolean'&&typeof pilot?.runPlanned==='function'&&typeof capture==='function');
   const reader=createSheetReader({columns,recognize,reuseCells});
   let busy=false,closed=false,quarantined=false,lease;
   const target={runPlanned(options){
     const {start,dispatch,timeout,checkSource}=lease;
-    const spent=Math.ceil(elapsed(start));
+    lease.pilotOffsetMs=elapsed(start);
+    const spent=Math.ceil(lease.pilotOffsetMs);
     need(spent<dispatch,'dispatch-expired');
-    return pilot.runPlanned({...options,checkSource,dispatchWithinMs:dispatch-spent,timeoutMs:timeout-spent});
+    return pilot.runPlanned({...options,checkSource,earlyLayout:parallelViews,dispatchWithinMs:dispatch-spent,timeoutMs:timeout-spent});
   }};
   const habit=createRowHabit({pilot:target,revision,decide,approve});
   async function run({instruction,on,reuseChoice=false,allowLocal=false,signal,
@@ -30,6 +31,7 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
     textKey(instruction);
     busy=true;
     const start=performance.now(),ctl=new AbortController();
+    let sourceCaptureMs=0,parseMs=0,sourceStartMs;
     let pending=false,expired=false,scans=0,initialMs,readStats,version,raw;
     const abort=()=>ctl.abort();
     const timer=setTimeout(()=>{expired=true;abort();},dispatchWithinMs);
@@ -45,7 +47,9 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
     }
     async function get({signal}){
       signal.throwIfAborted();scans++;
+      const at=performance.now();
       const png=await capture(Object.freeze({signal}));
+      sourceCaptureMs+=elapsed(at);
       signal.throwIfAborted();
       need(Buffer.isBuffer(png)&&!(png.buffer instanceof SharedArrayBuffer)&&
         png.length>=45&&png.length<=8388608,'sheet-capture');
@@ -56,31 +60,56 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
       clearTimeout(timer);
       signal?.removeEventListener('abort',abort);
     }
-    async function read(){
-      valid();
-      const opts={signal:ctl.signal};
+    async function read(opts){
+      valid();sourceStartMs=elapsed(start);
       raw=await get(opts);
       valid();
+      const at=performance.now();
       const frame=await reader.read(raw,opts);
+      parseMs=elapsed(at);
       valid();
       need(await checkSource(opts),'goal-source-changed');
       valid();
       return frame;
     }
+    let frame,readError;
+    async function loadRows({signal:inner}){
+      if(inner.aborted)abort();
+      else inner.addEventListener('abort',abort,{once:true});
+      pending=true;
+      try{
+        frame=await read({signal:ctl.signal});
+        valid();initialMs=elapsed(start);readStats=frame.stats;
+        return frame.rows;
+      }catch(e){
+        if(!inner.aborted)readError=expired?'dispatch-expired':failure(e);
+        throw e;
+      }finally{
+        pending=false;inner.removeEventListener('abort',abort);
+      }
+    }
     function report(r){
-      return Object.freeze({...r,sheet:Object.freeze({captures:scans,initialMs:initialMs??elapsed(start),
+      return Object.freeze({...r,sheet:Object.freeze({parallelViews,captures:scans,sourceCaptureMs,parseMs,
+        pilotOffsetMs:lease?.pilotOffsetMs,sourceStartMs,initialMs:initialMs??elapsed(start),
         ...readStats}),wallMs:elapsed(start)});
     }
     try{
       valid();
-      const cancel=new Promise((_,reject)=>ctl.signal.addEventListener('abort',()=>reject(ctl.signal.reason),{once:true}));
-      pending=true;
-      const frame=await Promise.race([read().finally(()=>{pending=false;}),cancel]);
-      stopReading();valid();
-      initialMs=elapsed(start);readStats=frame.stats;
+      const task={revision:version,instruction,on};
+      if(!parallelViews){
+        const cancel=new Promise((_,reject)=>ctl.signal.addEventListener('abort',()=>reject(ctl.signal.reason),{once:true}));
+        pending=true;
+        frame=await Promise.race([read({signal:ctl.signal}).finally(()=>{pending=false;}),cancel]);
+        stopReading();valid();
+        initialMs=elapsed(start);readStats=frame.stats;task.rows=frame.rows;
+      }
       lease={start,dispatch:dispatchWithinMs,timeout:timeoutMs,checkSource};
-      const r=await habit.run({task:{revision:version,instruction,on,rows:frame.rows},
-        reuseChoice,allowLocal,signal});
+      let r=await habit.run({task,...(parallelViews?{loadRows}:{}),reuseChoice,allowLocal,signal});
+      if(pending){
+        abort();
+        r={...r,status:'inspect',pendingHost:true};
+      }
+      if(readError&&r.reason==='goal-planner-failed')r={...r,reason:readError};
       if(r.status==='inspect'||r.pendingHost)quarantined=true;
       if(r.choice.accepted)frame.accept();
       else reader.clear();
@@ -92,7 +121,7 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
       const reason=signal?.aborted?'aborted':expired?'dispatch-expired':failure(e);
       return report({status:quarantined?'inspect':'handoff',reason,pendingHost:pending,
         dispatched:lease?null:false,route:'none'});
-    }finally{stopReading();busy=false;lease=undefined;}
+    }finally{if(pending)abort();stopReading();busy=false;lease=undefined;}
   }
   function close(){need(!busy,'screen-rows-busy');closed=true;reader.close();habit.close();}
   return Object.freeze({run,counts:habit.counts,close});

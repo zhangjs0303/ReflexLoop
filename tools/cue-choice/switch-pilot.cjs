@@ -105,21 +105,26 @@ function createSwitchPilot(options){
   }
   function run(request){return execute(request);}
   function runPlanned(options){
-    const {decide:planner,revision,expectedLabels,checkSource,overlap=true,signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(
-      options,['decide','revision','expectedLabels','checkSource','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
+    const {decide:planner,revision,expectedLabels,readLabels,checkSource,earlyLayout=false,overlap=true,
+      signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(options,['decide','revision','expectedLabels','readLabels',
+        'checkSource','earlyLayout','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
     need(panels&&typeof overlap==='boolean'&&[planner,revision].every(f=>!isProxy(f)&&typeof f==='function'),
       'invalid-goal-planner');
-    need(checkSource===undefined||expectedLabels!==undefined&&typeof checkSource==='function'&&!isProxy(checkSource),
-      'invalid-source-check');
-    let labels;
-    if(expectedLabels!==undefined){
-      need(!isProxy(expectedLabels)&&Array.isArray(expectedLabels)&&expectedLabels.length>=2&&
-        expectedLabels.length<=16&&observing,'invalid-goal-labels');
-      labels=Array.from({length:expectedLabels.length},(_,i)=>Object.getOwnPropertyDescriptor(expectedLabels,i)?.value);
-      need(new Set(labels.map(s=>textKey(s).toLowerCase())).size===labels.length,'invalid-goal-labels');
-      labels.sort();
-    }
-    return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,{decide:planner,revision,overlap,labels,checkSource});
+    need(typeof earlyLayout==='boolean'&&(!earlyLayout||require('./pixel-labels.cjs').isPixelLabels(recognize)),
+      'invalid-early-layout');
+    need(readLabels===undefined||typeof readLabels==='function'&&!isProxy(readLabels)&&
+      expectedLabels===undefined&&checkSource!==undefined,'invalid-goal-labels');
+    need(checkSource===undefined||(expectedLabels!==undefined||readLabels!==undefined)&&
+      typeof checkSource==='function'&&!isProxy(checkSource),'invalid-source-check');
+    const labels=expectedLabels===undefined?undefined:labelList(expectedLabels);
+    return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,
+      {decide:planner,revision,overlap,labels,readLabels,checkSource,earlyLayout});
+  }
+  function labelList(names){
+    need(!isProxy(names)&&Array.isArray(names)&&names.length>=2&&names.length<=16&&observing,'invalid-goal-labels');
+    const labels=Array.from({length:names.length},(_,i)=>Object.getOwnPropertyDescriptor(names,i)?.value);
+    need(new Set(labels.map(s=>textKey(s).toLowerCase())).size===labels.length,'invalid-goal-labels');
+    return labels.sort();
   }
   function execute(request,preparationAge,plan){
     const preparing=preparationAge!==undefined;
@@ -139,6 +144,15 @@ function createSwitchPilot(options){
       let route='none',attempted=false,result,action,used,surface,binding,visit,receipt,watch,observedVersion;
       const accept=shot=>{if(panels){panels.accept(receipt,shot);acceptedVisit=visit;}};
       let prior,nextPreparation,preparation;
+      let speculativeMs=0,layoutOverlapMs=0;
+      let watchStartMs,layoutStartMs,speculativeStartMs;
+      let captureMs=0,captures=0,watchMs=0,waitMs=0,layoutMs=0;
+      async function capture(){
+        const start=performance.now();
+        captures++;
+        try{return await host.capture(opts);}
+        finally{captureMs+=performance.now()-start;}
+      }
       const planner=plan&&require('./goal-window.cjs').goalWindow(plan,job);
       function guard(){
         win.guard();
@@ -180,11 +194,13 @@ function createSwitchPilot(options){
           if(!plan.overlap)({text,on}=await planner.receive());
           guard();planner.startScan();
         }
-        const source=await host.capture(opts);
+        const source=await capture();
         guard();
         const before=pin(source,frames);
         guard();
+        let speculative;
         if(panels){
+          const watchStart=performance.now();watchStartMs=watchStart-job.start;
           observedVersion=before.version;
           if(prior){
             need(prior.version===before.version&&frameKey(before.raw)===prior.key,'preparation-frame-changed');
@@ -193,9 +209,45 @@ function createSwitchPilot(options){
             watch=Object.freeze({id:prior.receipt.id,mode:'prepared',samples:1});
             receipt=prior.receipt;
             preparation=Object.freeze({ageMs,elapsedMs:prior.elapsedMs,samples:prior.samples});
-          }else receipt=await panels.route({before,visit,guard,signal:job.signal,resume:suspended,
-            read:async()=>{const frame=await host.capture(opts);guard();same(frame,before);},
-            diagnose:info=>{watch=Object.freeze(info);}});
+          }else{
+            // Only on a trusted new visit. A speculative read may compute
+            // geometry but cannot assign an ID, grant input or invoke a
+            // teacher. Keep the host lock until both readers have settled.
+            const control=new AbortController();
+            const cancel=()=>control.abort();
+            let work,started,ended;
+            const launch=()=>{
+              if(!plan?.earlyLayout||!active||!allowLocal||suspended||visit<=acceptedVisit)return;
+              guard();
+              started=performance.now();speculativeStartMs=started-job.start;
+              job.signal.addEventListener('abort',cancel,{once:true});
+              work=model.preview(before.clean,{signal:control.signal,recognize,
+                guard:()=>{control.signal.throwIfAborted();guard();}})
+                .then(bind=>({bind}),error=>({error})).finally(()=>{ended=performance.now();});
+            };
+            try{
+              receipt=await panels.route({before,visit,guard,signal:job.signal,resume:suspended,
+                onNovel:launch,waited:ms=>{waitMs+=ms;},
+                read:async()=>{const frame=await capture();guard();same(frame,before);},
+                diagnose:info=>{watch=Object.freeze(info);}});
+              guard();
+              const settled=performance.now();
+              watchMs=settled-watchStart;
+              if(work){
+                const outcome=await work;
+                guard();
+                if('error' in outcome)throw outcome.error;
+                speculativeMs=ended-started;
+                layoutOverlapMs=Math.max(0,Math.min(ended,settled)-started);
+                speculative=outcome.bind('watch-'+receipt.id);
+              }
+            }finally{
+              if(work){
+                job.signal.removeEventListener('abort',cancel);
+                cancel();await work;
+              }
+            }
+          }
           guard();
           surface='watch-'+receipt.id;
           need(!pending||pending.surface===surface,'mark-surface-changed');
@@ -204,7 +256,7 @@ function createSwitchPilot(options){
           // Read-only boundary: no goal, no permission to act, no teacher.
           const token=await model.prepare(before.clean,{...opts,guard,surface,recognize});
           guard();
-          const current=await host.capture(opts);
+          const current=await capture();
           guard();same(source,before);same(current,before);
           const key=frameKey(before.raw),at=performance.now();
           nextPreparation={at,until:at+preparationAge,samples:watch.samples,
@@ -213,14 +265,18 @@ function createSwitchPilot(options){
         }
         let target,inventory,local=false,reached=false,observed,firstPanel,scan;
         if(model){
-          scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:prior?.token,canTransfer:restoring||active&&allowLocal});
+          const layoutStart=performance.now();layoutStartMs=layoutStart-job.start;
+          scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:speculative??prior?.token,canTransfer:restoring||active&&allowLocal});
+          layoutMs=performance.now()-layoutStart;
           guard();
         }
         if(planner){
           planner.endScan();
           if(plan.overlap)({text,on}=await planner.receive());
           guard();
-          const fresh=await host.capture(opts);
+          if(plan.readLabels)plan.labels=labelList(plan.readLabels());
+          guard();
+          const fresh=await capture();
           guard();same(source,before);same(fresh,before);
         }
         const intent=Object.freeze({text,on});
@@ -241,7 +297,7 @@ function createSwitchPilot(options){
           const consent=fields(answer,['allowed','uniformPolarity','allowObservation',...extra],code);
           checkMarks(consent);
           need(consent.allowed===true&&consent.uniformPolarity===true&&consent.allowObservation===true,code);
-          const live=await host.capture(opts);
+          const live=await capture();
           guard();same(live,shot);
           const png=Buffer.from(shot.clean);
           const checkpoint=()=>{same(live,shot);guard();};
@@ -322,7 +378,7 @@ function createSwitchPilot(options){
           need(consent.uniformPolarity===true,'switch-polarity-unknown');
         };
         await authorize();
-        const live=await host.capture(opts);
+        const live=await capture();
         guard();same(live,before);
         await authorize();
         same(live,before);
@@ -333,7 +389,7 @@ function createSwitchPilot(options){
           }
           // No input. Require a stable independent read AFTER the last grant.
           if(plan?.checkSource)await recheckSource();
-          const checked=await host.capture(opts);
+          const checked=await capture();
           guard();same(checked,before);
           accept(before);
           return {status:'already'};
@@ -369,7 +425,7 @@ function createSwitchPilot(options){
         }
         guard();
         if(plan?.checkSource)await recheckSource();
-        const confirm=await host.capture(opts);
+        const confirm=await capture();
         guard();same(response,after);same(confirm,after);
         if(!local&&!transferMode){
           if(model){
@@ -394,7 +450,7 @@ function createSwitchPilot(options){
             need(witness?.text===text&&inside(action,witness)&&learned.origin.text===pending.text&&
               inside(pending.action,learned.origin)&&
               separate(learned.initial.rows,host.cosmetic),'switch-not-grounded');
-            const final=await host.capture(opts);
+            const final=await capture();
             guard();same(final,after);
             model=learned;stateB=pending.on;
             pending.start.fill(0);pending.end.fill(0);pending=undefined;
@@ -429,7 +485,8 @@ function createSwitchPilot(options){
         }else{clear();panels?.clear();}
         result={status:blocked?'inspect':'handoff',reason};
       }
-      const timing=planner?.close();
+      const timing=planner&&Object.freeze({...planner.close(),captureMs,captures,watchMs,waitMs,layoutMs,
+        speculativeMs,layoutOverlapMs,watchStartMs,layoutStartMs,speculativeStartMs});
       const raster=frames.close(),dispatch=win.close(),elapsedMs=performance.now()-job.start;
       if(nextPreparation&&prepared===nextPreparation)prepared.elapsedMs=elapsedMs;
       return Object.freeze({...result,route,stage:stage(),used,raster,...(timing?{timing}:{}),...(preparation?{preparation}:{}),...(watch?{watch}:{}),...(binding?{binding}:{}),attempted,dispatch,

@@ -30,6 +30,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 `node tools/cue-choice/row-practice.cjs --screen` 在 macOS 上从 Canvas 截图读取日期。第 6、7 次换成从未出现过的名称和日期。点击前重查来源，发现变化就停。
 
+[边等画面稳定边识字 / Read both screens concurrently](tools/cue-choice/SCREEN-ROWS.md#parallel) · `node tools/cue-choice/row-practice.cjs --parallel --trace`
+
 The offline macOS preview reads the source table and the target labels from separate screenshots. The planner and the state reader are test doubles. A read-only PNG inspector is included.
 
 [**最早到期的刚好都在第一行，换位置还会选吗？ / Learning which row to choose**](tools/cue-choice/ROWS.md)

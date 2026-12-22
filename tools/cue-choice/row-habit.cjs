@@ -122,16 +122,18 @@ function createRowHabit({pilot,revision,decide,approve}={}){
   const counts=()=>freeze({rule:ruleSummary(),verified:s.seen,candidates:s.rules.length,shadows:s.checks,localSinceAudit:s.uses,
     stage:closed?'closed':s.frozen?'frozen':s.ready?'ready':s.rules.length===1?'shadow':s.seen?'ambiguous':'cold'});
   function close(){need(!busy,'row-busy');closed=true;s=empty();}
-  async function run({task:raw,reuseChoice=false,allowLocal=false,timeoutMs,dispatchWithinMs,signal}={}){
+  async function run({task:raw,loadRows,reuseChoice=false,allowLocal=false,timeoutMs,dispatchWithinMs,signal}={}){
     need(!closed&&!busy,'row-unavailable');
     need(typeof reuseChoice==='boolean'&&typeof allowLocal==='boolean');
-    const frame=snapshot(raw),{task,identity}=frame;
+    const lazy=loadRows!==undefined;
+    need(!lazy||typeof loadRows==='function'&&!isProxy(loadRows));
+    let frame=lazy?undefined:snapshot(raw);
+    const seed=lazy?record(raw,['revision','instruction','on']):frame.task;
+    const version=seed.revision;
+    need(Number.isSafeInteger(version)&&version>=0);
     busy=true;
     try{
-      if(identity!==s.identity)s=empty(identity);
-      const rule=s.ready?s.rules[0]:undefined;
-      const predicted=rule&&select(rule,task.rows);
-      const local=!!(reuseChoice&&predicted&&s.uses<5);
+      let local=false;
       let selected,approved=false,source='none',veto=false;
       // Pin the caller's revision before any observation. Once changed,
       // even a brief mismatch cannot be repaired by changing it back.
@@ -140,24 +142,36 @@ function createRowHabit({pilot,revision,decide,approve}={}){
         if(revoked!==undefined)return revoked;
         const value=revision();
         if(isPromise(value)){value.catch(()=>{});return revoked=-1;}
-        if(value!==task.revision)return revoked=bound&&Number.isSafeInteger(value)?value:-1;
+        if(value!==version)return revoked=bound&&Number.isSafeInteger(value)?value:-1;
         bound=true;
         return value;
       };
       const plan=async({signal})=>{
-        if(signal.aborted||current()!==task.revision)return;
+        if(signal.aborted||current()!==version)return;
+        if(lazy){
+          const rows=await loadRows({signal});
+          if(signal.aborted||current()!==version)return;
+          frame=snapshot({...seed,rows});
+        }
+        const {identity,task}=frame;
+        if(identity!==s.identity)s=empty(identity);
+        const rule=s.ready?s.rules[0]:undefined;
+        const predicted=rule&&select(rule,task.rows);
+        local=!!(reuseChoice&&predicted&&s.uses<5);
         source=local?'local':'agent';
         const text=local?predicted:await decide(task,{signal});
-        if(signal.aborted||current()!==task.revision||typeof text!=='string'||!task.rows.some(r=>r.text===text))return;
+        if(signal.aborted||current()!==version||typeof text!=='string'||!task.rows.some(r=>r.text===text))return;
         selected=freeze({text,on:task.on});
         // The independent host check sees no teacher route or winning rule.
         const ok=await approve(task,selected,{signal});
-        if(signal.aborted||current()!==task.revision)return;
+        if(signal.aborted||current()!==version)return;
         if(ok!==true){veto=true;return;}
         approved=true;
         return selected;
       };
-      const result=await pilot.runPlanned({decide:plan,revision:current,expectedLabels:task.rows.map(r=>r.text),
+      const labels=()=>frame.task.rows.map(r=>r.text);
+      const result=await pilot.runPlanned({decide:plan,revision:current,
+        ...(lazy?{readLabels:labels}:{expectedLabels:labels()}),
         allowLocal,timeoutMs,dispatchWithinMs,signal});
       const accepted=approved&&!result.pendingHost&&result.timing?.delivered===true&&
         ((result.status==='changed'&&result.dispatched===true)||(result.status==='already'&&!result.dispatched));

@@ -69,17 +69,25 @@ for(const [why,edit,reason] of [
     await assert.rejects(r.read(a.png),reason);
   });
 }
-function attach(t){
+function attach(t,parallelViews=false){
   const x=setup(t,{build(opts,s){
     delete opts.surfaceKey;s.visit=1;
+    if(parallelViews){
+      const original=opts.recognize;
+      opts.recognize=require('../pixel-labels.cjs').createPixelLabels({recognize:async(png,opts)=>{
+        const scan=original(png,opts);
+        await s.waitForOCR?.(opts);
+        return scan;
+      }});
+    }
     return createSwitchPilot({...opts,watchVisit:()=>s.visit});
   }});
   const a=paint(),b=paint(['2','9','3','4']);
   const state={source:a,version:0,decisions:0,approvals:0,scans:0,reads:0};
   const change=()=>{state.source=b;};
-  const habit=createScreenRows({pilot:x.pilot,columns,reuseCells:true,
+  const habit=createScreenRows({pilot:x.pilot,columns,reuseCells:true,parallelViews,
     revision:()=>state.version,capture:()=>{state.reads++;return state.source.png;},
-    recognize:async()=>{state.scans++;await state.onScan?.();return a.scan;},
+    recognize:async()=>{state.scans++;await state.onScan?.();return state.scan??a.scan;},
     decide:task=>{state.decisions++;state.onDecide?.();return task.rows[1].text;},
     approve:()=>{state.approvals++;state.onApproval?.();return true;}});
   t.after(()=>habit.close());
@@ -177,3 +185,99 @@ test('unapproved cells are never retained, even after a successful prior request
   const next=await reader.read(a.png);
   assert.equal(next.stats.hits,0);assert.equal(scans,2);
 });
+
+function deferred(){
+  let resolve;
+  const promise=new Promise(done=>{resolve=done;});
+  return {resolve,promise};
+}
+async function transfer(t){
+  const x=attach(t,true);
+  await x.teach();
+  x.s.visit++;x.show(3);
+  const next=paint(['3','1','2'],['SOLO','MUTE','ECHO']);
+  x.state.source=next;x.state.scan=next.scan;
+  return x;
+}
+test('new panel reads both images before either OCR resolves, without provisional grants', {timeout:9000},async t=>{
+  const {s,state,request,pilot}=await transfer(t);
+  const gates=[deferred(),deferred()],release=deferred();
+  const n=s.grants;
+  state.onScan=()=>{gates[0].resolve();return release.promise;};
+  s.waitForOCR=()=>{gates[1].resolve();return release.promise;};
+  const job=request();
+  await Promise.all(gates.map(g=>g.promise));
+  assert.equal(pilot.counts().reader.layouts,1);
+  assert.equal(s.grants,n);assert.equal(state.decisions,0);assert.equal(s.clicks.length,3);
+  release.resolve();
+  const r=await job;
+  assert.equal(r.status,'changed',JSON.stringify(r));assert.ok(r.watch.samples>=4);
+  assert.ok(r.timing.waitMs>0&&r.timing.watchMs>=299);
+  assert.ok(r.timing.layoutOverlapMs>0&&r.timing.layoutOverlapMs<=r.timing.speculativeMs);
+  assert.ok(r.timing.overlapMs>0&&r.dispatch.committedMs>=r.timing.scanEndMs);
+  assert.equal(s.grants,n+2);assert.equal(s.clicks.length,4);
+  assert.equal(pilot.counts().reader.layouts,2);
+  const again=await request();
+  assert.equal(again.status,'already');assert.equal(again.timing.speculativeMs,0);
+  assert.equal(again.watch.mode,'receipt');
+});
+for(const [name,edit] of [
+  ['version',x=>x.state.version++],
+  ['visit',x=>x.s.visit++],
+  ['account',x=>x.s.account='another'],
+  ['new destination pixels',x=>{x.s.png=require('./transfer-fixture.cjs').edit(x.s.png,14,34);x.s.epoch++;}],
+  ['refused final grant',x=>{let i=0;x.s.onGrant=g=>{if(++i===2)g.allowed=false;};}],
+  ['changed source after recognition',x=>{x.state.onApproval=x.change;}],
+  ['wrong visible set',x=>{x.state.scan.lines.find(l=>l.text==='ECHO').text='MISSING';}]
+])test('parallel OCR rejects '+name+' before a click',async t=>{
+  const x=await transfer(t);
+  x.s.waitForOCR=()=>edit(x);
+  if(['changed source after recognition','wrong visible set'].includes(name)){
+    edit(x);x.s.waitForOCR=undefined;
+  }
+  const r=await x.request();
+  assert.equal(r.status,'handoff',JSON.stringify(r));
+  assert.equal(r.dispatched,false);assert.equal(x.s.clicks.length,3);
+  assert.equal(r.choice.accepted,false);
+});
+test('destination OCR still pending when the panel changes is cancelled and cannot teach a layout',async t=>{
+  const {s,request,pilot}=await transfer(t);
+  let cancelled=false;
+  s.waitForOCR=({signal})=>new Promise(resolve=>{
+    signal.addEventListener('abort',()=>{cancelled=true;resolve();},{once:true});
+    s.epoch++;
+  });
+  const r=await request({timeoutMs:4000});
+  assert.equal(r.status,'handoff',JSON.stringify(r));
+  assert.equal(cancelled,true);assert.equal(pilot.counts().reader,undefined);
+  assert.equal(s.clicks.length,3);
+});
+test('a late source reader cannot authorize after the shared dispatch deadline',async t=>{
+  const {s,state,request}=await transfer(t);
+  const release=deferred();
+  state.onScan=()=>release.promise;
+  const r=await request({dispatchWithinMs:140,timeoutMs:3000});
+  assert.equal(r.reason,'dispatch-expired',JSON.stringify(r));
+  assert.equal(r.status,'inspect');assert.equal(r.dispatched,false);
+  release.resolve();
+  await new Promise(done=>setTimeout(done,50));
+  assert.equal(state.decisions,0);assert.equal(s.clicks.length,3);
+  await assert.rejects(request(),/screen-rows-unavailable/);
+});
+test('a missing cell rejects the request even while the destination is being read',async t=>{
+  const {state,request,s}=await transfer(t);
+  state.scan.lines.pop();
+  const r=await request();
+  assert.equal(r.reason,'sheet-count',JSON.stringify(r));assert.equal(state.decisions,0);
+  assert.equal(s.clicks.length,3);
+});
+test('parallel source and transfer checks use real Vision and verified Chromium input',
+  {skip:process.platform!=='darwin'||!browser,timeout:60000},async()=>{
+    const r=await require('../row-practice.cjs').practice({screen:true,parallelViews:true});
+    assert.ok(r.entries.every(e=>e.correct&&e.sourceCorrect&&e.sheet.parallelViews));
+    assert.equal(r.decisions,6);assert.equal(r.reads,8);assert.equal(r.approvals,8);
+    for(const e of r.entries.slice(5,7)){
+      assert.ok(e.timing.layoutOverlapMs>0&&e.timing.watchMs>=299);
+      assert.equal(e.sheet.hits,2);assert.equal(e.clicks,1);
+    }
+  });

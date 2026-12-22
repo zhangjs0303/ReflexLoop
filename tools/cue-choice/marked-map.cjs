@@ -176,6 +176,22 @@ function compile({width,height,rows,boxes,templates,originText,edgeTolerance=fal
 function family(source,shape,key){
   const layouts=new Map(source?[[key,source]]:[]),owners=new WeakMap(),candidates=new WeakMap();
   let closed=false;
+  async function preview(png,{recognize,guard,signal}){
+    guard();
+    need(!closed&&layouts.size<4,'mark-transfer-unavailable');
+    const image=snapshot(png),stamp=digest(png);
+    const rows=await require('./mark-transfer.cjs').discover({image,shape,recognize,guard,signal});
+    guard();need(!closed,'switch-reader-unavailable');
+    let used=false;
+    return surface=>{
+      guard();
+      need(!closed&&!used&&!layouts.has(surface),'mark-stale-preparation');
+      used=true;
+      const token=Object.freeze({});
+      candidates.set(token,{surface,stamp,rows});
+      return token;
+    };
+  }
   return Object.freeze({initial:source?.initial,origin:source?.origin,partner:source?.partner,
     template(stateB){
       need(!closed,'switch-reader-unavailable');
@@ -183,17 +199,13 @@ function family(source,shape,key){
     },
     // Precompute geometry only. No layout or row evidence gets installed
     // until a new read matches this private, one-use candidate exactly.
+    preview,
     async prepare(png,{surface,recognize,guard,signal}){
       guard();
       need(!closed,'switch-reader-unavailable');
       if(layouts.has(surface))return;
-      need(layouts.size<4,'mark-transfer-unavailable');
-      const image=snapshot(png),stamp=digest(png);
-      const rows=await require('./mark-transfer.cjs').discover({image,shape,recognize,guard,signal});
-      guard();need(!closed,'switch-reader-unavailable');
-      const token=Object.freeze({});
-      candidates.set(token,{surface,stamp,rows});
-      return token;
+      const bind=await preview(png,{recognize,guard,signal});
+      return bind(surface);
     },
     async read(png,options){
       const {surface,canTransfer,recognize,guard,signal}=options;

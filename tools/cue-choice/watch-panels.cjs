@@ -43,7 +43,7 @@ function createPanelWatch(){
   }
   // Ordinary operation keeps the same visit. Only explicit, trusted
   // navigation can propose another page, and it never supplies the page ID.
-  async function route({before,visit,read,guard,signal,diagnose,resume}){
+  async function route({before,visit,read,guard,signal,diagnose,resume,waited,onNovel}){
     guard();
     need(Number.isSafeInteger(visit)&&visit>=0&&(!last||visit>=last.visit),'watch-invalid-visit');
     const key=stamp(before.clean),known=approved.get(key);
@@ -83,11 +83,14 @@ function createPanelWatch(){
     let result,samples=0;
     while(samples<8){
       if(samples){
+        const at=performance.now();
         await pause(90,undefined,{signal});
+        waited?.(performance.now()-at);
         guard();await read();guard();
       }
       ++samples;
       result=history.observe({atMs:Math.floor(performance.now()),...view});
+      if(samples===1&&!known&&!resume&&last&&visit>last.visit)onNovel?.();
       if(result.status==='stable'||result.status==='uncertain')break;
     }
     const {id,alert}=result;
