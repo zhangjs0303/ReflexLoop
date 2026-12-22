@@ -1,6 +1,6 @@
 # 让代理从普通表格里学会挑选 / Learn a choice on an HTML table
 
-[English](#english) · [Python](PYTHON-DRAFT.md) · [重开浏览器 / Reopen](DRAFT-MEMORY.md) · [自动识别列 / Discover columns](DRAFT-DISCOVERY.md) · [学习规则](ROWS.md) · [适配器](playwright/draft-table.cjs) · [示例](draft-practice.cjs)
+[English](#english) · [旁观现有代理 / Observe agent](OBSERVE-AGENT.md) · [Python](PYTHON-DRAFT.md) · [重开浏览器 / Reopen](DRAFT-MEMORY.md) · [自动识别列 / Discover columns](DRAFT-DISCOVERY.md) · [学习规则](ROWS.md) · [适配器](playwright/draft-table.cjs) · [示例](draft-practice.cjs)
 
 以可撤销的送货预览为例。前两批最早日期碰巧都在首行。第三批换到第四行。代理做过几次选择后，本地规则能否处理新名称、不同的行数和调换过的列？
 

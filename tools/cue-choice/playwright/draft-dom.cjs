@@ -191,6 +191,26 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
     check(!x.dirty&&!x.observer.takeRecords().length&&b.table===x.before.table&&b.shape===x.before.shape&&
       b.controls.every((el,i)=>el===x.before.controls[i]&&b.states[i]===x.expected[i]),'draft-changed');
   }
+  // Observe only the opted-in interval. Never cancel an owner event,
+  // synthesize a click, keep coordinates or record keystrokes.
+  function observe(x,e){
+    if(x.dirty||!e.isTrusted||x.done){x.dirty=true;return;}
+    const i=x.before.controls.indexOf(e.target);
+    if(e.type==='pointerdown'){
+      check(!x.target&&i>=0&&e.button===0&&e.isPrimary&&e.pointerType==='mouse'&&
+        x.expected[i]!==x.want,'draft-agent-action');
+      fresh(x);
+      x.index=i;x.target=e.target;
+      return;
+    }
+    if(e.type==='blur'&&x.target&&!x.seen.length&&e.target===x.previous&&e.target!==window)return;
+    check(e.target===x.target&&i>=0,'draft-agent-action');
+    if(e.type==='focusin'&&!x.seen.length)return;
+    check(e.type===['click','input','change'][x.seen.length]&&
+      (e.type!=='click'||e.button===0&&e.detail===1)&&e.target.checked===x.want,'draft-agent-action');
+    x.expected[i]=x.want;
+    x.seen.push(e.type);
+  }
   return (cmd)=>{
     let clicked=false;
     try{
@@ -207,6 +227,10 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
         x.observer=new MutationObserver(()=>{x.dirty=true;});
         x.observer.observe(document,{childList:true,attributes:true,characterData:true,subtree:true});
         x.listen=e=>{
+          if(x.observing){
+            try{observe(x,e);}catch{x.dirty=true;}
+            return;
+          }
           if(x.target&&e.target===x.target&&e.type===['click','input','change'][x.seen.length])x.seen.push(e.type);
           else x.dirty=true;
         };
@@ -215,11 +239,24 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
       }
       const x=active;
       check(x);
+      if(cmd.op==='arm'){
+        check(!x.done&&!x.observing&&!visual&&typeof cmd.on==='boolean');
+        fresh(x);
+        check(performance.now()-x.at<cmd.limit,'dispatch-expired');
+        x.want=cmd.on;x.previous=document.activeElement;x.observing=true;
+        return {ok:true};
+      }
+      if(cmd.op==='observed'){
+        check(x.observing&&!x.done&&!x.dirty&&x.seen.length===3,'draft-agent-action');
+        x.done=true;
+        fresh(x);
+        return {ok:true,text:x.before.rows[x.index].text};
+      }
       if(cmd.op==='checkpoint'){check(visual&&!x.done);fresh(x);return {ok:true};}
       if(cmd.op==='confirm'){
         check(x.done);fresh(x);stop();return {ok:true};
       }
-      check(cmd.op==='activate'&&!x.done&&typeof cmd.on==='boolean');
+      check(cmd.op==='activate'&&!x.observing&&!x.done&&typeof cmd.on==='boolean');
       x.done=true;
       const i=x.before.rows.findIndex(r=>r.text===cmd.text);
       check(i>=0&&x.before.rows.filter(r=>r.text===cmd.text).length===1);
@@ -236,7 +273,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
       fresh(x);
       return {ok:true,clicked};
     }catch(e){
-      return {ok:false,clicked,reason:['draft-effect','draft-changed','draft-instruction-changed','draft-image-overlap',
+      return {ok:false,clicked,reason:['draft-effect','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
         'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }

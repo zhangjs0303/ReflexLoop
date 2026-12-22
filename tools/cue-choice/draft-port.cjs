@@ -44,6 +44,7 @@ async function main(){
   need(init?.op==='open'&&typeof init.visual==='boolean'&&typeof init.scope==='string'&&
     init.scope.trim()===init.scope&&init.scope.length>0&&init.scope.length<=256);
   need(init.deepseek===undefined||(init.deepseek===true&&init.visual&&init.allowUpload===true));
+  need(init.watchAgent===undefined||init.watchAgent===true&&!init.visual&&!init.deepseek);
   const harness=init.deepseek?createTargetHarness({allowScreenshots:true}):undefined;
   const session=new AbortController();
   if(harness){
@@ -97,7 +98,11 @@ async function main(){
       throw e;
     }
   }
-  const planner=init.visual?{allowScreenshots:true,decideFromImage:propose,
+  const planner=init.watchAgent?{
+    agentOwnsInput:true,
+    agentStep:async goal=>need(await ask('agentStep',goal)===true),
+    verifyObserved:(task,goal,{mapping})=>ask('verifyObserved',{task,goal,mapping})
+  }:init.visual?{allowScreenshots:true,decideFromImage:propose,
     labelOnly:!!harness}:{decide:task=>ask('decide',task)};
   await send({ready:true});
   for(;;){

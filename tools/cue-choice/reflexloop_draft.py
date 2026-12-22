@@ -91,18 +91,29 @@ class DraftSession:
     authority() returns a stable, non-secret owner identifier synchronously.
     decide(task) or decide_from_image(png, goal) is an async teacher.
     approve(task, goal, mapping) is an async independent owner policy.
+    In agent_owns_input mode agent_step(instruction, on) executes one
+    already authorized checkbox action. verify_observed(task, goal, mapping)
+    checks it after the fact. approve still gates every local proposal.
     """
 
     def __init__(self, *, scope, authority, approve, decide=None,
                  decide_from_image=None, deepseek=None, reversible_draft=False,
-                 allow_screenshots=False, storage=None, node="node"):
+                 allow_screenshots=False, storage=None, node="node",
+                 agent_step=None, verify_observed=None, agent_owns_input=False):
+        self._watch = agent_step is not None
+        if self._watch:
+            _check(agent_owns_input is True and callable(agent_step) and callable(verify_observed)
+                   and decide is None and decide_from_image is None and deepseek is None)
+        else:
+            _check(agent_owns_input is False and verify_observed is None)
+        self._step, self._verify = agent_step, verify_observed
         _check(deepseek is None or (type(deepseek) is DeepSeekTarget and
                                    decide is None and decide_from_image is None))
         self._deepseek = deepseek
         self._visual = decide_from_image is not None or deepseek is not None
         _check(reversible_draft is True and _text(scope) and callable(authority)
                and callable(approve) and allow_screenshots is self._visual)
-        if not deepseek:
+        if not deepseek and not self._watch:
             _check((decide is None and callable(decide_from_image)) if self._visual
                    else callable(decide))
         self._scope, self._authority, self._approve = scope, authority, approve
@@ -150,10 +161,14 @@ class DraftSession:
             stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT)
         try:
             init = {"op": "open", "scope": self._scope, "visual": self._visual}
+            if self._watch:
+                init["watchAgent"] = True
             if self._deepseek:
                 init.update(deepseek=True, allowUpload=True)
             if self._storage:
                 channel = "python-deepseek-target-v1" if self._deepseek else "python-draft-v1"
+                if self._watch:
+                    channel = "python-observe-step-v1"
                 binding = json.dumps([channel, self._owner, self._storage["domain"]],
                                      ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 init["storage"] = {**self._storage, "domain": hashlib.sha256(binding).hexdigest()}
@@ -215,6 +230,8 @@ class DraftSession:
         handle = grant = None
         attempted = changed = confirmed = asked = approved = False
         begun = stopped = uploaded = False
+        armed = external = False
+        observed = None
         commit = None
         captures = 0
         self._busy = True
@@ -250,7 +267,7 @@ class DraftSession:
                 _check(not changed and r["dispatched"] is False)
 
         async def process():
-            nonlocal commit, uploaded
+            nonlocal commit, uploaded, armed, external, observed
             nonlocal handle, grant, attempted, changed, confirmed, asked, approved, begun, captures, stopped
             guard()
             handle = await page.evaluate_handle(self._source,
@@ -285,26 +302,38 @@ class DraftSession:
                     raise ValueError("unexpected request after commit")
                 elif kind == "dom":
                     op = data["op"]
-                    _check(op in ("begin", "checkpoint", "activate", "confirm", "stop"))
+                    _check(op in ("begin", "checkpoint", "activate", "confirm", "stop") or
+                           self._watch and op in ("arm", "observed"))
                     guard(op not in ("stop", "confirm"))
                     if op == "begin":
                         _check(not begun and data["instruction"] == title)
                     elif op == "checkpoint":
                         _check(begun and self._visual and not attempted)
+                    elif op == "arm":
+                        _check(begun and not armed and not attempted and not approved and data["on"] is on)
+                        data["limit"] = min(data["limit"], (deadline - time.monotonic()) * 1000)
+                    elif op == "observed":
+                        _check(armed and external and attempted and observed is None and not approved)
                     elif op == "activate":
-                        _check(begun and not attempted and grant == data["text"]
+                        _check(not armed and not external and begun and not attempted and grant == data["text"]
                                and data["on"] is on and approved)
                         data["limit"] = min(data["limit"], (deadline - time.monotonic()) * 1000)
                         guard()
                         attempted = True
                     elif op == "confirm":
-                        _check(attempted and not confirmed)
+                        _check(attempted and approved and not confirmed)
                     if op == "stop" and (confirmed or stopped):
                         answer = {"ok": True}
                     else:
                         answer = await handle.evaluate(_CALL, data)
                     if op == "begin":
                         begun = answer["ok"] is True
+                    elif op == "arm":
+                        armed = answer["ok"] is True
+                    elif op == "observed" and answer["ok"] is True:
+                        observed = answer["text"]
+                        _check(_text(observed))
+                        changed = True
                     elif op == "activate":
                         changed = answer["clicked"] is True
                     elif op == "confirm":
@@ -333,9 +362,18 @@ class DraftSession:
                         if target.remaining > 0:
                             target._grants += 1
                             uploaded = answer = True
+                elif kind == "agentStep":
+                    _check(self._watch and armed and not attempted and not asked and not approved
+                           and data == {"instruction": instruction, "on": on})
+                    guard()
+                    attempted = external = asked = True
+                    # An external action is never submitted a second time.
+                    # Ignore reported labels. Only the renderer can identify it.
+                    await consult(self._step, instruction, on)
+                    answer = True
                 elif kind in ("image", "decide"):
                     guard()
-                    _check(self._deepseek is None)
+                    _check(self._deepseek is None and not self._watch)
                     _check(begun and not asked and not attempted and (kind == "image") == self._visual)
                     asked = True
                     if self._visual:
@@ -345,16 +383,22 @@ class DraftSession:
                     else:
                         _check(data["instruction"] == instruction and data["on"] is on)
                         answer = await consult(self._teacher, data)
-                elif kind == "approve":
+                elif kind in ("approve", "verifyObserved"):
                     guard()
-                    _check(begun and not approved and not attempted and (asked or reuse_choice))
+                    _check(begun and not approved and (asked or reuse_choice))
+                    if kind == "verifyObserved":
+                        _check(self._watch and external and attempted and changed and observed is not None
+                               and data["goal"]["text"] == observed)
+                    else:
+                        _check(not attempted and not armed and not external)
                     if self._deepseek and asked:
                         _check(uploaded and captures == 2)
                     task, goal = data["task"], data["goal"]
                     _check(task["instruction"] == instruction and task["on"] is on and goal["on"] is on)
                     text = goal["text"]
                     _check(_text(text) and sum(r["text"] == text for r in task["rows"]) == 1)
-                    answer = await consult(self._approve, task, goal, data["mapping"]) is True
+                    callback = self._verify if external else self._approve
+                    answer = await consult(callback, task, goal, data["mapping"]) is True
                     if answer:
                         grant, approved = text, True
                 else:
@@ -385,6 +429,8 @@ class DraftSession:
             finally:
                 self._busy = False
                 _HELD.discard(page)
+        if self._watch:
+            result["executor"] = "agent" if external else "local" if attempted else "none"
         if self._deepseek:
             result["upload"] = {"authorized": uploaded, "remaining": self._deepseek.remaining}
         result["hostMs"] = (time.monotonic() - start) * 1000

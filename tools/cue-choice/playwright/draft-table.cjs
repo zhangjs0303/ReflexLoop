@@ -57,14 +57,19 @@ async function choose(plan,c){
   try{return await Promise.race([plan.decide({signal:c.signal}),cancelled]);}
   finally{c.signal.removeEventListener('abort',stop);}
 }
-async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve=()=>true,
+async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve,
+  agentStep,verifyObserved,agentOwnsInput=false,
   decideFromImage,imageAvailable=true,labelOnly=false,allowScreenshots=false,reversibleDraft=false}={}){
-  const visual=decideFromImage!==undefined;
+  const visual=decideFromImage!==undefined,watching=agentStep!==undefined;
+  need(watching?agentOwnsInput===true&&!visual&&decide===undefined&&discover===true&&
+    [agentStep,verifyObserved,approve].every(fn=>typeof fn==='function'&&!isProxy(fn)):
+    agentOwnsInput===false&&verifyObserved===undefined,'invalid-draft-agent');
+  if(approve===undefined)approve=()=>true;
   need(typeof imageAvailable==='boolean'&&(imageAvailable||visual));
   need(typeof labelOnly==='boolean'&&(!labelOnly||visual));
   need(!visual||allowScreenshots===true,'screenshots-not-authorized');
   need(visual?decide===undefined&&typeof decideFromImage==='function'&&typeof page?.screenshot==='function':
-    typeof decide==='function'&&allowScreenshots===false);
+    (watching||typeof decide==='function')&&allowScreenshots===false);
   need(reversibleDraft===true&&page&&typeof page.evaluateHandle==='function'&&!held.has(page)&&
     typeof discover==='boolean'&&(discover?
       tableId===undefined&&labelColumn===undefined&&checkColumn===undefined:
@@ -97,10 +102,14 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       c.delivered=true;
       // Conservatively subtract the whole initial round trip from the
       // page-side budget. Do not assume shared host and browser clocks.
-      c.sent=null;
-      const effect=await invoke({op:'activate',text:goal.text,on:goal.on,limit:c.remaining});
-      c.sent=effect.clicked;
-      need(effect.ok,effect.reason);
+      if(c.external){
+        need(c.sent===true&&c.observed===goal.text,'draft-agent-action');
+      }else{
+        c.sent=null;
+        const effect=await invoke({op:'activate',text:goal.text,on:goal.on,limit:c.remaining});
+        c.sent=effect.clicked;
+        need(effect.ok,effect.reason);
+      }
       c.guard(false);
       const confirmed=await invoke({op:'confirm'});
       need(confirmed.ok,confirmed.reason);c.cleaned=true;
@@ -113,10 +122,23 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
   try{
     handle=await page.evaluateHandle(install,{tableId,labelColumn,checkColumn,visual,discover});
     host={pilot,revision:()=>serial,
-      approve:(task,goal,opts)=>approve(task,goal,discover?Object.freeze({...opts,mapping:context.mapping}):opts),
+      approve:(task,goal,opts)=>(context.external?verifyObserved:approve)(task,goal,discover?Object.freeze({...opts,mapping:context.mapping}):opts),
       decide:async(task,opts)=>{
       const c=context,at=performance.now();
       try{
+        if(watching){
+          const armed=await invoke({op:'arm',on:task.on,limit:c.remaining});
+          c.guard();need(armed.ok,armed.reason);
+          c.external=true;c.sent=null;
+          // The agent already owns its input. Never retry it or trust
+          // a reported label. A failed or late callback requires review.
+          await agentStep(Object.freeze({instruction:task.instruction,on:task.on}),opts);
+          c.guard();
+          const seen=await invoke({op:'observed'});
+          c.guard();need(seen.ok,seen.reason);
+          c.sent=true;c.observed=seen.text;
+          return seen.text;
+        }
         need(imageAvailable,'draft-image-unavailable');
         if(visual)return await visualChoice({page,agent:decideFromImage,labelOnly,task,ctx:c,
           check:()=>invoke({op:'checkpoint'}),signal:opts.signal,labelColumn:c.mapping.labelColumn,checkColumn:c.mapping.checkColumn});
@@ -164,7 +186,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
         need(key===pinned,'draft-mapping-changed');
       }
       if(lease){
-        const surface=[scope,data.href,tableId??null,caption??instruction,visual];
+        const surface=[scope,data.href,tableId??null,caption??instruction,watching?'observed-agent-v1':visual];
         r=await lease.run(host,{task,reuseChoice},{surface,mapping:c.mapping});
         const {rule,verified,candidates,shadows,localSinceAudit,stage}=r.choice;
         last=Object.freeze({rule,verified,candidates,shadows,localSinceAudit,stage});
@@ -183,7 +205,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       if(inspect)lease?.review();
       context=undefined;
     }
-    return Object.freeze({...r,...(discover&&c.mapping?{mapping:c.mapping}:{}),...(visual?{visual:Object.freeze({...c.visual})}:{}),route:'native-checkbox',decisionMs:c.decisionMs,wallMs:elapsed()});
+    return Object.freeze({...r,...(discover&&c.mapping?{mapping:c.mapping}:{}),...(visual?{visual:Object.freeze({...c.visual})}:{}),...(watching?{executor:c.external?'agent':c.sent?'local':'none'}:{}),route:'native-checkbox',decisionMs:c.decisionMs,wallMs:elapsed()});
   }
   async function close(){
     need(!context,'draft-session-unavailable');
