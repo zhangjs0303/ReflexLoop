@@ -19,11 +19,11 @@ def _key(text):
     return " ".join(unicodedata.normalize("NFKC", text).split()).casefold()
 
 
-def _table(view, columns):
+def _table(view, columns, *, minimum=3):
     _require(view.get("ok") is True and view["mapping"] == {
         "labelColumn": columns[0], "checkColumn": columns[1]})
     rows = view["rows"]
-    _require(3 <= len(rows) <= 16 and 3 <= len(columns) <= 10)
+    _require(minimum <= len(rows) <= 16 and 3 <= len(columns) <= 10)
     _require(len({_key(c) for c in columns}) == len(columns))
     _require(len({_key(r["text"]) for r in rows}) == len(rows))
     by_name = {r["text"]: r["values"] for r in rows}

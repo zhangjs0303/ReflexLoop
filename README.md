@@ -6,6 +6,14 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+## 不知道哪列是评分，可以选对行吗？ / Act under uncertain field names
+
+在 A 站学会“从可选行里找最高分”，关闭 A 站。新站有两个数字列，业务方只确认其中之一是评分。当两列都唯一选中同一行时，代理才申请勾选。改变一个数，让两列冲突或并列，代理就停下。每张表重新判断。
+
+Run `python3 tools/cue-choice/agreement_agent.py`. A scripted agent practices on A. The adapter uses the page on B and C without a reference ticket. It acts only if every allowed interpretation gives the same unique row and the host authorizes it. Offline Chromium, no live model timing.
+
+[使用与推导 / Guide and derivation](tools/cue-choice/ACTION-AGREEMENT.md) · [运行示例 / Demo](tools/cue-choice/agreement_agent.py) · [三种结果 / Replay](tools/cue-choice/samples/action-agreement.png)
+
 ## 换个网站，能沿用经验吗？ / Transfer across sites
 
 [跨站接入说明 / Integration guide](tools/cue-choice/SITE-TRANSFER.md) · [离线示例 / Demo](tools/cue-choice/transfer_agent.py) · [共享教师 / DeepSeek Harness](tools/cue-choice/DRAFT-TEACHER.md)

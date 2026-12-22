@@ -7,6 +7,7 @@ import re
 import time
 from types import MappingProxyType
 
+from reflexloop_agreement import unanimous
 from reflexloop_columns import AlignmentError, align
 from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text
 
@@ -34,13 +35,16 @@ class DraftRoutine:
     and verify_complete(order, record_id) must independently return True.
     Optional paired-field discovery requires both reference_page(src, dest, caption)
     and permit_columns(src, dest, caption, pairs). Pairs are (target, source).
+    Alternatively permit_permutations(source_template, dest_url, caption, groups)
+    vouches for type-preserving permutations without opening a source page.
     All callbacks except authority are async. Plan and policy are read-only.
     """
 
     def __init__(self, *, goal, steps, plan=None, next_step=None, permit_step, verify_complete,
                  exact_url=None, record_route=None, pages=None, review_link=None,
                  permit_navigation=None, discover_pages=False, navigate_from_image=False,
-                 permit_transfer=None, reference_page=None, permit_columns=None, **session):
+                 permit_transfer=None, reference_page=None, permit_columns=None,
+                 permit_permutations=None, **session):
         _check(_text(goal) and type(steps) is dict and 2 <= len(steps) <= 8)
         _check(all(_text(k) and type(v) is tuple and len(v) == 2
                    and _text(v[0]) and type(v[1]) is bool for k, v in steps.items()))
@@ -69,6 +73,9 @@ class DraftRoutine:
         _check((reference_page is None and permit_columns is None) or
                (permit_transfer is not None and callable(reference_page) and callable(permit_columns)))
         self._reference, self._permit_columns = reference_page, permit_columns
+        _check(permit_permutations is None or (callable(permit_permutations)
+               and permit_transfer is not None and reference_page is None))
+        self._permutations = permit_permutations
         self._targets = {}
         if pages is not None or discover_pages:
             _check(record_route is not None and callable(permit_navigation))
@@ -99,6 +106,7 @@ class DraftRoutine:
     def _reset(self):
         self._order, self._samples, self._uses = None, [], 0
         self._rows_ready = False
+        self._rules = {}
 
     async def __aenter__(self):
         await self._session.__aenter__()
@@ -150,6 +158,7 @@ class DraftRoutine:
         confirmed_fields = set()
         schema, digests, ready = {}, {}, []
         aliases, compared = {}, set()
+        rules, agreements = {}, {}
         budget_at_entry = 0
         current, source, reason = None, None, None
         status, uncertain = "handoff", False
@@ -275,7 +284,21 @@ class DraftRoutine:
             if pages is not None:
                 saved[:] = done
             for key, cols, values in zip(titles, frame["columns"], frame["values"], strict=True):
-                if transfer and self._reference is not None:
+                if transfer and self._permutations is not None:
+                    pin(("headers", key), tuple(cols))
+                    fields, rule = self._rules[key]
+                    view = await check("inspect", instruction=key)
+                    try:
+                        agreement = unanimous(self._columns[key], fields, rule, view, cols)
+                    except AlignmentError as exc:
+                        raise _Stop(str(exc)) from exc
+                    pin(("groups", key), agreement.groups)
+                    if await consult(self._permutations, s._route, expected,
+                                     key, agreement.groups) is not True:
+                        raise _Stop("permutations-denied")
+                    await check()
+                    agreements[key] = agreement
+                elif transfer and self._reference is not None:
                     # Pin even an exact match. Later drift cannot trigger a
                     # fresh comparison inside an established target binding.
                     pin(("headers", key), tuple(cols))
@@ -492,10 +515,12 @@ class DraftRoutine:
                 r = await s._run_one(page, instruction=instruction, caption=title, on=on,
                                      reuse_choice=reuse, dispatch_within_ms=budget,
                                      record_id=record_id, bundle=handle,
-                                     transfer_columns=aliases.get(title),
+                                     transfer_columns=aliases.get(title), agreement=agreements.get(title),
                                      transfer_route=(template + "/" + pages[title][0]) if transfer else None)
                 uncertain = r["status"] == "inspect"
                 choice = r.get("choice", {})
+                if not transfer and self._permutations is not None and choice.get("stage") == "ready":
+                    rules[title] = (r["mapping"]["fields"], choice["rule"])
                 ready.append(choice.get("stage") == "ready" and choice.get("localSinceAudit", 5) < 5)
                 if transfer and r["status"] in ("changed", "already") and choice.get("source") != "local":
                     uncertain = True
@@ -525,6 +550,7 @@ class DraftRoutine:
                     self._discovered = bound
             if not transfer:
                 self._columns = schema
+                self._rules = rules
             signatures = tuple(digests[k] for k in self._titles)
             # No-op checks cannot promote an untested sequence of clicks.
             if repeated or all(step["status"] == "changed" for step in history):
@@ -566,6 +592,9 @@ class DraftRoutine:
                     **(dict(transfer=dict(active=transfer, ready=not s._closed and self._rows_ready
                                           and len(self._samples) == 3 and self._uses < 5))
                        if self._permit_transfer is not None else {}),
+                    **(dict(agreement={k: dict(alternatives=a.alternatives, checks=a.checks)
+                                       for k, a in agreements.items()})
+                       if transfer and self._permutations is not None else {}),
                     **(dict(columns=dict(compared=len(compared), reused=len(aliases)-len(compared)))
                        if transfer and self._reference is not None else {}),
                     **(dict(teacher=dict(events=audit, grants=sum(e["authorized"] for e in audit),

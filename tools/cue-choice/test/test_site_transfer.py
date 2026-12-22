@@ -222,3 +222,73 @@ class SiteTransfer(unittest.IsolatedAsyncioTestCase):
             r,_,events=await self.ticket(runner,5,B)
             self.assertEqual((r["reason"],events),("draft-binding-changed",[["page","Route"]]))
             self.assertEqual((reads,self.calls), (list(ORDER),before))
+
+    async def test_no_counterpart_two_origins_and_one_cell_disagreement(self):
+        from agreement_agent import practice as demo
+        rows = (await demo())["records"]
+        self.assertEqual(len(rows),7)
+        for r,n,k,site in zip(rows[4:6],(5,6),(4,2),(B,C),strict=True):
+            self.assertEqual((r["status"],r["teacher"]),("done",[]))
+            self.assertEqual([s["source"] for s in r["steps"]],["local"]*3)
+            self.assertEqual(r["events"][1:6:2],[["select",s,f"{s}-{n}-{k}",False] for s in ORDER])
+            self.assertTrue(all(url.startswith(site.replace("{id}",str(7000+n))) for url in r["requests"]))
+            self.assertEqual(r["agreement"],{s:dict(checks=2,alternatives=2) for s in ORDER})
+            self.assertEqual(len(r["approvals"]),3)
+        r=rows[-1]
+        self.assertEqual(r["requests"],rows[-2]["requests"][:2])
+        self.assertEqual((r["reason"],r["events"]),("agreement-disputed",[["page","Route"]]))
+        self.assertEqual((r["teacher"],r["approvals"],r["steps"]),([],[],[]))
+        self.assertTrue(r["retired"])
+
+    async def test_one_tied_interpretation_stops_before_approval(self):
+        from agreement_agent import practice as demo
+        rows = (await demo(ending="half-tie"))["records"]
+        r=rows[-1]
+        self.assertEqual((r["reason"],r["events"]),("agreement-undefined",[["page","Route"]]))
+        self.assertEqual((r["approvals"],r["teacher"]),([],[]))
+
+    async def test_group_veto_and_change_during_permission(self):
+        for fault,reason in (("deny","permutations-denied"),("drift","draft-workflow-changed")):
+            seen=[]
+            async def permit(source,dest,caption,groups):
+                seen.append(groups)
+                if fault == "drift":
+                    await self.page.locator("tbody td").nth(3).evaluate("c=>c.textContent='other'")
+                    return True
+                return False
+            async with self.session(permit_permutations=permit) as runner:
+                await self.train(runner)
+                before=self.calls.copy()
+                r,_,events=await self.ticket(runner,4,B,"translated")
+                self.assertEqual((r["reason"],events,self.calls),(reason,[["page","Route"]],before))
+                self.assertEqual(len(seen),1)
+                self.assertFalse(runner._targets)
+                self.assertFalse(runner._rules)
+
+    async def test_permutation_opt_in_never_blends_reference_permissions(self):
+        with self.assertRaises(ValueError):
+            self.session(permit_transfer=None,permit_permutations=yes)
+        with self.assertRaises(ValueError):
+            self.session(permit_permutations=yes,reference_page=yes,permit_columns=yes)
+
+    async def test_second_engine_disagreement_never_asks_for_input(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from reflexloop_agreement import unanimous
+
+        def wrong(*args):
+            original=unanimous(*args)
+            other=next(row["text"] for row in args[3]["rows"] if row["text"]!=original.selected)
+            return replace(original,selected=other)
+
+        calls=[]
+        async def approve(task,goal,mapping):
+            if "transferURL" in mapping:
+                calls.append(goal)
+            return True
+        async with self.session(permit_permutations=yes,approve=approve) as runner:
+            await self.train(runner)
+            with patch("reflexloop_routine.unanimous",wrong):
+                r,_,events=await self.ticket(runner,4,B,"translated")
+            self.assertEqual((r["status"],r["retired"],calls,events),("inspect",True,[],[["page","Route"]]))
+            self.assertFalse(r["steps"][0]["dispatched"])

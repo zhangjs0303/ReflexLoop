@@ -24,11 +24,13 @@ def document(ticket, root, current, fault, *, opaque=False):
         links = links.replace(root+"/ship", root+"/v2")
     table = ""
     if current:
+        extra = "<th>Cost</th>" if fault == "two-numbers" else ""
         rows = "".join(f'<tr><td>{label}</td><td>{score}</td><td>{str(flag).lower()}</td>'
-                       '<td><input type="checkbox"></td></tr>'
+                       '<td><input type="checkbox"></td>'
+                       + (f'<td>{int(label[-1])*7}</td>' if extra else '') + '</tr>'
                        for label, score, flag in fields(ticket, current))
         table = (f'<table><caption>{current}</caption><thead><tr><th>Option</th><th>Score</th>'
-                 f'<th>Eligible</th><th>Preview</th></tr></thead><tbody>{rows}</tbody></table>')
+                 f'<th>Eligible</th><th>Preview</th>{extra}</tr></thead><tbody>{rows}</tbody></table>')
     # Only the app writes sessionStorage. The adapter has to read visible
     # summaries on the next document. Missing/present controls are observable.
     return f"""<!doctype html><style>

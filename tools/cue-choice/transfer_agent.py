@@ -34,6 +34,9 @@ async def alternate(ctx, template, ticket, *, change=None):
             links += f'<a href="{start}">{back}</a>'
         cols = ["Preview","Eligible","Option","Score"] if template == B else [
             "Score","Option","Preview","Eligible"]
+        dual = change in ("two-numbers", "split", "half-tie")
+        if dual:
+            cols.insert(0 if template == B else 2, "Cost")
         table = ""
         if current:
             rows = list(reversed(fields(ticket, current)))
@@ -43,10 +46,20 @@ async def alternate(ctx, template, ticket, *, change=None):
                     score = 1
                 row = {"Option":label,"Eligible":str(eligible).lower(),"Score":score,
                        "Preview":'<input type="checkbox">'}
+                if dual:
+                    # Inert sample data. Alter one cell for conflict and tie tests.
+                    cost = [11,7,4,10][int(label[-1])-1]
+                    if current == "Route" and label.endswith("-2"):
+                        cost = {"split":3, "half-tie":4}.get(change,cost)
+                    row["Cost"] = 20-cost if current == "Packaging" else cost
                 body += "<tr>"+"".join(f"<td>{row[k]}</td>" for k in cols)+"</tr>"
             head = "".join(f"<th>{k}</th>" for k in cols)
             table = (f"<table><caption>{current}</caption><thead><tr>{head}</tr></thead>"
                      f"<tbody>{body}</tbody></table>")
+            if dual:
+                for old,new in zip(("Option","Preview","Eligible","Score","Cost"),
+                                   ("方案","预览","可选","指标甲","指标乙"), strict=True):
+                    table = table.replace(f"<th>{old}</th>",f"<th>{new}</th>")
             if change == "translated":
                 for old,new in zip(("Option","Preview","Eligible","Score"),
                                    ("方案","预览","可选","评分"), strict=True):

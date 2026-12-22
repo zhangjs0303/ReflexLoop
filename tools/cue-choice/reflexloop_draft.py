@@ -299,7 +299,8 @@ class DraftSession:
                                    record_id=record_id)
 
     async def _run_one(self, page, *, instruction, on, caption, reuse_choice,
-                       dispatch_within_ms, record_id, bundle=None, transfer_route=None, transfer_columns=None):
+                       dispatch_within_ms, record_id, bundle=None, transfer_route=None, transfer_columns=None,
+                       agreement=None):
         _check(self._p is not None and not self._closed)
         if bundle is None:
             _check(not self._busy and page not in _HELD)
@@ -312,6 +313,9 @@ class DraftSession:
         if self._segments is not None:
             _check(bundle is not None and title in self._segments)
             expected += "/" + self._segments[title]
+        if agreement is not None:
+            _check(transfer_columns is None and transfer_route is not None)
+            transfer_columns = agreement.witness
         _check(transfer_columns is None or transfer_route is not None)
         if transfer_route is not None:
             _check(self._transfer_enabled and self._infer_pages and bundle is not None and reuse_choice)
@@ -527,6 +531,12 @@ class DraftSession:
                         _check(data["mapping"]["transferURL"] == expected)
                         if transfer_columns is not None:
                             _check(data["mapping"]["sourceColumns"] == list(map(list, transfer_columns)))
+                        if agreement is not None:
+                            # Require the original learned JS rule to independently
+                            # return the same row on the live target before any grant.
+                            _check(text == agreement.selected)
+                            del data["mapping"]["sourceColumns"]
+                            data["mapping"]["columnGroups"] = agreement.groups
                     callback = self._verify if external else self._approve
                     answer = await consult(callback, task, goal, data["mapping"]) is True
                     if answer:
