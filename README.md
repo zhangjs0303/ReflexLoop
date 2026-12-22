@@ -10,9 +10,11 @@
 
 [跨站接入说明 / Integration guide](tools/cue-choice/SITE-TRANSFER.md) · [离线示例 / Demo](tools/cue-choice/transfer_agent.py) · [共享教师 / DeepSeek Harness](tools/cue-choice/DRAFT-TEACHER.md)
 
-在 A 站练习同一种草稿流程。B 和 C 换了域名、路径和控件位置。首次进入时只根据当前页面重新选项，遇到并列或表头变化就停下。运行 `python3 tools/cue-choice/transfer_agent.py` 查看逐单记录。
+在 A 站练习同一种草稿流程。B 和 C 换了域名、路径和控件位置。首次进入时只根据当前页面重新选项，遇到并列或未经核准的表头变化就停下。运行 `python3 tools/cue-choice/transfer_agent.py` 查看逐单记录。
 
 A scripted agent practices on one offline site. Reuse the verified choices on two independently approved layouts without new teacher input. This requires the same task and field semantics. Live model speed is unmeasured.
+
+**表头换了语言怎么办？** 运行 `python3 tools/cue-choice/transfer_agent.py --renamed`。B 站第一单用两站同一张工单的可见数据找出字段对应关系，经宿主确认后，第二单关闭 A 站继续操作。[中英接入说明 / Match renamed columns](tools/cue-choice/COLUMN-ALIGNMENT.md)
 
 ![A scripted Playwright teacher chooses a qualifying row on A. On their first visit B and C locate the same fields in new columns and select their own highest eligible score locally.](tools/cue-choice/samples/site-transfer.png)
 

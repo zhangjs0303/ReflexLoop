@@ -44,6 +44,31 @@ function binding(task,mapping){
   return Object.freeze({labelColumn,checkColumn,fields:describeRowSchema(task),
     ...(mapping.radioGroup===undefined?{}:{radioGroup:mapping.radioGroup})});
 }
+// This is a host-authorized correspondence, never a page instruction.
+// Only the memory lookup sees source names. Policy and UI keep target data.
+function copyColumns(input){
+  const code='draft-transfer-columns';
+  function list(x,lo,hi){
+    need(!isProxy(x)&&Array.isArray(x)&&x.length>=lo&&x.length<=hi,code);
+    return Array.from({length:x.length},(_,i)=>Object.getOwnPropertyDescriptor(x,i)?.value);
+  }
+  const pairs=list(input,3,10).map(pair=>Object.freeze(list(pair,2,2)));
+  for(const i of [0,1]){
+    const names=pairs.map(p=>p[i]);
+    need(names.every(n=>textKey(n)===n&&!['__proto__','prototype','constructor'].includes(n))&&
+      new Set(names.map(n=>n.toLowerCase())).size===names.length,code);
+  }
+  for(const [to,from] of pairs){
+    need(!pairs.some(([other])=>other!==to&&other.toLowerCase()===from.toLowerCase()),code);
+  }
+  return Object.freeze(pairs);
+}
+function asSource(task,mapping,pairs){
+  const names=[mapping.labelColumn,mapping.checkColumn,...mapping.fields.map(f=>f.column)];
+  need(names.length===pairs.length&&names.every((n,i)=>n===pairs[i][0]),'draft-transfer-columns');
+  return {...task,rows:task.rows.map(({text,values})=>({text,
+    values:Object.fromEntries(pairs.slice(2).map(([to,from])=>[from,values[to]]))}))};
+}
 async function inspectDraftTable({page,caption,radioGroup}={}){
   need(page&&typeof page.evaluateHandle==='function'&&textKey(caption)===caption&&!held.has(page));
   need(radioGroup===undefined||textKey(radioGroup)===radioGroup,'invalid-radio-group');
@@ -76,13 +101,15 @@ async function choose(plan,c){
   finally{c.signal.removeEventListener('abort',stop);}
 }
 async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve,
-  recordRoute,transferFrom,radioGroup,relativeChoice=false,agentStep,verifyObserved,agentOwnsInput=false,
+  recordRoute,transferFrom,transferColumns,radioGroup,relativeChoice=false,agentStep,verifyObserved,agentOwnsInput=false,
   decideFromImage,imageAvailable=true,labelOnly=false,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined,watching=agentStep!==undefined;
   const radio=radioGroup!==undefined;
   const transfer=transferFrom!==undefined;
   if(transfer)need(recordRoute!==undefined&&typeof transferFrom==='string'&&
     transferFrom!==recordRoute&&!radio&&caption!==undefined,'draft-transfer-invalid');
+  need(transferColumns===undefined||transfer,'draft-transfer-columns');
+  const pairs=transferColumns===undefined?null:copyColumns(transferColumns);
   need(typeof relativeChoice==='boolean'&&(!relativeChoice||radio),'invalid-relative-choice');
   need(!radio||discover===true&&textKey(radioGroup)===radioGroup&&typeof approve==='function','invalid-radio-group');
   need(watching?agentOwnsInput===true&&!visual&&decide===undefined&&discover===true&&
@@ -148,7 +175,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
   try{
     handle=await page.evaluateHandle(install,{tableId,labelColumn,checkColumn,visual,discover,radioGroup});
     host={pilot,revision:()=>serial,
-      approve:(task,goal,opts)=>(context.external?verifyObserved:approve)(task,goal,discover?Object.freeze({...opts,mapping:context.policyMapping}):opts),
+      approve:(task,goal,opts)=>(context.external?verifyObserved:approve)(context.policyTask??task,goal,discover?Object.freeze({...opts,mapping:context.policyMapping}):opts),
       decide:async(task,opts)=>{
       const c=context,at=performance.now();
       try{
@@ -224,13 +251,21 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
         pinned??=key;
         need(key===pinned,'draft-mapping-changed');
       }
-      const request={task,reuseChoice,...(relativeChoice?{previousSelection:data.previousSelection}:{})};
+      let lookup=task,shape=c.mapping;
+      if(pairs){
+        lookup=asSource(task,c.mapping,pairs);
+        shape=binding(lookup,{labelColumn:pairs[0][1],checkColumn:pairs[1][1]});
+        c.policyMapping=Object.freeze({...c.policyMapping,sourceColumns:pairs});
+        c.policyTask=Object.freeze({...task,rows:Object.freeze(task.rows.map(row=>
+          Object.freeze({text:row.text,values:Object.freeze(row.values)})))});
+      }
+      const request={task:lookup,reuseChoice,...(relativeChoice?{previousSelection:data.previousSelection}:{})};
       if(lease){
         const address=expectedHref?['record-v1',transferFrom??recordRoute]:data.href;
         const surface=[scope,address,tableId??null,caption??instruction,watching?'observed-agent-v1':visual];
         if(radio)surface.push('radio',radioGroup);
         if(relativeChoice)surface.push('relative-v1');
-        r=await lease.run(host,request,{surface,mapping:c.mapping,transfer});
+        r=await lease.run(host,request,{surface,mapping:shape,transfer});
         const {rule,verified,candidates,shadows,localSinceAudit,stage}=r.choice;
         last=Object.freeze({rule,verified,candidates,shadows,localSinceAudit,stage,
           ...(relativeChoice?{contrast:r.choice.contrast}:{})});

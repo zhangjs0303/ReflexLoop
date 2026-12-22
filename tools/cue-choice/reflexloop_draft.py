@@ -299,7 +299,7 @@ class DraftSession:
                                    record_id=record_id)
 
     async def _run_one(self, page, *, instruction, on, caption, reuse_choice,
-                       dispatch_within_ms, record_id, bundle=None, transfer_route=None):
+                       dispatch_within_ms, record_id, bundle=None, transfer_route=None, transfer_columns=None):
         _check(self._p is not None and not self._closed)
         if bundle is None:
             _check(not self._busy and page not in _HELD)
@@ -312,6 +312,7 @@ class DraftSession:
         if self._segments is not None:
             _check(bundle is not None and title in self._segments)
             expected += "/" + self._segments[title]
+        _check(transfer_columns is None or transfer_route is not None)
         if transfer_route is not None:
             _check(self._transfer_enabled and self._infer_pages and bundle is not None and reuse_choice)
             expected = transfer_route.replace("{id}", record_id)
@@ -376,6 +377,7 @@ class DraftSession:
                               **({"recordId": record_id} if expected else {}),
                               **({"segment": self._segments[title]} if self._infer_pages else {}),
                               **({"transferRoute": transfer_route} if transfer_route is not None else {}),
+                              **({"transferColumns": transfer_columns} if transfer_columns is not None else {}),
                               "available": transfer_route is None and self._deepseek is not None and self._deepseek.remaining > 0,
                               "on": on, "reuseChoice": reuse_choice, "dispatchWithinMs": remaining})
             while True:
@@ -523,6 +525,8 @@ class DraftSession:
                     _check(data["mapping"].get("recordId") == record_id)
                     if transfer_route is not None:
                         _check(data["mapping"]["transferURL"] == expected)
+                        if transfer_columns is not None:
+                            _check(data["mapping"]["sourceColumns"] == list(map(list, transfer_columns)))
                     callback = self._verify if external else self._approve
                     answer = await consult(callback, task, goal, data["mapping"]) is True
                     if answer:

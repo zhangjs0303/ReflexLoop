@@ -22,6 +22,8 @@ python3 tools/cue-choice/transfer_agent.py --trace
 
 每单三次打开子页、三次勾选、一回汇总。最后一步始终有明确的返回链接。A 的选行由 Playwright 脚本操作，B、C 用当前 DOM 激活控件。例如 B 的路线表里有一行得 30 分，资格栏为 false，系统选了符合条件的 28 分。这个例子验证了接入和复用逻辑，未测真实模型速度。
 
+如果两个站点能打开同一张工单，可以选择[对照两份可见表格识别改名字段](COLUMN-ALIGNMENT.md)。下文描述默认的列名严格匹配模式。
+
 ## 哪些东西可以迁移
 
 - **复用选择逻辑。** 顺序和每张表的规则要先在 A 分别完成核验。目标站只能读这些规则，不能请教师补答案、调用外部代理输入或增加训练样本。每次本地使用仍会增加复核计数，换站无法绕开原有复核期限。
@@ -75,7 +77,7 @@ async def process(queue, agent, policy):
 
 Run the two commands above with Node, Python Playwright and Chromium installed. The fixture is offline. A scripted teacher takes four tickets on A to establish the route and the table policies. Two other synthetic origins change link paths, row order, columns, receipt identifiers and return labels. Each completes seven actions using the current DOM, with no teacher callback. Live speed and vision accuracy remain unmeasured.
 
-Keep a single DraftRoutine session. Opt in with discover_pages=True and permit_transfer, and provide transfer_route only for an independently approved target with reuse=True. The source template remains the memory key. The target URL binds every actual page check and appears in mapping.transferURL for row approval. The host must separately authorize the workflow, exact links, rows, network and final outcome. Keep the same task meaning, instructions, captions, field names and types. Use only trusted, exclusive and reversible drafts.
+Keep a single DraftRoutine session. Opt in with discover_pages=True and permit_transfer, and provide transfer_route only for an independently approved target with reuse=True. The source template remains the memory key. The target URL binds every actual page check and appears in mapping.transferURL for row approval. The host must separately authorize the workflow, exact links, rows, network and final outcome. By default, keep the same task meaning, instructions, captions, field names and types. [Paired views](COLUMN-ALIGNMENT.md) optionally allow renamed fields under independent authorization. Use only trusted, exclusive and reversible drafts.
 
 A target cannot train the decision rule or fall back to the source teacher. Successful visits retain separate link and receipt bindings, and count toward the same audit interval. If transfer.ready is false, return to the source for verification. On handoff or inspect, stop and check what already happened. A tie or renamed column may be discovered after entering a target page.
 

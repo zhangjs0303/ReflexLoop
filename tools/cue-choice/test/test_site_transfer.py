@@ -149,3 +149,76 @@ class SiteTransfer(unittest.IsolatedAsyncioTestCase):
             r,req,events=await self.ticket(runner,4,C,transfer_route=None)
             self.assertEqual((r["reason"],len(req),events),("draft-record-mismatch",1,[]))
             self.assertFalse(self.calls)
+
+    async def test_bilingual_example_never_reopens_source_for_second_ticket(self):
+        records = (await practice(renamed=True))["records"]
+        first,second = records[4:]
+        self.assertEqual(first["columns"],dict(compared=3,reused=0))
+        self.assertEqual(first["reference"]["actions"],[])
+        self.assertEqual(len(first["reference"]["requests"]),4)
+        self.assertNotIn("reference",second)
+        self.assertEqual(second["columns"],dict(compared=0,reused=3))
+        for r,n,k in ((first,5,4),(second,6,2)):
+            self.assertEqual(r["teacher"],[])
+            self.assertEqual(r["events"][1:6:2], [["select",s,f"{s}-{n}-{k}",False] for s in ORDER])
+
+    async def test_no_partial_opt_in(self):
+        for bad in (dict(reference_page=yes),dict(permit_columns=yes),
+                    dict(reference_page=yes,permit_columns=yes,permit_transfer=None)):
+            with self.assertRaises(ValueError):
+                self.session(**bad)
+
+    async def test_no_action_on_wrong_reference_veto_or_changed_table(self):
+        for fault,reason in (("wrong","reference-unavailable"),("value","reference-mismatch"),
+                             ("deny","columns-denied"),("changed","reference-changed"),
+                             ("target","draft-workflow-changed")):
+            with self.subTest(fault=fault):
+                mirror,_,_,inputs = await open_ticket(self.ctx,4,opaque=True)
+                self.addAsyncCleanup(mirror.close)
+                async def reference(src,dest,title):
+                    if fault != "wrong":
+                        await mirror.goto(src)
+                    if fault == "value":
+                        await mirror.locator("tbody td").nth(1).evaluate("el=>el.textContent='90'")
+                    return mirror
+
+                async def veto(src,dest,title,pairs):
+                    self.assertIn(("Cost","Score"),pairs)
+                    if fault == "changed":
+                        await mirror.locator("tbody td").nth(1).evaluate("el=>el.textContent='91'")
+                    if fault == "target":
+                        await self.page.locator("tbody td").nth(3).evaluate("el=>el.textContent='91'")
+                    return fault != "deny"
+
+                async with self.session(reference_page=reference,permit_columns=veto) as runner:
+                    await self.train(runner)
+                    before=self.calls.copy()
+                    r,req,events=await self.ticket(runner,4,B,"schema")
+                    self.assertEqual((r["status"],r["reason"],r["retired"]),("inspect",reason,True),r)
+                    self.assertEqual((inputs,events,self.calls),([],[["page","Route"]],before))
+                    self.assertFalse(runner._targets)
+
+    async def test_policy_sees_real_columns_and_further_header_change_stops(self):
+        mirror,_,_,inputs=await open_ticket(self.ctx,4,opaque=True)
+        self.addAsyncCleanup(mirror.close)
+        reads,seen=[],[]
+        async def reference(src,dest,title):
+            reads.append(title)
+            await mirror.goto(src)
+            return mirror
+        async def policy(task,goal,mapping):
+            if "transferURL" not in mapping:
+                return True
+            seen.append(mapping["transferURL"])
+            return (mapping["transferURL"]==self.page.url and mapping["checkColumn"]=="预览"
+                    and ["评分","Score"] in mapping["sourceColumns"]
+                    and all(set(r["values"])=={"评分","可选"} for r in task["rows"]))
+        async with self.session(reference_page=reference,permit_columns=yes,approve=policy) as runner:
+            await self.train(runner)
+            before=self.calls.copy()
+            r,_,_=await self.ticket(runner,4,B,"translated")
+            self.assertEqual((r["status"],inputs,len(seen)),("done",[],3),r)
+            self.assertNotIn("Route-5-",repr(runner._targets))
+            r,_,events=await self.ticket(runner,5,B)
+            self.assertEqual((r["reason"],events),("draft-binding-changed",[["page","Route"]]))
+            self.assertEqual((reads,self.calls), (list(ORDER),before))

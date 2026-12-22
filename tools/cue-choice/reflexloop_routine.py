@@ -7,6 +7,7 @@ import re
 import time
 from types import MappingProxyType
 
+from reflexloop_columns import AlignmentError, align
 from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text
 
 __all__ = ["DraftRoutine"]
@@ -31,13 +32,15 @@ class DraftRoutine:
     when this teacher may see the full visible nav strip as well as the table.
     permit_step(prefix_including_current, index, record_id)
     and verify_complete(order, record_id) must independently return True.
+    Optional paired-field discovery requires both reference_page(src, dest, caption)
+    and permit_columns(src, dest, caption, pairs). Pairs are (target, source).
     All callbacks except authority are async. Plan and policy are read-only.
     """
 
     def __init__(self, *, goal, steps, plan=None, next_step=None, permit_step, verify_complete,
                  exact_url=None, record_route=None, pages=None, review_link=None,
                  permit_navigation=None, discover_pages=False, navigate_from_image=False,
-                 permit_transfer=None, **session):
+                 permit_transfer=None, reference_page=None, permit_columns=None, **session):
         _check(_text(goal) and type(steps) is dict and 2 <= len(steps) <= 8)
         _check(all(_text(k) and type(v) is tuple and len(v) == 2
                    and _text(v[0]) and type(v[1]) is bool for k, v in steps.items()))
@@ -63,6 +66,9 @@ class DraftRoutine:
         _check(permit_transfer is None or (discover_pages and callable(permit_transfer)))
         self._session._transfer_enabled = permit_transfer is not None
         self._permit_transfer = permit_transfer
+        _check((reference_page is None and permit_columns is None) or
+               (permit_transfer is not None and callable(reference_page) and callable(permit_columns)))
+        self._reference, self._permit_columns = reference_page, permit_columns
         self._targets = {}
         if pages is not None or discover_pages:
             _check(record_route is not None and callable(permit_navigation))
@@ -143,6 +149,7 @@ class DraftRoutine:
         review = self._review
         confirmed_fields = set()
         schema, digests, ready = {}, {}, []
+        aliases, compared = {}, set()
         budget_at_entry = 0
         current, source, reason = None, None, None
         status, uncertain = "handoff", False
@@ -180,6 +187,49 @@ class DraftRoutine:
             if op == "bundleCheck" and reply["done"] != done[base:]:
                 raise _Stop("unexpected-prefix")
             return reply
+
+        async def match_columns(key, cols, dest):
+            # The owner opens a second, read-only page. No source navigation,
+            # answer, selection state or screenshot crosses this interface.
+            src = s._route.replace("{id}", record_id) + "/" + s._segments[key]
+            ref = await consult(self._reference, src, dest, key)
+            if ref is None or ref in _HELD or ref.url != src or src == dest:
+                raise _Stop("reference-unavailable")
+            _HELD.add(ref)
+            reader = None
+            try:
+                reader = await asyncio.wait_for(ref.evaluate_handle(
+                    s._source, {"discover": True, "visual": False}), remaining()/1000)
+
+                async def read():
+                    if ref.url != src or page.url != dest:
+                        raise _Stop("reference-mismatch")
+                    data = await asyncio.wait_for(reader.evaluate(
+                        _CALL, {"op": "inspect", "instruction": key}), remaining()/1000)
+                    if ref.url != src or not data.get("ok"):
+                        raise _Stop("reference-mismatch")
+                    return data
+
+                left = await read()
+                right = await check("inspect", instruction=key)
+                try:
+                    pairs = align(left, right, self._columns[key], cols)
+                except AlignmentError as exc:
+                    raise _Stop(str(exc)) from exc
+                if await consult(self._permit_columns, src, dest, key, pairs) is not True:
+                    raise _Stop("columns-denied")
+                if await read() != left:
+                    raise _Stop("reference-changed")
+                await check()
+                compared.add(key)
+                return pairs
+            finally:
+                try:
+                    if reader is not None:
+                        with contextlib.suppress(Exception):
+                            await asyncio.wait_for(reader.dispose(), 2)
+                finally:
+                    _HELD.discard(ref)
 
         async def arrive(title=None):
             nonlocal handle, base, budget_at_entry, review
@@ -225,7 +275,16 @@ class DraftRoutine:
             if pages is not None:
                 saved[:] = done
             for key, cols, values in zip(titles, frame["columns"], frame["values"], strict=True):
-                if self._columns is not None and self._columns[key] != cols:
+                if transfer and self._reference is not None:
+                    # Pin even an exact match. Later drift cannot trigger a
+                    # fresh comparison inside an established target binding.
+                    pin(("headers", key), tuple(cols))
+                    if self._columns[key] != cols:
+                        slot = ("aliases", key)
+                        if slot not in bound:
+                            bound[slot] = await match_columns(key, cols, expected)
+                        aliases[key] = bound[slot]
+                elif self._columns is not None and self._columns[key] != cols:
                     raise _Stop("workflow-columns-changed")
                 schema[key] = cols
                 digests[key] = hashlib.sha256(json.dumps(
@@ -433,6 +492,7 @@ class DraftRoutine:
                 r = await s._run_one(page, instruction=instruction, caption=title, on=on,
                                      reuse_choice=reuse, dispatch_within_ms=budget,
                                      record_id=record_id, bundle=handle,
+                                     transfer_columns=aliases.get(title),
                                      transfer_route=(template + "/" + pages[title][0]) if transfer else None)
                 uncertain = r["status"] == "inspect"
                 choice = r.get("choice", {})
@@ -506,6 +566,8 @@ class DraftRoutine:
                     **(dict(transfer=dict(active=transfer, ready=not s._closed and self._rows_ready
                                           and len(self._samples) == 3 and self._uses < 5))
                        if self._permit_transfer is not None else {}),
+                    **(dict(columns=dict(compared=len(compared), reused=len(aliases)-len(compared)))
+                       if transfer and self._reference is not None else {}),
                     **(dict(teacher=dict(events=audit, grants=sum(e["authorized"] for e in audit),
                                          remaining=s._deepseek.remaining)) if s._deepseek else {}),
                     **(dict(visited=route, witnessed=saved) if pages is not None else {}),

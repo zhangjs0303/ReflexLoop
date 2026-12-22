@@ -173,8 +173,9 @@ async function main(){
       const transfer=m.transferRoute!==undefined;
       if(transfer)need(init.transfer===true&&inferred&&m.reuseChoice&&!init.storage&&
         typeof m.transferRoute==='string'&&m.transferRoute!==learnedRoute);
+      need(m.transferColumns===undefined||transfer);
       const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
-        ...(transfer?{transferFrom:learnedRoute}:{}),
+        ...(transfer?{transferFrom:learnedRoute,transferColumns:m.transferColumns}:{}),
         recordRoute:transfer?m.transferRoute:learnedRoute,
         discover:true,radioGroup:init.radioGroup,relativeChoice:init.relativeChoice,
         reversibleDraft:true,...planner,imageAvailable:!harness||available,

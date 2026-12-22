@@ -145,3 +145,56 @@ test('a changed column cannot inherit across records, and post-click routing req
   assert.equal(await page.evaluate(()=>window.clicked),1);
   assert.equal(memory.counts().blocked,true);
 });
+
+test('renamed date column keeps the target policy and validates the source type',offline,async t=>{
+  const {page,load,visit,calls}=await setup(t);
+  const caption=earliest;
+  for(let i=0;i<5;i++){
+    await load(url(String(i)),i);
+    assert.equal((await visit(String(i),{caption})).status,'changed');
+  }
+  const target=route.replace('queue.test','mirror.test'),id='999';
+  const pairs=[['Name','Delivery'],['Pick','Preview'],['Arrival','Due']];
+  const grants=[];
+  const patch={caption,recordRoute:target,transferFrom:route,transferColumns:pairs,
+    approve(task,goal,{mapping}){
+      grants.push({task,goal,mapping});
+      return mapping.transferURL===url(id,target)&&goal.text==='Pine';
+    }};
+  await load(url(id,target),5);
+  await page.locator('th').evaluateAll((nodes,labels)=>nodes.forEach((n,i)=>n.textContent=labels[i]),['Name','Arrival','Pick']);
+  const wrong=await visit(id,{...patch,transferColumns:[...pairs.slice(0,2),['Other','Due']]});
+  assert.equal(wrong.reason,'draft-transfer-columns');
+  assert.equal(grants.length,0);
+  const r=await visit(id,patch);
+  assert.equal(r.status,'changed',JSON.stringify(r));
+  assert.equal(r.choice.source,'local');
+  assert.equal(grants.length,1);
+  const {task,mapping}=grants[0];
+  assert.ok(Object.isFrozen(task.rows[0].values)&&Object.isFrozen(mapping.sourceColumns[0]));
+  assert.deepEqual(mapping.sourceColumns,pairs);
+  assert.equal(mapping.checkColumn,'Pick');
+  assert.deepEqual(task.rows[1].values,{Arrival:'2026-10-08'});
+  assert.equal(await page.locator('input:checked').count(),1);
+  await page.locator('tbody tr').evaluateAll(rows=>rows.forEach((r,i)=>r.cells[1].textContent=String(5+i)));
+  assert.equal((await visit(id,patch)).reason,'draft-mapping-changed');
+  assert.equal(grants.length,1);
+  assert.equal(await page.evaluate(()=>window.clicked),1);
+  assert.equal(calls.length,5);
+});
+
+test('no field remapping outside transfer or with duplicate, swapped or executable fields',offline,async t=>{
+  const {visit}=await setup(t);
+  const pairs=[['Name','Delivery'],['Pick','Preview'],['Arrival','Due']];
+  await assert.rejects(visit('22',{transferColumns:pairs}),{code:'draft-transfer-columns'});
+  let touched=false;
+  const getter=pairs.slice();
+  Object.defineProperty(getter,0,{get(){touched=true;return pairs[0];}});
+  for(const bad of [getter,new Proxy(pairs,{}),pairs.slice(1),[...pairs,pairs[2]],
+    [...pairs.slice(0,2),['Arrival','Preview']],[...pairs.slice(0,2),['Preview','Due']],
+    [...pairs.slice(0,2),['__proto__','Due']]]){
+    await assert.rejects(visit('22',{caption:earliest,transferFrom:route.replace('blue','red'),
+      transferColumns:bad}),{code:'draft-transfer-columns'});
+  }
+  assert.equal(touched,false);
+});
