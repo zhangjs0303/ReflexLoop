@@ -1,4 +1,5 @@
 """Offline AppKit preflight. Always refuse upload and all input."""
+import argparse
 import asyncio
 import base64
 import json
@@ -60,5 +61,30 @@ async def check():
                 sealedStates=len(frames), outcome=r["harness"][0]["outcome"])
 
 
+async def practice_preflight():
+    """Use the normal cold-start route, but refuse the first outgoing PNG."""
+    from desktop_practice import practice_with_target
+    profile=await check_deepseek()
+    seen=[]
+
+    async def refuse(png, instruction):
+        seen.append((int.from_bytes(png[16:20],"big"),int.from_bytes(png[20:24],"big")))
+        return False
+
+    target=DeepSeekTarget(max_calls=1,authorize_upload=refuse,allow_upload=True)
+    batch=await practice_with_target(target,count=1,incremental=True,compare=True,within_ms=30000)
+    row=batch["records"][0]
+    if (row["status"]!="handoff" or row["reason"]!="harness-denied" or len(seen)!=1
+            or target.grants or row["events"] or row["inputs"] or row["taps"]
+            or row["practice"]["records"] or len(row["frames"])!=1):
+        raise RuntimeError("cold-start preflight failed: "+str(row["reason"]))
+    return dict(profile=profile,denied=seen,grants=target.grants,taps=len(row["taps"]),
+                learned=row["practice"]["records"],sealedStates=len(row["frames"]),
+                outcome=row["harness"][0]["outcome"])
+
+
 if __name__ == "__main__":
-    print(json.dumps(asyncio.run(check()), indent=2))
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--practice",action="store_true")
+    args=parser.parse_args()
+    print(json.dumps(asyncio.run(practice_preflight() if args.practice else check()), indent=2))

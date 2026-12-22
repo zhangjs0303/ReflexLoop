@@ -1,16 +1,48 @@
-"""Read-only DeepSeek Harness decisions for an exclusive PixelChecklist.
+"""Read-only screenshot decisions for an exclusive PixelChecklist.
 
-No account access at import. Only an explicit DeepSeekTarget may grant uploads.
+No account access at import. Trusted callers choose a Python agent or DeepSeek Harness.
 """
 import asyncio
 import hashlib
 import json
+from io import BytesIO
+from PIL import Image
 import time
 
 from reflexloop_checklist import Checklist, _need, _name, _Stop
-from reflexloop_draft import DeepSeekTarget, DraftSession
+from reflexloop_draft import DeepSeekTarget, DraftSession, _DecisionBudget
 from reflexloop_pixels import PixelChecklist
 from reflexloop_practice import DesktopPractice
+
+
+class ScreenshotTarget(_DecisionBudget):
+    """Trusted in-process agent. Both callbacks receive only PNG and instruction.
+
+    decide() returns one exact label or None to stop. The host is responsible
+    for isolating its own callback and enforcing any external service limits.
+    """
+    def __init__(self, *, max_calls, authorize_image, decide, allow_screenshots=False):
+        if allow_screenshots is not True or not callable(decide):
+            raise ValueError("explicit screenshot permission and decision callback required")
+        super().__init__(max_calls, authorize_image)
+        self._decide = decide
+
+    async def _choose(self, png, prompt, grant):
+        # PixelChecklist already validated size, opacity and animation.
+        # Rebuild from pixels alone. Do not forward text chunks or profiles.
+        with Image.open(BytesIO(png),formats=["PNG"]) as raw:
+            image = Image.frombytes("RGB", raw.size, raw.convert("RGB").tobytes())
+        buf = BytesIO()
+        image.save(buf, format="PNG", compress_level=1)
+        outgoing = buf.getvalue()
+        _need(len(outgoing) <= 8*1024**2, "bad-frame")
+        if not await grant(outgoing):
+            return dict(outcome="denied")
+        reply = await self._decide(outgoing, prompt)
+        if reply is None:
+            return dict(outcome="stop")
+        _need(type(reply) is str, "invalid-target")
+        return dict(outcome="select", menu=dict(op="select",text=_name(reply)))
 
 
 def _instruction(view, goal, steps):
@@ -32,7 +64,7 @@ async def run_pixels(surface, *, target, record, goal, steps, authority, authori
     Share target with the source and subsequent tasks to preserve its grant cap.
     No teacher is started when all current decisions can be made locally.
     """
-    if (type(target) is not DeepSeekTarget or type(surface) is not PixelChecklist
+    if (type(target) not in (DeepSeekTarget, ScreenshotTarget) or type(surface) is not PixelChecklist
             or (skill is not None and type(skill) not in (Checklist, DesktopPractice))
             or type(steps) is not dict or not 2 <= len(steps) <= 8
             or not all(callable(f) for f in (authority, authorize, permit, verify))
@@ -113,6 +145,7 @@ async def run_pixels(surface, *, target, record, goal, steps, authority, authori
             guard()
             _need(target._reserve(), "harness-budget")
             event["authorized"] = True
+            event["outcome"] = "granted"
             return True
 
         try:
@@ -121,18 +154,21 @@ async def run_pixels(surface, *, target, record, goal, steps, authority, authori
             prompt = _instruction(view, goal, steps)
             png = await surface.current_png(view.revision)
             guard()
-            if port is None:
-                port = DraftSession(scope="pixel-target", authority=authority,
-                                    approve=lambda *_: False, deepseek=target,
-                                    reversible_draft=True, allow_screenshots=True, node=node)
-                port._menu_enabled = port._pixels_only = True
-                await port.__aenter__()
-            guard()
-            port._busy = True
-            try:
-                result = await port._menu_target(png, prompt, grant)
-            finally:
-                port._busy = False
+            if type(target) is ScreenshotTarget:
+                result = await target._choose(png, prompt, grant)
+            else:
+                if port is None:
+                    port = DraftSession(scope="pixel-target", authority=authority,
+                                        approve=lambda *_: False, deepseek=target,
+                                        reversible_draft=True, allow_screenshots=True, node=node)
+                    port._menu_enabled = port._pixels_only = True
+                    await port.__aenter__()
+                guard()
+                port._busy = True
+                try:
+                    result = await port._menu_target(png, prompt, grant)
+                finally:
+                    port._busy = False
             guard()
             event["outcome"] = result["outcome"]
             if result["outcome"] == "failed":
@@ -172,7 +208,7 @@ async def run_pixels(surface, *, target, record, goal, steps, authority, authori
     elapsed = time.monotonic_ns()-start
     # Intervals are nested. Never add the teacher duration to the clock again.
     mode = "direct" if skill is None else "practice" if type(skill) is DesktopPractice else "reuse"
-    return dict(**result, mode=mode,
+    return dict(**result, mode=mode, provider="python" if type(target) is ScreenshotTarget else "deepseek",
                 elapsedNs=elapsed, teacherPathNs=sum(e["elapsedNs"] for e in audit),
                 inputs=checkpoints, harness=audit,
                 grants=sum(e["authorized"] for e in audit), targetRemaining=target.remaining)

@@ -6,6 +6,14 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+## 接入你的截图代理 / Bring your screenshot agent
+
+让代理接收当前 PNG 和任务文字，返回完整按钮名或停止。先用 `python3 tools/cue-choice/check_desktop_agent.py` 在 Mac 上离线试跑。换序后的两张合成草稿共 28 步都由本地规则完成。任务允许任意开栏顺序。
+
+Use a trusted Python callback or DeepSeek Harness. The bundled check uses an offline OCR script. No live model was timed.
+
+[接入与复现 / Guide](tools/cue-choice/SCREENSHOT-TARGET.md) · [Python](tools/cue-choice/reflexloop_pixel_harness.py) · [离线示例 / Demo](tools/cue-choice/check_desktop_agent.py)
+
 ## 从第一张桌面单开始练习 / Start on desktop
 
 在 Mac 上直接运行 `python3 tools/cue-choice/desktop_practice.py`。六张合成草稿每张 14 步，脚本教师请求依次为 **14、14、14、11、4、4**。每单操作结束后独立核对，通过才更新记忆。

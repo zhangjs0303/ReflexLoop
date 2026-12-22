@@ -1,4 +1,4 @@
-"""Desktop-only checklist practice. Offline teacher, no browser, no global input."""
+"""Private desktop checklist. CLI uses an offline teacher. No browser or global input."""
 import argparse
 import asyncio
 import hashlib
@@ -11,8 +11,11 @@ import time
 from checklist_fixture import CASES, NAMES, STEPS, Preview, PreviewCapture, build, draft, sections
 from reflexloop_pixels import PixelChecklist, VisionWorker
 from reflexloop_practice import DesktopPractice
+from reflexloop_pixel_harness import run_pixels, ScreenshotTarget
+from reflexloop_draft import DeepSeekTarget
 
 GOAL = "Prepare a delivery quote"
+FREE_GOAL = GOAL + ". Complete every section once. Any section order is valid."
 
 
 def practice_draft(i, tie=False):
@@ -33,10 +36,10 @@ def practice_draft(i, tie=False):
     return tables
 
 
-def _expected(i,tables):
+def _expected(i,tables,*,order=None):
     # Independent of inferred rules and OCR. Read only after input is sealed.
     reference=[]
-    for name in sections(i):
+    for name in (sections(i) if order is None else order):
         t=next(t for t in tables if t["title"]==name)
         col,flag=[1+t["columns"].index(k) for k in ("Score","Eligible")]
         pick=min if name=="Packaging" else max
@@ -50,10 +53,14 @@ def _expected(i,tables):
 
 
 class Demo:
-    def __init__(self, *, incremental=False, compare=False):
+    def __init__(self, *, incremental=False, compare=False, target=None, direct=False, within_ms=420000):
+        self.target=target
+        self.direct=direct
+        self.within_ms=within_ms
+        self.goal=GOAL if target is None else FREE_GOAL
         self.compare=compare
         self.incremental=incremental
-        self.memory=DesktopPractice(goal=GOAL,steps=STEPS,authority=lambda:"local-demo",
+        self.memory=DesktopPractice(goal=self.goal,steps=STEPS,authority=lambda:"local-demo",
                                     review=self.review,reversible_draft=True)
 
     async def seal(self):
@@ -63,10 +70,20 @@ class Demo:
                 raise RuntimeError("unsealed host")
         return self.frames
 
+    def correct(self, frames):
+        if self.observed!=frames or len(frames)!=2*len(STEPS)+1:
+            return False
+        done=frames[-1]["done"]
+        if self.target is None:
+            return done==_expected(self.index,self.tables)
+        # Any permutation is valid. No fixture itinerary is consulted.
+        order=[pair[0] for pair in done]
+        return (len(order)==len(STEPS) and set(order)==set(STEPS)
+                and done==_expected(self.index,self.tables,order=order))
+
     async def review(self, final, tables):
         frames=await self.seal()
-        return (self.observed==frames and len(tables)==len(STEPS)
-                and frames[-1]["done"]==_expected(self.index,self.tables))
+        return len(tables)==len(STEPS) and self.correct(frames)
 
     async def one(self, app, i, recognize, retry, *, fault=None, capture_dir=None):
         self.index=i
@@ -124,7 +141,7 @@ class Demo:
                 return await surface.press(*args)
 
         async def authorize(key,goal,spec):
-            return key==record and goal==GOAL and dict(spec)==STEPS
+            return key==record and goal==self.goal and dict(spec)==STEPS
 
         async def choose_section(view):
             questions.append(["open",view.revision])
@@ -138,7 +155,16 @@ class Demo:
             best=min if view.active=="Packaging" else max
             return best(pool,key=lambda row:int(row[score]))[0]
 
+        def remember(view):
+            # A regular decision hook sees the pre-action view, never native fields.
+            if self.target is not None:
+                observed.append(dict(record=view.record,revision=view.revision,clear=True,
+                                     active=view.active,available=list(view.available),
+                                     done=list(map(list,view.done)),columns=list(view.columns),
+                                     rows=list(map(list,view.rows))))
+
         async def permit(view,kind,target):
+            remember(view)
             if fault=="interrupt" and kind=="open" and target=="Carrier":
                 await host.request("interrupt")
             if kind=="open":
@@ -147,16 +173,26 @@ class Demo:
             return any(row[0]==target and row[flag]=="true" for row in view.rows)
 
         async def verify(view):
+            remember(view)
             return not view.available and len(view.done)==len(STEPS)
 
         try:
             if await host.request("load",record=record,sections=self.tables)!={"ok":True}:
                 raise RuntimeError("native draft unavailable")
             start=time.monotonic_ns()
-            r=await self.memory.run(Recorder(),record=record,authorize=authorize,
-                                    choose_section=choose_section,choose_row=choose_row,
-                                    permit=permit,verify=verify,within_ms=60000)
+            if self.target is None:
+                r=await self.memory.run(Recorder(),record=record,authorize=authorize,
+                                        choose_section=choose_section,choose_row=choose_row,
+                                        permit=permit,verify=verify,within_ms=60000)
+            else:
+                r=await run_pixels(surface,target=self.target,record=record,goal=self.goal,steps=STEPS,
+                                   authority=lambda:"local-demo",authorize=authorize,permit=permit,
+                                   verify=verify,skill=None if self.direct else self.memory,
+                                   within_ms=self.within_ms)
+                questions.extend([e["kind"],e["revision"]] for e in r["harness"])
             frames=await self.seal()
+            if self.target is not None and self.direct and r["status"]=="done" and not self.correct(frames):
+                r.update(status="inspect",reason="direct-review-denied",retired=True)
             timings.update(elapsedNs=time.monotonic_ns()-start,unchanged=stream.hits,pngBytes=stream.payload)
         finally:
             process.stdin.close()
@@ -170,18 +206,17 @@ class Demo:
                     menuReads=surface.menu_reads)
 
 
-async def practice(*,fault=None,capture_dir=None,incremental=False,compare=False):
+async def _batch(demo, *, count, capture_dir, fault=None):
     if sys.platform!="darwin":
         raise RuntimeError("macOS required")
     if capture_dir:
         capture_dir.mkdir(exist_ok=False)
-    demo=Demo(incremental=incremental,compare=compare)
     results=[]
     with tempfile.TemporaryDirectory() as tmp:
         app,ocr=await build(Path(tmp))
         first,second=VisionWorker(ocr,english=True),VisionWorker(ocr)
         try:
-            for i in range(6):
+            for i in range(count):
                 r=await demo.one(app,i,first,second,fault=fault if i==5 else None,capture_dir=capture_dir)
                 results.append(r)
                 if r["status"]!="done":
@@ -189,6 +224,34 @@ async def practice(*,fault=None,capture_dir=None,incremental=False,compare=False
         finally:
             await first.close()
             await second.close()
+    return results
+
+
+async def practice_with_target(target, *, direct=False, count=6, capture_dir=None,
+                               incremental=False, compare=False, within_ms=420000):
+    """Run the private desktop fixture with a caller-owned screenshot policy.
+
+    External inference is possible only with a target supplied by the caller.
+    For direct and learning runs use separate drafts and account for all grants.
+    """
+    if (type(target) not in (ScreenshotTarget,DeepSeekTarget) or type(direct) is not bool
+            or type(count) is not int or not 1<=count<=6
+            or type(incremental) is not bool or type(compare) is not bool
+            or type(within_ms) is not int or not 1<=within_ms<=1800000):
+        raise ValueError("invalid desktop agent configuration")
+    demo=Demo(incremental=incremental,compare=compare,target=target,direct=direct,within_ms=within_ms)
+    start=time.monotonic_ns()
+    records=await _batch(demo,count=count,capture_dir=capture_dir)
+    return dict(passed=len(records)==count and all(r["status"]=="done" for r in records),
+                mode="direct" if direct else "practice",requestedRecords=count,
+                provider=records[0]["provider"],incrementalMenu=incremental,compareImage=compare,
+                grants=sum(r["grants"] for r in records),targetRemaining=target.remaining,
+                batchNs=time.monotonic_ns()-start,records=records)
+
+
+async def practice(*,fault=None,capture_dir=None,incremental=False,compare=False):
+    demo=Demo(incremental=incremental,compare=compare)
+    results=await _batch(demo,count=6,capture_dir=capture_dir,fault=fault)
     ok=len(results)==6 and all(r["status"]=="done" and r["frames"]==r["observed"]
                                and len(r["taps"])==14 for r in results[:5])
     end=results[-1]

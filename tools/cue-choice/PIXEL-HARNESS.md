@@ -1,6 +1,6 @@
 # 把截图交给谁？ / One pixel interface, two decision paths
 
-[English](#english) · [直接在桌面学习 / Desktop practice](DESKTOP-PRACTICE.md) · [接口](reflexloop_pixel_harness.py) · [本机预检](check_pixel_harness.py) · [跨端离线回归](test/test_pixel_harness.py) · [截图格式与宿主责任](PIXEL-CHECKLIST.md)
+[English](#english) · [接入 Python 代理 / ScreenshotTarget](SCREENSHOT-TARGET.md) · [直接在桌面学习 / Desktop practice](DESKTOP-PRACTICE.md) · [接口](reflexloop_pixel_harness.py) · [本机预检](check_pixel_harness.py) · [跨端离线回归](test/test_pixel_harness.py) · [截图格式与宿主责任](PIXEL-CHECKLIST.md)
 
 在受控草稿中，代理可以逐步请 DeepSeek Harness 看图，也可以带着已核验的浏览器经验，只在分支处请它帮忙。两种模式都要识别当前画面、核准操作、按坐标点击、再检查回执。模型只能返回一个完整的按钮名称或停止。它拿不到系统鼠标权限。
 

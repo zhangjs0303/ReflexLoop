@@ -109,10 +109,16 @@ def draft(i, tie=False):
     return result
 
 
+async def build_ocr(directory):
+    ocr=directory/"ocr"
+    source=Path(__file__).resolve().parent/"macos"/"local-ocr.swift"
+    await asyncio.to_thread(subprocess.run,["/usr/bin/swiftc","-O",str(source),"-o",str(ocr)],check=True)
+    return ocr
+
+
 async def build(directory):
     src=Path(__file__).resolve().parent/"macos"
-    app, ocr = directory/"app", directory/"ocr"
-    for out, args in ((app,["-parse-as-library",str(src/"ChecklistPreview.swift")]),
-                      (ocr,["-O",str(src/"local-ocr.swift")])):
-        await asyncio.to_thread(subprocess.run,["/usr/bin/swiftc",*args,"-o",str(out)],check=True)
-    return app,ocr
+    app=directory/"app"
+    await asyncio.to_thread(subprocess.run,["/usr/bin/swiftc","-parse-as-library",
+                            str(src/"ChecklistPreview.swift"),"-o",str(app)],check=True)
+    return app,await build_ocr(directory)

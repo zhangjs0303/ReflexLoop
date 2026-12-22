@@ -79,18 +79,12 @@ async def check_deepseek(*, node="node"):
             await proc.wait()
 
 
-class DeepSeekTarget:
-    """Shared grant budget for the macOS Harness. One event loop only.
-
-    authorize_upload(png, goal) must affirm the exact crop and goal.
-    A granted call counts even if cancelled, failed or refused later.
-    """
-
-    def __init__(self, *, max_calls, authorize_upload, allow_upload=False):
-        _check(allow_upload is True and callable(authorize_upload)
-               and type(max_calls) is int and 0 < max_calls <= 1000000)
+class _DecisionBudget:
+    """Single-event-loop budget shared across records of a single target."""
+    def __init__(self, max_calls, authorize):
+        _check(callable(authorize) and type(max_calls) is int and 0 < max_calls <= 1000000)
         self._limit = max_calls
-        self._authorize = authorize_upload
+        self._authorize = authorize
         self._grants = 0
 
     def _reserve(self):
@@ -107,6 +101,18 @@ class DeepSeekTarget:
     @property
     def grants(self):
         return self._grants
+
+
+class DeepSeekTarget(_DecisionBudget):
+    """Shared grant budget for the macOS Harness. One event loop only.
+
+    authorize_upload(png, goal) must affirm the exact crop and goal.
+    A granted call counts even if cancelled, failed or refused later.
+    """
+
+    def __init__(self, *, max_calls, authorize_upload, allow_upload=False):
+        _check(allow_upload is True)
+        super().__init__(max_calls, authorize_upload)
 
 
 class DraftSession:
