@@ -80,7 +80,7 @@ function acquire(memory){
   let closed=false;
   return {
     guard(){bank.store?.current();},
-    async run(host,request,{surface,mapping}){
+    async run(host,request,{surface,mapping,transfer=false}){
       need(!closed&&!bank.blocked,'draft-memory-review');
       const page=hash(surface),shape=hash(mapping);
       for(const item of bank.items.values()){
@@ -89,6 +89,8 @@ function acquire(memory){
       const {instruction,on}=request.task;
       const key=hash([page,shape,instruction,on]);
       let existing=bank.items.get(key);
+      // Never allocate or restore a habit from the destination surface.
+      if(transfer)need(!bank.store&&existing,'draft-transfer-unavailable');
       if(existing?.journal&&existing.journal.events.length>=bank.store.maxEvents){
         existing.habit.close();existing=undefined;
       }

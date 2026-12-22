@@ -12,6 +12,11 @@ from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text
 __all__ = ["DraftRoutine"]
 
 
+def _record_template(route):
+    return (type(route) is str and 0 < len(route) <= 512 and
+            re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9_-]+)+/\{id\}(?:/[a-zA-Z0-9_-]+)*", route))
+
+
 class _Stop(Exception):
     pass
 
@@ -31,7 +36,8 @@ class DraftRoutine:
 
     def __init__(self, *, goal, steps, plan=None, next_step=None, permit_step, verify_complete,
                  exact_url=None, record_route=None, pages=None, review_link=None,
-                 permit_navigation=None, discover_pages=False, navigate_from_image=False, **session):
+                 permit_navigation=None, discover_pages=False, navigate_from_image=False,
+                 permit_transfer=None, **session):
         _check(_text(goal) and type(steps) is dict and 2 <= len(steps) <= 8)
         _check(all(_text(k) and type(v) is tuple and len(v) == 2
                    and _text(v[0]) and type(v[1]) is bool for k, v in steps.items()))
@@ -54,10 +60,13 @@ class DraftRoutine:
         _check(type(discover_pages) is bool)
         self._session._infer_pages = discover_pages
         self._session._menu_enabled = navigate_from_image
+        _check(permit_transfer is None or (discover_pages and callable(permit_transfer)))
+        self._session._transfer_enabled = permit_transfer is not None
+        self._permit_transfer = permit_transfer
+        self._targets = {}
         if pages is not None or discover_pages:
             _check(record_route is not None and callable(permit_navigation))
-            _check(re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9_-]+)+/\{id\}(?:/[a-zA-Z0-9_-]+)*",
-                                record_route))
+            _check(_record_template(record_route))
         if discover_pages:
             _check(pages is None and review_link is None and all(spec[1] for spec in steps.values()))
             self._pages = MappingProxyType({})
@@ -83,6 +92,7 @@ class DraftRoutine:
 
     def _reset(self):
         self._order, self._samples, self._uses = None, [], 0
+        self._rows_ready = False
 
     async def __aenter__(self):
         await self._session.__aenter__()
@@ -90,6 +100,7 @@ class DraftRoutine:
 
     async def __aexit__(self, *_):
         self._reset()
+        self._targets.clear()
         await self._session.close()
 
     def _learn(self, order, signatures, repeated):
@@ -106,7 +117,7 @@ class DraftRoutine:
         ):
             self._samples.append(signatures)
 
-    async def run(self, page, *, record_id=None, reuse=False, within_ms=120000):
+    async def run(self, page, *, record_id=None, reuse=False, within_ms=120000, transfer_route=None):
         """Process one draft. A partial completion must never be replayed blindly."""
         s = self._session
         _check(s._p is not None and not s._closed and not s._busy and page not in _HELD)
@@ -114,7 +125,12 @@ class DraftRoutine:
         _check(record_id is None if s._route is None else _text(record_id))
         if s._route is not None:
             _check(re.fullmatch(r"(?:[0-9]{1,32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})", record_id))
-        href = self._url if s._route is None else s._route.replace("{id}", record_id)
+        transfer = transfer_route is not None
+        if transfer:
+            _check(self._permit_transfer and reuse and _record_template(transfer_route))
+            _check(transfer_route.replace("{id}", record_id) != s._route.replace("{id}", record_id))
+        template = transfer_route if transfer else s._route
+        href = self._url if template is None else template.replace("{id}", record_id)
         start = time.monotonic()
         deadline = start + within_ms / 1000
         handle = None
@@ -123,10 +139,10 @@ class DraftRoutine:
         infer = s._infer_pages
         pages = {} if infer else self._pages
         # Per-ticket proposals remain tentative until the final review succeeds.
-        bound = dict(self._discovered or {}) if infer else {}
+        bound = dict(self._targets.get(template, {}) if transfer else self._discovered or {})
         review = self._review
         confirmed_fields = set()
-        schema, digests = {}, {}
+        schema, digests, ready = {}, {}, []
         budget_at_entry = 0
         current, source, reason = None, None, None
         status, uncertain = "handoff", False
@@ -190,11 +206,12 @@ class DraftRoutine:
 
                 if title is None:
                     for name, slug in zip(self._titles, proposal["segments"], strict=True):
-                        if len(s._route) + len(slug) >= 512:
+                        if len(template) + len(slug) >= 512:
                             raise _Stop("draft-record-invalid")
                         pin(("route", name), slug)
                         pages[name] = (slug, None)
-                    s._segments = {k: v[0] for k, v in pages.items()}
+                    if not transfer:
+                        s._segments = {k: v[0] for k, v in pages.items()}
                 else:
                     review = proposal["review"]
                     pin(("return", None), review)
@@ -357,8 +374,15 @@ class DraftRoutine:
                 page.remove_listener("framenavigated", navigation)
 
         try:
-            await arrive()
             repeated = reuse and len(self._samples) == 3 and self._uses < 5
+            if transfer:
+                if not repeated or not self._rows_ready or not self._discovered:
+                    raise _Stop("transfer-not-ready")
+                if page.url != href:
+                    raise _Stop("draft-record-mismatch")
+                if await consult(self._permit_transfer, s._route, template, record_id) is not True:
+                    raise _Stop("transfer-denied")
+            await arrive()
             if repeated:
                 order, source = self._order, "local"
             elif self._visual_menu:
@@ -408,8 +432,14 @@ class DraftRoutine:
                 uncertain = True
                 r = await s._run_one(page, instruction=instruction, caption=title, on=on,
                                      reuse_choice=reuse, dispatch_within_ms=budget,
-                                     record_id=record_id, bundle=handle)
+                                     record_id=record_id, bundle=handle,
+                                     transfer_route=(template + "/" + pages[title][0]) if transfer else None)
                 uncertain = r["status"] == "inspect"
+                choice = r.get("choice", {})
+                ready.append(choice.get("stage") == "ready" and choice.get("localSinceAudit", 5) < 5)
+                if transfer and r["status"] in ("changed", "already") and choice.get("source") != "local":
+                    uncertain = True
+                    raise _Stop("transfer-unverified")
                 if s._deepseek:
                     audit.append(dict(kind="row", authorized=r["upload"]["authorized"],
                                       outcome=r.get("harness", {}).get("outcome", "unavailable")))
@@ -429,12 +459,17 @@ class DraftRoutine:
             if infer:
                 if confirmed_fields != set(self._titles):
                     raise _Stop("draft-receipt-mismatch")
-                self._discovered = bound
-            self._columns = schema
+                if transfer:
+                    self._targets[template] = bound
+                else:
+                    self._discovered = bound
+            if not transfer:
+                self._columns = schema
             signatures = tuple(digests[k] for k in self._titles)
             # No-op checks cannot promote an untested sequence of clicks.
             if repeated or all(step["status"] == "changed" for step in history):
                 self._learn(order, signatures, repeated)
+                self._rows_ready = all(ready)
             else:
                 self._reset()
             status = "done"
@@ -459,13 +494,18 @@ class DraftRoutine:
                 s._busy = False
                 _HELD.discard(page)
         if status != "done":
-            self._reset()
+            # A target refused before any navigation contributes no examples.
+            if not transfer or done or uncertain or route:
+                self._reset()
             if done or uncertain or route:
                 status = "inspect"
             if (status == "inspect" or reason in ("authority-changed", "order-disagreement")) and not s._closed:
                 await s._retire()
         return dict(status=status, reason=reason, stopped_at=current, completed=done, steps=history,
                     order_source=source, order_examples=len(self._samples),
+                    **(dict(transfer=dict(active=transfer, ready=not s._closed and self._rows_ready
+                                          and len(self._samples) == 3 and self._uses < 5))
+                       if self._permit_transfer is not None else {}),
                     **(dict(teacher=dict(events=audit, grants=sum(e["authorized"] for e in audit),
                                          remaining=s._deepseek.remaining)) if s._deepseek else {}),
                     **(dict(visited=route, witnessed=saved) if pages is not None else {}),

@@ -169,9 +169,14 @@ async function main(){
         need(segments.get(m.caption)===m.segment);
       }else need(m.segment===undefined);
       if(segments)need(segments.has(m.caption));
-      const recordRoute=segments?init.recordRoute+'/'+segments.get(m.caption):init.recordRoute;
+      const learnedRoute=segments?init.recordRoute+'/'+segments.get(m.caption):init.recordRoute;
+      const transfer=m.transferRoute!==undefined;
+      if(transfer)need(init.transfer===true&&inferred&&m.reuseChoice&&!init.storage&&
+        typeof m.transferRoute==='string'&&m.transferRoute!==learnedRoute);
       const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
-        discover:true,recordRoute,radioGroup:init.radioGroup,relativeChoice:init.relativeChoice,
+        ...(transfer?{transferFrom:learnedRoute}:{}),
+        recordRoute:transfer?m.transferRoute:learnedRoute,
+        discover:true,radioGroup:init.radioGroup,relativeChoice:init.relativeChoice,
         reversibleDraft:true,...planner,imageAvailable:!harness||available,
         approve:(task,goal,{mapping})=>ask('approve',{task,goal,mapping})});
       try{

@@ -246,3 +246,30 @@ class MenuTeacher(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((len(req),events), (2,[["page","Route"]]))
             self.assertEqual((len(self.logs()), teacher.grants), (1,1))
             self.assertEqual(r["teacher"]["events"][-1]["outcome"],"stale")
+
+    async def test_two_other_sites_without_new_teacher_grants(self):
+        from transfer_agent import alternate, B, C
+
+        async def permission(source, destination, record):
+            return source == ROUTE and destination in (B, C)
+
+        teacher = self.target(21)
+        async with self.runner(teacher, permit_transfer=permission) as agent:
+            for i in range(4):
+                r, _, _ = await self.run_ticket(agent, i)
+                self.assertEqual(r["status"], "done", r)
+            self.assertEqual((teacher.remaining,len(self.logs())),(0,21))
+            for i, destination in enumerate([B, C], start=4):
+                page, key, requests, events = await alternate(self.ctx, destination, i)
+                try:
+                    r = await agent.run(page, record_id=key, reuse=True, transfer_route=destination)
+                    self.assertEqual((r["status"],r["witnessed"]),("done",list(ORDER)),r)
+                    self.assertTrue(r["transfer"]["active"])
+                    self.assertEqual(r["teacher"]["grants"],0)
+                    self.assertEqual([e["outcome"] for e in r["teacher"]["events"]],["unused"]*6)
+                    self.assertEqual((len(events),len(requests)),(7,5))
+                    self.assertEqual([e[2] for e in events if e[0]=="select"],
+                                     replies(False)[i*6+1:i*6+6:2])
+                finally:
+                    await page.close()
+        self.assertEqual((len(self.approved),len(self.logs()),len(self.logs("profile"))),(21,21,21))

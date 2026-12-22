@@ -6,6 +6,16 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+## 换个网站，能沿用经验吗？ / Transfer across sites
+
+[跨站接入说明 / Integration guide](tools/cue-choice/SITE-TRANSFER.md) · [离线示例 / Demo](tools/cue-choice/transfer_agent.py) · [共享教师 / DeepSeek Harness](tools/cue-choice/DRAFT-TEACHER.md)
+
+在 A 站练习同一种草稿流程。B 和 C 换了域名、路径和控件位置。首次进入时只根据当前页面重新选项，遇到并列或表头变化就停下。运行 `python3 tools/cue-choice/transfer_agent.py` 查看逐单记录。
+
+A scripted agent practices on one offline site. Reuse the verified choices on two independently approved layouts without new teacher input. This requires the same task and field semantics. Live model speed is unmeasured.
+
+![A scripted Playwright teacher chooses a qualifying row on A. On their first visit B and C locate the same fields in new columns and select their own highest eligible score locally.](tools/cue-choice/samples/site-transfer.png)
+
 ## 换个面板，还能直接操作吗？ / Switch transfer preview
 
 [**本机试玩与接入**](tools/cue-choice/MUSCLE.md) · [**Playwright**](tools/cue-choice/MUSCLE.md#playwright) · [**Python**](tools/cue-choice/MUSCLE.md#python) · [**截图定位 / OCR**](tools/cue-choice/SCREENSHOT.md) · [**离线回放 / Replay**](tools/cue-choice/samples/watch-panels.html)

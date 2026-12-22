@@ -115,6 +115,7 @@ class DraftSession:
         self._segments = None
         self._infer_pages = False
         self._menu_enabled = False
+        self._transfer_enabled = False
         _check(radio_group is None or _text(radio_group))
         _check(type(relative_choice) is bool and (not relative_choice or radio_group is not None))
         self._relative = relative_choice
@@ -184,6 +185,8 @@ class DraftSession:
                 init["recordRoute"] = self._route
                 if self._infer_pages:
                     init["discoverPages"] = True
+                    if self._transfer_enabled:
+                        init["transfer"] = True
                 elif self._segments is not None:
                     init["recordSegments"] = list(self._segments.items())
             if self._radio is not None:
@@ -296,7 +299,7 @@ class DraftSession:
                                    record_id=record_id)
 
     async def _run_one(self, page, *, instruction, on, caption, reuse_choice,
-                       dispatch_within_ms, record_id, bundle=None):
+                       dispatch_within_ms, record_id, bundle=None, transfer_route=None):
         _check(self._p is not None and not self._closed)
         if bundle is None:
             _check(not self._busy and page not in _HELD)
@@ -309,6 +312,9 @@ class DraftSession:
         if self._segments is not None:
             _check(bundle is not None and title in self._segments)
             expected += "/" + self._segments[title]
+        if transfer_route is not None:
+            _check(self._transfer_enabled and self._infer_pages and bundle is not None and reuse_choice)
+            expected = transfer_route.replace("{id}", record_id)
         _check(_text(instruction) and _text(title) and type(on) is bool
                and type(reuse_choice) is bool and type(dispatch_within_ms) is int
                and 1 <= dispatch_within_ms <= 1800000)
@@ -369,7 +375,8 @@ class DraftSession:
             await self._send({"op": "visit", "instruction": instruction, "caption": title,
                               **({"recordId": record_id} if expected else {}),
                               **({"segment": self._segments[title]} if self._infer_pages else {}),
-                              "available": self._deepseek is not None and self._deepseek.remaining > 0,
+                              **({"transferRoute": transfer_route} if transfer_route is not None else {}),
+                              "available": transfer_route is None and self._deepseek is not None and self._deepseek.remaining > 0,
                               "on": on, "reuseChoice": reuse_choice, "dispatchWithinMs": remaining})
             while True:
                 msg = await self._receive()
@@ -385,6 +392,10 @@ class DraftSession:
                 _check(set(msg) == {"kind", "seq", "data"} and msg["seq"] == self._seq)
                 kind, data = msg["kind"], msg["data"]
                 _check(type(data) is dict)
+                if transfer_route is not None:
+                    _check(kind in ("dom", "approve"))
+                    if kind == "dom":
+                        _check(data.get("op") not in ("arm", "observed"))
                 if kind == "commit":
                     _check(self._storage and commit is None and set(data) == {"status", "dispatched"})
                     validate(data)
@@ -510,6 +521,8 @@ class DraftSession:
                     if self._relative:
                         _check(task["previousSelection"] == previous_selection)
                     _check(data["mapping"].get("recordId") == record_id)
+                    if transfer_route is not None:
+                        _check(data["mapping"]["transferURL"] == expected)
                     callback = self._verify if external else self._approve
                     answer = await consult(callback, task, goal, data["mapping"]) is True
                     if answer:

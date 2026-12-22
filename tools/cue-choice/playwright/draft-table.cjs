@@ -76,10 +76,13 @@ async function choose(plan,c){
   finally{c.signal.removeEventListener('abort',stop);}
 }
 async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve,
-  recordRoute,radioGroup,relativeChoice=false,agentStep,verifyObserved,agentOwnsInput=false,
+  recordRoute,transferFrom,radioGroup,relativeChoice=false,agentStep,verifyObserved,agentOwnsInput=false,
   decideFromImage,imageAvailable=true,labelOnly=false,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined,watching=agentStep!==undefined;
   const radio=radioGroup!==undefined;
+  const transfer=transferFrom!==undefined;
+  if(transfer)need(recordRoute!==undefined&&typeof transferFrom==='string'&&
+    transferFrom!==recordRoute&&!radio&&caption!==undefined,'draft-transfer-invalid');
   need(typeof relativeChoice==='boolean'&&(!relativeChoice||radio),'invalid-relative-choice');
   need(!radio||discover===true&&textKey(radioGroup)===radioGroup&&typeof approve==='function','invalid-radio-group');
   need(watching?agentOwnsInput===true&&!visual&&decide===undefined&&discover===true&&
@@ -149,6 +152,8 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       decide:async(task,opts)=>{
       const c=context,at=performance.now();
       try{
+        // Transferred rows cannot call an agent or create teacher evidence.
+        need(!transfer,'draft-transfer-unresolved');
         if(watching){
           const armed=await invoke({op:'arm',on:task.on,limit:c.remaining});
           c.guard();need(armed.ok,armed.reason);
@@ -198,6 +203,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       if(visual)c.visual={calls:0,captures:0,agentMs:0,captureMs:0};
       c.guard();
       const expectedHref=recordURL(recordRoute,recordId);
+      if(transfer)need(reuseChoice&&recordURL(transferFrom,recordId)!==expectedHref,'draft-transfer-invalid');
       const data=await invoke({op:'begin',instruction:caption??instruction,...(expectedHref?{expectedHref}:{})});
       c.guard();need(data.ok,data.reason);
       need(!expectedHref||data.href===expectedHref,'draft-record-mismatch');
@@ -212,6 +218,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
         c.policyMapping=Object.freeze({...c.mapping,previousSelection:data.previousSelection});
       }
       if(expectedHref)c.policyMapping=Object.freeze({...c.policyMapping,recordId});
+      if(transfer)c.policyMapping=Object.freeze({...c.policyMapping,transferURL:expectedHref});
       if(discover){
         const key=JSON.stringify(c.mapping);
         pinned??=key;
@@ -219,11 +226,11 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       }
       const request={task,reuseChoice,...(relativeChoice?{previousSelection:data.previousSelection}:{})};
       if(lease){
-        const address=expectedHref?['record-v1',recordRoute]:data.href;
+        const address=expectedHref?['record-v1',transferFrom??recordRoute]:data.href;
         const surface=[scope,address,tableId??null,caption??instruction,watching?'observed-agent-v1':visual];
         if(radio)surface.push('radio',radioGroup);
         if(relativeChoice)surface.push('relative-v1');
-        r=await lease.run(host,request,{surface,mapping:c.mapping});
+        r=await lease.run(host,request,{surface,mapping:c.mapping,transfer});
         const {rule,verified,candidates,shadows,localSinceAudit,stage}=r.choice;
         last=Object.freeze({rule,verified,candidates,shadows,localSinceAudit,stage,
           ...(relativeChoice?{contrast:r.choice.contrast}:{})});

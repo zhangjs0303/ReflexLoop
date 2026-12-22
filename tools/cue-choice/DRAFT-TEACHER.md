@@ -1,6 +1,6 @@
 # DeepSeek Harness 跨页选项接入 / Shared teacher for links and rows
 
-[English](#english) · [本机预检](check_draft_teacher.py) · [跨页接口](reflexloop_routine.py) · [离线回归](test/test_menu_teacher.py)
+[English](#english) · [跨站迁移 / Site transfer](SITE-TRANSFER.md) · [本机预检](check_draft_teacher.py) · [跨页接口](reflexloop_routine.py) · [离线回归](test/test_menu_teacher.py)
 
 在同一个草稿里，选下一页和选表格行可以共用一个 `DeepSeekTarget`。陌生步骤向模型请求可见选项的完整文字。练熟后，ReflexLoop 在当前页面重新定位控件、核准权限并复查结果。模型不能直接操作浏览器。适用范围是受信、独占、可撤销、无外部副作用的 HTML 草稿。
 
