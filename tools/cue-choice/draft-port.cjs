@@ -1,7 +1,7 @@
 'use strict';
 // Local child of reflexloop_draft.py. Python owns the page and executes
 // only the local draft-dom module. No script, URL or command crosses out.
-const {attachDraftTable,createDraftMemory}=require('./playwright/index.cjs');
+const {attachDraftTable,createDraftMemory,openDraftMemory,eraseStoredDraftMemory}=require('./playwright/index.cjs');
 const {once}=require('node:events');
 const limit=12*1024*1024;
 function need(ok){if(!ok)throw Error('invalid-draft-port');}
@@ -29,8 +29,11 @@ async function send(value){
   need(Buffer.byteLength(line)<=limit);
   if(!process.stdout.write(line))await once(process.stdout,'drain');
 }
+function needAvailable(memory){
+  if(memory.counts().blocked)throw Object.assign(Error('review'),{code:'draft-memory-review'});
+}
 async function main(){
-  const input=messages(),memory=createDraftMemory();
+  const input=messages(),temporary=createDraftMemory();
   const {value:init}=await input.next();
   need(init?.op==='open'&&typeof init.visual==='boolean'&&typeof init.scope==='string'&&
     init.scope.trim()===init.scope&&init.scope.length>0&&init.scope.length<=256);
@@ -65,16 +68,40 @@ async function main(){
   for(;;){
     const {value:m}=await input.next();
     if(!m||m.op==='close')return;
+    if(m.op==='erase'){
+      need(init.storage&&Object.keys(m).length===1);
+      eraseStoredDraftMemory(init.storage);
+      await send({erased:true});continue;
+    }
     need(m.op==='visit'&&typeof m.instruction==='string'&&typeof m.caption==='string'&&
       typeof m.on==='boolean'&&typeof m.reuseChoice==='boolean'&&Number.isSafeInteger(m.dispatchWithinMs));
-    const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
-      discover:true,reversibleDraft:true,...planner,
-      approve:(task,goal,{mapping})=>ask('approve',{task,goal,mapping})});
-    let result;
+    let result,memory,attempted=false;
     try{
-      result=await adapter.run({instruction:m.instruction,on:m.on,reuseChoice:m.reuseChoice,
-        dispatchWithinMs:m.dispatchWithinMs});
-    }finally{await adapter.close();}
+      // Keep the lock for one request only. A dropped pipe leaves a review
+      // marker rather than a prior choice that might have taken effect.
+      memory=init.storage?openDraftMemory(init.storage):temporary;
+      needAvailable(memory);
+      const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
+        discover:true,reversibleDraft:true,...planner,
+        approve:(task,goal,{mapping})=>ask('approve',{task,goal,mapping})});
+      try{
+        attempted=true;
+        result=await adapter.run({instruction:m.instruction,on:m.on,reuseChoice:m.reuseChoice,
+          dispatchWithinMs:m.dispatchWithinMs});
+      }finally{await adapter.close();}
+      if(init.storage){
+        need(await ask('commit',{status:result.status,dispatched:result.dispatched})===true);
+        const receipt=memory.saveAndClose();
+        result={...result,storage:receipt};
+      }
+    }catch(e){
+      if(!init.storage)throw e;
+      const reason=/^(?:vault|draft)-[a-z-]+$/.test(e?.code)?e.code:'draft-transaction-failed';
+      const inspect=attempted||reason==='draft-memory-review';
+      result={status:inspect?'inspect':'handoff',reason,dispatched:attempted?result?.dispatched??null:false};
+    }finally{
+      if(init.storage&&memory&&!memory.counts().closed)memory.reviewAndClose();
+    }
     await send({result});
     if(result.status==='inspect')return;
   }

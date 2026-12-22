@@ -6,6 +6,7 @@ private Node child keeps session memory. No remote browser port is needed.
 import asyncio
 import base64
 import contextlib
+import hashlib
 import json
 import os
 import time
@@ -45,7 +46,7 @@ class DraftSession:
 
     def __init__(self, *, scope, authority, approve, decide=None,
                  decide_from_image=None, reversible_draft=False,
-                 allow_screenshots=False, node="node"):
+                 allow_screenshots=False, storage=None, node="node"):
         self._visual = decide_from_image is not None
         _check(reversible_draft is True and _text(scope) and callable(authority)
                and callable(approve) and allow_screenshots is self._visual)
@@ -53,6 +54,18 @@ class DraftSession:
                else callable(decide))
         self._scope, self._authority, self._approve = scope, authority, approve
         self._teacher = decide_from_image if self._visual else decide
+        self._storage = None
+        if storage is not None:
+            _check(type(storage) is dict and set(storage) <= {
+                "directory", "domain", "retain_evidence", "retention_ms"})
+            directory = storage.get("directory")
+            retention = storage.get("retention_ms", 86400000)
+            _check(storage.get("retain_evidence") is True and _text(storage.get("domain"))
+                   and type(directory) is str and os.path.isabs(directory)
+                   and os.path.normpath(directory) == directory and directory.strip("/")
+                   and type(retention) is int and 1000 <= retention <= 2592000000)
+            self._storage = dict(directory=directory, domain=storage["domain"],
+                                 retentionMs=retention, retainEvidence=True)
         self._node = node
         self._p = self._owner = None
         self._busy = self._closed = False
@@ -84,7 +97,12 @@ class DraftSession:
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT)
         try:
-            await self._send({"op": "open", "scope": self._scope, "visual": self._visual})
+            init = {"op": "open", "scope": self._scope, "visual": self._visual}
+            if self._storage:
+                binding = json.dumps(["python-draft-v1", self._owner, self._storage["domain"]],
+                                     ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                init["storage"] = {**self._storage, "domain": hashlib.sha256(binding).hexdigest()}
+            await self._send(init)
             _check(await asyncio.wait_for(self._receive(), 10) == {"ready": True})
         except BaseException:
             await self._retire()
@@ -95,10 +113,29 @@ class DraftSession:
         self._closed = True
         if self._p is not None:
             self._p.stdin.close()
+            if self._storage and self._p.returncode is None:
+                # EOF lets a worker release the journal and mark an
+                # unfinished operation for independent inspection.
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._p.stdout.read(), 2)
             if self._p.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     self._p.kill()
             await self._p.wait()
+
+    async def erase_memory(self):
+        """Explicitly erase this owner's sealed history and key while idle."""
+        _check(self._storage and self._p and not self._busy and not self._closed
+               and self._authority() == self._owner)
+        self._busy = True
+        try:
+            await self._send({"op": "erase"})
+            _check(await asyncio.wait_for(self._receive(), 10) == {"erased": True})
+        except BaseException:
+            await self._retire()
+            raise
+        finally:
+            self._busy = False
 
     async def close(self):
         _check(not self._busy)
@@ -120,6 +157,7 @@ class DraftSession:
         handle = grant = None
         attempted = changed = confirmed = asked = approved = False
         begun = stopped = False
+        commit = None
         captures = 0
         self._busy = True
         _HELD.add(page)
@@ -145,7 +183,16 @@ class DraftSession:
                     job.cancel()
                 job.add_done_callback(lambda f: None if f.cancelled() else f.exception())
 
+        def validate(r):
+            _check(r["status"] in ("changed", "already", "inspect", "handoff"))
+            if r["status"] in ("changed", "already"):
+                _check(confirmed and approved and r["dispatched"] is changed
+                       and changed == (r["status"] == "changed"))
+            if r["status"] == "handoff":
+                _check(not changed and r["dispatched"] is False)
+
         async def process():
+            nonlocal commit
             nonlocal handle, grant, attempted, changed, confirmed, asked, approved, begun, captures, stopped
             guard()
             handle = await page.evaluate_handle(self._source,
@@ -161,18 +208,23 @@ class DraftSession:
                 guard(False)
                 if set(msg) == {"result"}:
                     r = msg["result"]
-                    _check(r["status"] in ("changed", "already", "inspect", "handoff"))
-                    if r["status"] in ("changed", "already"):
-                        _check(confirmed and approved and r["dispatched"] is changed
-                               and changed == (r["status"] == "changed"))
-                    if r["status"] == "handoff":
-                        _check(not changed and r["dispatched"] is False)
+                    validate(r)
+                    if self._storage and r["status"] in ("already", "changed"):
+                        _check(commit == (r["status"], r["dispatched"]) and
+                               r["storage"]["blocked"] is False and r["storage"]["saved"] >= 1)
                     return r
                 self._seq += 1
                 _check(set(msg) == {"kind", "seq", "data"} and msg["seq"] == self._seq)
                 kind, data = msg["kind"], msg["data"]
                 _check(type(data) is dict)
-                if kind == "dom":
+                if kind == "commit":
+                    _check(self._storage and commit is None and set(data) == {"status", "dispatched"})
+                    validate(data)
+                    commit = (data["status"], data["dispatched"])
+                    answer = True
+                elif commit is not None:
+                    raise ValueError("unexpected request after commit")
+                elif kind == "dom":
                     op = data["op"]
                     _check(op in ("begin", "checkpoint", "activate", "confirm", "stop"))
                     guard(op not in ("stop", "confirm"))

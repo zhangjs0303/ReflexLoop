@@ -56,7 +56,43 @@ async def run_queue(requests, agent, policy):
 - `scope` 是工作流和策略版本标识。`authority()` 同步返回当前所有者标识，应当随账号或授权变更而失效。两者都是非敏感、非空字符串。不要传密钥。切换账号、教师、业务含义或策略要另开会话。
 - `decide(task)` 异步返回完整行名或 `None`。任务提供指令、期望勾选状态、当前可见行和类型化数值。不要使用展示顺序猜测字段。列识别依赖原生 HTML 语义。表题来自可信任务，运行时逐字核对。
 - `approve(task, goal, mapping)` 是每次决策后运行的异步策略函数，包括本地选择。只有实际布尔值 `True` 才放行。可以检查目标、列名、资格条件和当前权限。它无法替代前置页面授权。回调必须只读，避免阻塞事件循环。
-- `reuse_choice` 默认关闭。显式开启后，只有规则唯一且通过两次独立旁观核验才接管。最多连续使用五次，下一次要求教师复核。会话内最多保留八个任务，关闭后清除。这个 Python 接口尚未接入[跨进程记录](DRAFT-RESTART.md)。
+- `reuse_choice` 默认关闭。显式开启后，只有规则唯一且通过两次独立旁观核验才接管。最多连续使用五次，下一次要求教师复核。默认在会话内保留最多八个任务，关闭后清除。要跨进程继续学习，使用下面的可选本地记录。
+
+## Python 进程重启后接着练
+
+在 macOS 或 Linux 上可以单独试用。下面每条命令都从空目录开始，每一项启动新的 Python、Node 和 Chromium 进程。结束时清除演示目录。加 `--trace` 可以查看各步的进程号和记录状态。
+
+```sh
+python3 tools/cue-choice/draft_practice.py --restart --forget
+python3 tools/cue-choice/draft_practice.py --restart
+python3 tools/cue-choice/draft_practice.py --restart --direct
+```
+
+第一条让每个请求用不同的临时目录。第二条在七次请求中共享同一份记录。第三条共享记录并强制每次问教师。三条命令均独立核对所有复选框。第五和第七项只有第二条允许使用本地规则。这个演示使用脚本教师。进程启动和保存都会花时间，不能据此推算在线模型的加速倍数。
+
+在自己的代码里，向 `DraftSession` 增加 `storage=storage` 参数即可启用。下例的 `private_directory` 是宿主预先创建的可信本地目录，使用规范绝对路径。每个所有者及策略版本使用独立目录。
+
+```python
+storage = {
+    "directory": str(private_directory),
+    "domain": "inbox-policy-v1",
+    "retain_evidence": True,
+    "retention_ms": 86400000,
+}
+```
+
+Python 将 `authority()` 返回的所有者标识和 `domain` 绑定到本机记录。使用稳定、非敏感的标识，不传密钥。同一目录切换所有者、策略版本或保留期会拒绝读取原来的经验。不同工作流用 `scope` 区分。Python 与直接使用 Node 的调用者应分配不同的目录。
+
+每次请求只在处理一张表期间独占记录。Python 检查当前授权、派发和页面反馈后，子进程才完成保存。每次成功的持久化结果里，`storage.saved` 指保留的任务数，`storage.blocked` 指是否需要独立核查。记录保留候选规则判断结果、输入及名称等摘要和复查进度，不保存截图、行值原文、点击位置或授权。摘要可能揭示低熵值。密钥和密文保存在同一私有目录，不要上传或共享。
+
+| 遇到的情况 | 应如何处理 |
+| --- | --- |
+| `vault-busy` | 当前请求未接管。等待上一持有者结束，重新检查当前任务是否仍有效。 |
+| `draft-domain-mismatch` | 先确认账号、策略与目录。不要清空另一个所有者的文件。 |
+| `inspect` 或 `draft-memory-review` | 检查实际效果。未确认前不能复用或补点。 |
+| 确定要从零开始 | 在相同配置、相同所有者的空闲会话里调用 `await session.erase_memory()`。这会删除整个记忆目录内本工具的记录和密钥，涉及所有 scope。 |
+
+首次创建后默认保留一天，范围为一秒至三十天，保存不会延长有效期。到期限制复用，不提供定时物理删除。异常断电或强杀子进程可能遗留锁文件。先确认旧进程已退出并独立核查最后一次动作，再改用新目录。更多限制见[存储说明](DRAFT-RESTART.md)。
 
 ## 让现有看图模型担任教师
 
@@ -84,6 +120,14 @@ Add `tools/cue-choice` to the Python module path. The example above expects an a
 
 For an image teacher replace `decide` with `allow_screenshots=True, decide_from_image=choose_image`. Authorize the full viewport for local capture and the table crop for its recipient before starting. The local Node worker receives the viewport PNG and crops the table. The image callback receives only PNG bytes and a goal. Local choices skip screenshots and still read the current DOM. No network listener, remote debugging port or OS pointer is used.
 
-Use only trusted, reversible draft checkboxes with no external side effects. Return control on handoff. Inspect any possible effect on cancellation, uncertain dispatch or inspect. Never retry blindly. A retired session cannot continue. The browser remains yours on exit. This Python bridge retains evidence in one session only.
+Use only trusted, reversible draft checkboxes with no external side effects. Return control on handoff. Inspect any possible effect on cancellation, uncertain dispatch or inspect. Never retry blindly. A retired session cannot continue. The browser remains yours on exit. By default, evidence lives only in this session.
+
+### Optional persistent evidence
+
+On macOS and Linux run the three `--restart` commands above. Each step starts fresh Python, Node and Chromium processes. The first mode uses separate temporary directories, the second shares evidence within the batch and the third always asks the scripted teacher. Each command starts cold and cleans up at the end.
+
+Pass the example `storage` dictionary into DraftSession to retain local records. Use a trusted absolute parent directory dedicated to one account and policy. The owner identity, domain and retention window must match. Separate workflows with scope. A success receipt includes the number of retained contexts and a blocked flag. No screenshot, raw row value, grant or click coordinate is saved. Protect the private directory including its key and fingerprints. Successful writes do not extend the original retention window.
+
+A busy journal prevents competing requests. Check the actual page before any retry after a disconnect. A cancelled or unconfirmed transaction may require independent review. After review, an idle session with the same account and options can explicitly call `await session.erase_memory()` to erase all scopes and the local key. A killed worker may leave a lock. Confirm it has stopped and inspect the last effect before starting cold elsewhere.
 
 MITNC-1.0

@@ -26,6 +26,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[Python 跨进程练习 / Restart Python between requests](tools/cue-choice/PYTHON-DRAFT.md#python-进程重启后接着练) · `python3 tools/cue-choice/draft_practice.py --restart`
+
 [接入已有 Python Playwright 代理 / Bring your own Python agent](tools/cue-choice/PYTHON-DRAFT.md) · `python3 tools/cue-choice/draft_practice.py`
 
 [每单重启代理也能积累经验 / Remember choices across agent restarts](tools/cue-choice/DRAFT-RESTART.md) · `node tools/cue-choice/restart-practice.cjs`

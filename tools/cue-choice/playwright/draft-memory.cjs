@@ -62,7 +62,8 @@ function memoryOwner(store){
     clear(){
       idle();clear(bank);bank.blocked=false;
     },
-    ...(store?{saveAndClose:()=>finish(true),discardAndClose:()=>finish(false)}:{}),
+    ...(store?{saveAndClose:()=>finish(true),discardAndClose:()=>finish(false),
+      reviewAndClose(){idle();bank.blocked=true;return finish(false);}}:{}),
     counts:()=>Object.freeze({...(store?{closed:bank.closed}:{}),tasks:bank.items.size,capacity,busy:bank.busy,blocked:bank.blocked})
   });
   banks.set(owner,bank);
