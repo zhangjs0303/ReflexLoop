@@ -1,6 +1,6 @@
 # 从已执行的操作识别跨页摘要 / Discover page and receipt bindings
 
-[English](#english) · [多页接口](DRAFT-JOURNEY.md) · [完整示例](journey_agent.py) · [自动识别测试](test/test_auto_pages.py)
+[English](#english) · [看图选页与选行 / Image callback](POINTER-AGENT.md) · [多页接口](DRAFT-JOURNEY.md) · [完整示例](journey_agent.py) · [自动识别测试](test/test_auto_pages.py)
 
 首次接入一张报价草稿，可以省去逐项填写子路径、摘要 CSS 选择器和返回链接文字。宿主仍要指定可信的汇总页地址、允许的任务和权限。这个模式默认关闭，适用于受信、独占、可逆的原生 HTML 复选草稿。
 

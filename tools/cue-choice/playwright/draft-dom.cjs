@@ -278,6 +278,44 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     });
     return {segments,review,keys};
   }
+  // Opt-in visual navigation. A local hit test can name a candidate only.
+  // Only follow() activates the link, after independent host authorization.
+  function navView(cmd){
+    const code='draft-navigation-unsafe';
+    check(visual&&bundle?.receipts,code);
+    const nodes=document.querySelectorAll('nav');
+    check(nodes.length===1&&!scrollX&&!scrollY&&visualViewport.scale===1&&
+      !visualViewport.offsetLeft&&!visualViewport.offsetTop,code);
+    const nav=nodes[0],links=Array.from(nav.children);
+    check(links.length===cmd.links.length&&Array.from(nav.childNodes).every(n=>
+      n instanceof HTMLAnchorElement||n.nodeType===Node.TEXT_NODE&&!n.textContent.trim()),code);
+    visible(nav);
+    const r=nav.getBoundingClientRect();
+    checkCrop(nav,r);
+    const x=Math.ceil(r.left),y=Math.ceil(r.top),width=Math.floor(r.right)-x,height=Math.floor(r.bottom)-y;
+    check(width>0&&height>0&&width*height<=4194304,code);
+    const boxes=links.map(a=>{
+      const label=text(a);
+      check(cmd.links.some(([name,url])=>name===label&&url===a.href)&&
+        a===uniqueLink(label,a.href),code);
+      const b=a.getBoundingClientRect();
+      check(b.left>=x&&b.top>=y&&b.right<=x+width&&b.bottom<=y+height,code);
+      return [label,b.left-x,b.top-y,b.right-x,b.bottom-y];
+    });
+    const clip={x,y,width,height};
+    const shape=JSON.stringify([clip,boxes,innerWidth,innerHeight]);
+    if(bundle.menu===undefined){
+      bundle.menu=shape;
+      bundle.links=cmd.links;
+    }
+    check(bundle.menu===shape,'draft-workflow-changed');
+    if(!cmd.point)return {ok:true,clip};
+    const [px,py]=cmd.point;
+    const hits=boxes.filter(([,l,t,r,b])=>px>=l+1&&px<r-1&&py>=t+1&&py<b-1);
+    check(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&hits.length===1&&
+      document.elementFromPoint(x+px,y+py)===links[boxes.indexOf(hits[0])],'draft-agent-answer');
+    return {ok:true,label:hits[0][0]};
+  }
   function follow(cmd){
     check(bundle?.receipts&&!active,'draft-link-mismatch');
     checkBundle();
@@ -291,6 +329,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     const b=bundle;
     check(!b.dirty&&!b.observer.takeRecords().length,'draft-workflow-changed');
     if(b.receipts)checkPage(b.receipts);
+    if(b.links)navView({links:b.links});
     for(const [title,original] of b.tables){
       const now=snapshot(title);
       const states=current?.instruction===title?current.expected:original.states;
@@ -386,6 +425,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     try{
       if(cmd.op==='stop'){stop();return {ok:true};}
       if(cmd.op==='bundle')return openBundle(cmd);
+      if(cmd.op==='bundleMenu'){check(!active);checkBundle();return navView(cmd);}
       if(cmd.op==='bundleFollow')return follow(cmd);
       if(cmd.op==='bundleClose'){stop();closeBundle();return {ok:true};}
       if(cmd.op==='bundleCheck'){
@@ -479,7 +519,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       fresh(x);
       return {ok:true,clicked};
     }catch(e){
-      return {ok:false,clicked,reason:['draft-discovery-ambiguous','draft-link-mismatch','draft-receipt-mismatch','draft-not-empty','draft-workflow-changed','draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
+      return {ok:false,clicked,reason:['draft-agent-answer','draft-navigation-unsafe','draft-discovery-ambiguous','draft-link-mismatch','draft-receipt-mismatch','draft-not-empty','draft-workflow-changed','draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
         'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }
