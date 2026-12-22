@@ -52,6 +52,8 @@ def _count(value, limit):
 def restore(r, raw):
     data = json.loads(raw)
     s, titles = r._session, r._titles
+    if r._fragments:
+        r._fragments.restore(data.pop("fragments"))
     _check(set(data) == {"order", "uses", "samples", "ready", "source", "targets",
                          "rules", "columns", "questions", "calls"})
     order = data["order"]
@@ -94,6 +96,8 @@ def dump(r):
                 columns=r._columns, rules=r._rules, source=list(r._discovered.items()),
                 targets={k: list(v.items()) for k, v in r._targets.items()},
                 calls=d.remaining if d else None, questions=r._advisor.remaining if r._advisor else None)
+    if r._fragments:
+        data["fragments"] = r._fragments.export()
     raw = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     _check(len(raw.encode()) <= 1048576)
     return raw

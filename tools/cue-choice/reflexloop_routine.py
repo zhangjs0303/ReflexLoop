@@ -9,6 +9,7 @@ import time
 from types import MappingProxyType
 
 import reflexloop_checkpoint as checkpoint
+from reflexloop_fragments import FragmentMemory
 from reflexloop_agreement import choices, unanimous
 from reflexloop_columns import AlignmentError, align, _key
 from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text, _storage_options
@@ -78,6 +79,8 @@ class DraftRoutine:
     and permit_columns(src, dest, caption, pairs). Pairs are (target, source).
     Alternatively permit_permutations(source_template, dest_url, caption, groups)
     vouches for type-preserving permutations without opening a source page.
+    learn_fragments opts into grouping histories by completed section set.
+    Only use it if order within that set carries no additional permissions.
     All callbacks except authority are async. Plan and policy are read-only.
     """
 
@@ -85,7 +88,8 @@ class DraftRoutine:
                  exact_url=None, record_route=None, pages=None, review_link=None,
                  permit_navigation=None, discover_pages=False, navigate_from_image=False,
                  permit_transfer=None, reference_page=None, permit_columns=None,
-                 permit_permutations=None, field_advisor=None, routine_storage=None, **session):
+                 permit_permutations=None, field_advisor=None, routine_storage=None,
+                 learn_fragments=False, **session):
         _check(_text(goal) and type(steps) is dict and 2 <= len(steps) <= 8)
         _check(all(_text(k) and type(v) is tuple and len(v) == 2
                    and _text(v[0]) and type(v[1]) is bool for k, v in steps.items()))
@@ -97,6 +101,9 @@ class DraftRoutine:
         else:
             _check((plan is None) != (next_step is None))
             _check(callable(plan if next_step is None else next_step))
+        _check(type(learn_fragments) is bool and (not learn_fragments or
+               (discover_pages and (navigate_from_image or next_step is not None))))
+        self._fragments = FragmentMemory(steps) if learn_fragments else None
         self._visual_menu = navigate_from_image
         _check(callable(permit_step) and callable(verify_complete))
         self._next = next_step
@@ -158,6 +165,8 @@ class DraftRoutine:
                 bool(permit_transfer), bool(reference_page), bool(permit_permutations),
                 field_advisor._harness if field_advisor else None,
             ]
+            if learn_fragments:
+                self._session._routine_binding.append("completed-set-v1")
         self._reset()
 
     def _reset(self):
@@ -176,6 +185,8 @@ class DraftRoutine:
     def _forget(self):
         self._reset()
         self._targets.clear()
+        if self._fragments:
+            self._fragments = FragmentMemory(self._titles)
         self._columns = self._discovered = None
         if self._session._infer_pages:
             self._session._segments = None
@@ -224,6 +235,7 @@ class DraftRoutine:
         deadline = start + within_ms / 1000
         handle = None
         history, done, audit = [], [], []
+        decisions, local_links = [], []
         route, receipts, saved, base = [], {}, [], 0
         infer = s._infer_pages
         pages = {} if infer else self._pages
@@ -641,7 +653,9 @@ class DraftRoutine:
                 if transfer and target_key not in self._targets and len(self._targets) >= checkpoint.MAX_TARGETS:
                     raise _Stop("destination-limit")
             bound = dict(self._targets.get(target_key, {}) if transfer else self._discovered or {})
-            repeated = reuse and len(self._samples) == 3 and self._uses < 5
+            fragments = self._fragments
+            repeated = (reuse and len(self._samples) == 3 and self._uses < 5
+                        and (fragments is None or fragments.supports(self._order)))
             if transfer:
                 if not repeated or not self._rows_ready or not self._discovered:
                     raise _Stop("transfer-not-ready")
@@ -669,9 +683,20 @@ class DraftRoutine:
                 current = None
                 await check()
                 menu = None
-                if source == "visual-agent":
+                candidate = None
+                if fragments:
+                    candidate, state, examples, uses = fragments.lookup(done)
+                    if not reuse:
+                        candidate = None
+                local_link = source == "local" or candidate is not None
+                if source == "local":
+                    current = order[index]
+                elif candidate is not None:
+                    current = candidate
+                    order += (current,)
+                elif source == "visual-agent":
                     current, menu = await choose_link()
-                    if len(self._samples) == 3 and current != self._order[index]:
+                    if not fragments and len(self._samples) == 3 and current != self._order[index]:
                         raise _Stop("order-disagreement")
                     order += (current,)
                 elif source == "step-planner":
@@ -680,11 +705,15 @@ class DraftRoutine:
                     if not _text(answer) or answer not in available:
                         raise _Stop("invalid-order")
                     current = answer
-                    if len(self._samples) == 3 and answer != self._order[index]:
+                    if not fragments and len(self._samples) == 3 and answer != self._order[index]:
                         raise _Stop("order-disagreement")
                     order += (answer,)
                     await check()
-                if self._visual_menu and s._deepseek and source == "local":
+                if fragments:
+                    local_links.append(local_link)
+                    decisions.append(dict(title=current, local=local_link, state=state, examples=examples,
+                                          uses=uses, remaining=len(self._titles)-index))
+                if self._visual_menu and s._deepseek and local_link:
                     audit.append(dict(kind="link", authorized=False, outcome="unused"))
                 current = title = order[index]
                 if pages is not None:
@@ -735,14 +764,24 @@ class DraftRoutine:
                     self._discovered = bound
             if not transfer:
                 self._columns = schema
-                self._rules = rules
             signatures = tuple(digests[k] for k in self._titles)
             # No-op checks cannot promote an untested sequence of clicks.
             if repeated or all(step["status"] == "changed" for step in history):
-                self._learn(order, signatures, repeated)
+                if fragments:
+                    fragments.commit(order, local_links, digests)
+                # A mixed plan is never a new teacher demonstration of the
+                # entire order. Transfer still requires full source evidence.
+                if repeated or not any(local_links):
+                    self._learn(order, signatures, repeated)
+                elif self._order != order:
+                    self._reset()
                 self._rows_ready = all(ready)
+                if not transfer:
+                    self._rules = rules
             else:
                 self._reset()
+                if fragments:
+                    self._fragments = FragmentMemory(self._titles)
             if durable:
                 payload = checkpoint.dump(self)
                 remaining()
@@ -788,16 +827,22 @@ class DraftRoutine:
             # A target refused before any navigation contributes no examples.
             if not transfer or done or uncertain or route:
                 self._reset()
+                if self._fragments:
+                    self._fragments = FragmentMemory(self._titles)
             if done or uncertain or route:
                 status = "inspect"
             if (status == "inspect" or reason in ("authority-changed", "order-disagreement")) and not s._closed:
                 await s._retire()
+        if any(local_links):
+            source = "local" if all(local_links) else "mixed"
         return dict(status=status, reason=reason, stopped_at=current, completed=done, steps=history,
+                    **(dict(fragments=decisions) if self._fragments else {}),
                     order_source=source, order_examples=len(self._samples),
                     **(dict(checkpoint=dict(resumed=resumed, committed=committed,
                                             local_uses=self._uses)) if durable else {}),
                     **(dict(transfer=dict(active=transfer, ready=not s._closed and self._rows_ready
-                                          and len(self._samples) == 3 and self._uses < 5))
+                                          and len(self._samples) == 3 and self._uses < 5
+                                          and (not self._fragments or self._fragments.supports(self._order))))
                        if self._permit_transfer is not None else {}),
                     **(dict(fields=dict(events=consultations, remaining=self._advisor.remaining))
                        if transfer and self._advisor is not None else {}),

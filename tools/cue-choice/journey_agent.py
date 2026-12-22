@@ -11,9 +11,9 @@ PAGES = {"Packaging": ("pack", "#pack"), "Carrier": ("ship", "#ship"), "Route": 
 REVIEW = "Review quote"
 
 
-def document(ticket, root, current, fault, *, opaque=False):
+def document(ticket, root, current, fault, *, opaque=False, pages=PAGES, data=fields):
     links = "".join(f'<a href="{root}/{spec[0]}">{title}</a>'
-                    for title, spec in PAGES.items() if title != current)
+                    for title, spec in pages.items() if title != current)
     if current:
         links += f'<a href="{root}">{REVIEW}</a>'
     if fault == "duplicate" and current == "Route":
@@ -28,7 +28,7 @@ def document(ticket, root, current, fault, *, opaque=False):
         rows = "".join(f'<tr><td>{label}</td><td>{score}</td><td>{str(flag).lower()}</td>'
                        '<td><input type="checkbox"></td>'
                        + (f'<td>{int(label[-1])*7}</td>' if extra else '') + '</tr>'
-                       for label, score, flag in fields(ticket, current))
+                       for label, score, flag in data(ticket, current))
         table = (f'<table><caption>{current}</caption><thead><tr><th>Option</th><th>Score</th>'
                  f'<th>Eligible</th><th>Preview</th>{extra}</tr></thead><tbody>{rows}</tbody></table>')
     # Only the app writes sessionStorage. The adapter has to read visible
@@ -64,11 +64,11 @@ def document(ticket, root, current, fault, *, opaque=False):
       </script>"""
 
 
-async def open_ticket(context, ticket, fault=None, *, opaque=False):
+async def open_ticket(context, ticket, fault=None, *, opaque=False, pages=PAGES, data=fields):
     page = await context.new_page()
     key = str(7001+ticket)
     root = ROOT.replace("{id}", key)
-    addresses = {root: None, **{f"{root}/{s[0]}": t for t, s in PAGES.items()}}
+    addresses = {root: None, **{f"{root}/{s[0]}": t for t, s in pages.items()}}
     requests, events = [], []
     # The test scorer keeps action evidence independently of the destination.
     # It never inspects a redirected document's storage or supplies inputs.
@@ -87,7 +87,8 @@ async def open_ticket(context, ticket, fault=None, *, opaque=False):
             return await route.fulfill(status=302, headers={"Location": root+"/other"})
         if url not in addresses:
             return await route.fulfill(status=404, content_type="text/html", body="Another record")
-        await route.fulfill(content_type="text/html", body=document(ticket, root, addresses[url], fault, opaque=opaque))
+        await route.fulfill(content_type="text/html", body=document(ticket, root, addresses[url], fault, opaque=opaque,
+                                                                   pages=pages, data=data))
 
     await page.route("**/*", serve)
     await page.goto(root)

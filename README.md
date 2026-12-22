@@ -6,6 +6,14 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+## 顺序总变，能学会中间几步吗？ / Learn the stable middle
+
+先核对物品还是地址，每单都可能不同。两项都核对后，代理能从已经验收的操作里发现稳定的三步，自己依次选路线、承运商和包装，遇到分支再交给教师。
+
+Run `python3 tools/cue-choice/fragment_agent.py`. Both modes learn row selection. On each of the last two tickets, the same 15 browser actions require four scripted teacher requests instead of seven. The six-ticket total goes from 70 to 61. Live model speed remains unmeasured.
+
+[中英接入与复现 / Guide](tools/cue-choice/FRAGMENTS.md) · [纯 Python 核心 / Standalone core](tools/cue-choice/reflexloop_fragments.py) · [离线浏览器示例 / Demo](tools/cue-choice/fragment_agent.py)
+
 ## 不知道哪列是评分，可以选对行吗？ / Act under uncertain field names
 
 在 A 站学会“从可选行里找最高分”，关闭 A 站。新站有两个数字列，业务方只确认其中之一是评分。当两列都唯一选中同一行时，代理才申请勾选。改变一个数，让两列冲突或并列，代理就停下。每张表重新判断。
