@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-__all__ = ["SwitchSession"]
+__all__ = ["SwitchSession", "PanelReservation"]
 _LIMIT = 12 * 1024 * 1024
 _MAX_PNG = 8 * 1024 * 1024
 
@@ -34,9 +34,31 @@ def _pack(shot):
     return {"png": base64.b64encode(png).decode("ascii"), "version": version}
 
 
-class SwitchSession:
-    """All callbacks are async except authority() and visit().
+class PanelReservation:
+    """One-use evidence of a host-held freeze. Does not lock the UI itself.
 
+    Construct only after the host has locked a fully rendered panel.
+    Revoke before unrelated changes become possible, including on release.
+    """
+    __slots__ = ("_visit", "_spent", "_revoked")
+
+    def __init__(self, visit):
+        _need(type(visit) is int and 0 <= visit < 2**53)
+        self._visit = visit
+        self._spent = self._revoked = False
+
+    def revoke(self):
+        self._revoked = True
+
+    def _take(self, visit):
+        _need(not self._spent and not self._revoked and self._visit == visit)
+        self._spent = True
+
+
+class SwitchSession:
+    """All callbacks are async except authority(), visit() and return_lease().
+
+    Optional synchronous return_lease() -> current PanelReservation or None.
     capture() -> (png_bytes, version)
     recognize(png_bytes) -> {width, height, lines}
     pixel_labels=True calls recognize on masked pixels or a cropped word.
@@ -50,7 +72,7 @@ class SwitchSession:
     """
 
     def __init__(self, *, authority, visit, capture, recognize=None, mac_ocr=None, read_state,
-                 permit, act, exclusive_reversible=False, edge_tolerance=False,
+                 permit, act, exclusive_reversible=False, edge_tolerance=False, return_lease=None,
                  learn_from_peers=False, pixel_labels=False, memory=None, node="node"):
         _need(exclusive_reversible is True and type(edge_tolerance) is bool
               and type(learn_from_peers) is bool and type(pixel_labels) is bool)
@@ -59,6 +81,8 @@ class SwitchSession:
         else:
             _need(sys.platform == "darwin" and type(mac_ocr) is str
                   and mac_ocr in ("auto", "en-US") and pixel_labels and recognize is None)
+        _need(return_lease is None or callable(return_lease))
+        self._lease = return_lease
         self._authority = authority
         self._visit = visit
         self._capture = capture
@@ -189,8 +213,10 @@ class SwitchSession:
             nonlocal fired, attempted, retire
             visit = self._visit()
             _need(type(visit) is int and 0 <= visit < 2**53 and visit >= self._last_visit)
+            new_visit = 0 <= self._last_visit < visit
             self._last_visit = visit
             active = True
+            hold = None
             current = None
             decision = goal = None
 
@@ -198,8 +224,11 @@ class SwitchSession:
                 if planning:
                     version = revision()
                     _need(type(version) is int and version == payload["epoch"])
-                _need(active and not self._dead and self._authority() == self._owner
-                      and self._visit() == visit)
+                _need(active and not self._dead and self._authority() == self._owner)
+                current_visit = self._visit()
+                _need(type(current_visit) is int and current_visit == visit)
+                if hold is not None:
+                    _need(self._lease() is hold and not hold._revoked and hold._visit == visit)
                 _need((time.monotonic() - start) * 1000 < (dispatch_ms if dispatch else timeout_ms))
 
             async def plan(seq):
@@ -221,7 +250,14 @@ class SwitchSession:
                 await self._send({"seq": seq, "answer": goal})
 
             guard(True)
-            await self._send({"op": operation, "visit": visit, "request": payload})
+            if new_visit and self._lease is not None and payload.get("allowLocal") is True:
+                hold = self._lease()
+                if hold is not None:
+                    _need(type(hold) is PanelReservation)
+                    hold._take(visit)
+                    guard(True)
+            await self._send({"op": operation, "visit": visit, "request": payload,
+                              "reserved": hold is not None})
             try:
                 while True:
                     msg = await self._receive()

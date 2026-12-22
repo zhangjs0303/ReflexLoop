@@ -52,6 +52,31 @@ async def serve(host, jobs):
 - `early_layout` 默认关闭。仅在可本地执行、首次遇到符合条件的新布局时尝试预读。预读没有输入权限。相似但有变化的画面仍走完整判断。返回旧页仍需至少四帧、跨越至少 300 毫秒。
 - 只适用于独占、可逆、同向的小方框开关。宿主仍负责提供截图、教师、候选核对和最终输入。动作提交前必须同步核对、调用一次 commit 并立即执行。已派发后结果不明时，独立核对当前状态，禁止自动重试。
 
+## 隔离宿主怎样缩短返回等待
+
+在上面的第二条命令后加 `--locked-returns`。回放器独占图像，没有网络、计时器或其他输入。第 8 和 9 步应显示 `locked-return`，第 10 步仍应停止。只有 Watch 判断页面身份的采样减少，权限、输入前核对与结果验收仍需各自的现场证据。
+
+**仅当宿主已独占渲染完成的面板，且能冻结无关输入、导航、动画、定时器和异步更新时使用。** 普通桌面截图和一般网页请保留默认等待。PanelReservation 只是宿主提供的凭证，创建它没有锁定应用的能力。
+
+在上面的 SwitchSession 构造器里可选传入 `return_lease=host.current_reservation`。这个同步方法只返回当前凭证，无锁时返回 None。下面是独占宿主内部的操作顺序。冻结应允许指定的可撤销动作和它的正常反馈。
+
+```python
+from reflexloop_switch import PanelReservation
+
+# The host provides and enforces both the lock and its revocation hook.
+async with host.freeze_rendered_panel() as lock:
+    hold = PanelReservation(host.visit())
+    try:
+        lock.before_loss(hold.revoke)
+        host.reservation = hold
+        result = await session.set("ECHO", True, allow_local=True)
+    finally:
+        hold.revoke()
+        host.reservation = None
+```
+
+仅用于切页后首次允许本地操作的请求。每次新访问创建新凭证，同一请求持续返回同一个对象。锁若提前失效，必须在放行外部变化之前同步调用 `revoke()`。更换或撤销凭证会中断请求。若已尝试输入，检查实际状态，不能自动重发。仅当返回另一面板且与最近验收的完整终态一致，两张现场图和版本又一致时才允许缩短观察。[完整条件](LOCKED-RETURNS.md)
+
 ## English
 
 Run the two commands above from the repository root on macOS with Python 3.10+, Node 20+ and Xcode Command Line Tools. Append `--trace` for JSON lines. The offline walkthrough replays recorded synthetic frames with real Apple Vision, scripted state readings and simulated inputs. It stops on an unexpected outcome. It never captures your desktop or calls an online teacher.
@@ -63,5 +88,13 @@ Use the Python example only on an exclusively owned, reversible surface with ind
 Choose `mac_ocr="auto"` for Simplified Chinese, Traditional Chinese and English, or `"en-US"` for English only. Omit the custom recognizer. Early layout is opt-in and requires local reuse, overlapping planning and authorization for local reads. It cannot grant an action. The host supplies the state teacher separately.
 
 OCR counts completed recognition requests including extra crops. Reads count scripted state checks. Clicks are simulated. The overlap is already included in the Python wall time, which includes first Vision startup, transport and verification but excludes opening the session, switching panels and scoring. This replay does not estimate online model speedups.
+
+### Frozen returns in Python
+
+Append `--locked-returns` to the second command. The replay owns the only writer to a fixed set of PNGs. Only steps 8 and 9 should use two live Watch observations. Step 10 must still stop. Authorization, final input checks and effect verification require additional reads.
+
+Leave this off for ordinary desktops and websites. Only an owner with a fully rendered, exclusively frozen surface may supply the synchronous `return_lease=host.current_reservation` callback. Return None without a lock. The host must block unrelated input, navigation, timers, animation and external updates through verification. A PanelReservation cannot create that freeze. Follow the host-side sketch above. Supply a fresh object on navigation and return that identical object throughout the request. Synchronously call revoke before losing exclusivity. The reservation may be consumed even on a first visit to an unfamiliar panel.
+
+Only an exact match to the latest verified postcondition on a different panel can qualify. Two fresh samples must agree within 250 ms. Losing the reservation stops the transaction. Check uncertain effects independently before doing anything else. See [the full owner contract](LOCKED-RETURNS.md).
 
 License · MITNC-1.0

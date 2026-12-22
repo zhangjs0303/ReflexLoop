@@ -96,7 +96,10 @@ async function main(resources){
   }
   const scan=resources.ocr??(png=>ask('recognize',{png:png.toString('base64')}));
   const recognize=c.pixelLabels?require('./pixel-labels.cjs').createPixelLabels({recognize:scan}):scan;
-  const pilot=createSwitchPilot({host,pairedMarks:true,watchVisit:()=>visit,
+  // This signal mirrors the lifetime of one pipe operation only. Python
+  // owns the real reservation and checks it on every callback and commit.
+  let reservation;
+  const pilot=createSwitchPilot({host,pairedMarks:true,watchVisit:()=>visit,returnLease:()=>reservation,
     edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,memory:c.memory,
     recognize,
     readState:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
@@ -111,8 +114,11 @@ async function main(resources){
       await send(result);
       return;
     }
-    need(shape(m,['op','visit','request'])&&['set','prepare','planned'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
+    need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
+    need(!m.reserved||(m.visit>visit&&m.op!=='prepare'&&m.request.allowLocal===true));
     visit=m.visit;
+    const control=m.reserved?new AbortController():undefined;
+    reservation=control&&{visit,signal:control.signal};
     const prior=resources.ocr?.stats();
     let r;
     if(m.op==='planned'){
@@ -123,6 +129,8 @@ async function main(resources){
       // synchronously at commit. No task details cross the pipe.
       r=await pilot.runPlanned({...request,decide:()=>ask('goal',{}),revision:()=>epoch});
     }else r=m.op==='prepare'?await pilot.prepare(m.request):await pilot.run(m.request);
+    control?.abort();
+    reservation=undefined;
     // Distinguish pipe authorization from an actual input attempt.
     const {dispatch,dispatched,attempted,...info}=r;
     if(prior){
