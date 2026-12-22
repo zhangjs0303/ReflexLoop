@@ -7,6 +7,7 @@ const {performance}=require('node:perf_hooks');
 const {createRowHabit,describeRowSchema}=require('../row-habit.cjs');
 const {textKey}=require('../switch-map.cjs');
 const {visualChoice}=require('./draft-visual.cjs');
+const {acquire}=require('./draft-memory.cjs');
 const held=new WeakSet();
 const need=(v,code='invalid-draft')=>{if(!v)throw Object.assign(Error(code),{code});};
 
@@ -223,7 +224,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover}){
           else x.dirty=true;
         };
         for(const name of events)window.addEventListener(name,x.listen,true);
-        return {ok:true,rows:before.rows,area:before.area,mapping:before.mapping};
+        return {ok:true,rows:before.rows,area:before.area,mapping:before.mapping,href:location.href};
       }
       const x=active;
       check(x);
@@ -299,7 +300,7 @@ async function choose(plan,c){
   try{return await Promise.race([plan.decide({signal:c.signal}),cancelled]);}
   finally{c.signal.removeEventListener('abort',stop);}
 }
-async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,decide,approve=()=>true,
+async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve=()=>true,
   decideFromImage,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined;
   need(!visual||allowScreenshots===true,'screenshots-not-authorized');
@@ -317,8 +318,15 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
     pinned=JSON.stringify(expectedMapping);
     need(typeof pinned==='string');
   }
+  if(memory===undefined)need(scope===undefined,'draft-memory-scope');
+  else{
+    let normalized;
+    try{normalized=textKey(scope);}catch{need(false,'draft-memory-scope');}
+    need(scope===normalized,'draft-memory-scope');
+  }
+  const lease=memory===undefined?undefined:acquire(memory);
   held.add(page);
-  let handle,context,habit,serial=0,closed=false,inspect=false;
+  let handle,context,habit,host,serial=0,closed=false,inspect=false,last;
   const invoke=cmd=>handle.evaluate((fn,data)=>fn(data),cmd);
   const pilot={async runPlanned(plan){
     const c=context;
@@ -345,7 +353,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
   }};
   try{
     handle=await page.evaluateHandle(install,{tableId,labelColumn,checkColumn,visual,discover});
-    habit=createRowHabit({pilot,revision:()=>serial,
+    host={pilot,revision:()=>serial,
       approve:(task,goal,opts)=>approve(task,goal,discover?Object.freeze({...opts,mapping:context.mapping}):opts),
       decide:async(task,opts)=>{
       const c=context,at=performance.now();
@@ -355,8 +363,9 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
         return await decide(task,opts);
       }
       finally{c.decisionMs=performance.now()-at;}
-    }});
-  }catch(e){held.delete(page);await handle?.dispose().catch(()=>{});throw e;}
+    }};
+    habit=createRowHabit(host);
+  }catch(e){lease?.release();held.delete(page);await handle?.dispose().catch(()=>{});throw e;}
   async function run({instruction,on,reuseChoice=false,signal,dispatchWithinMs=30000}={}){
     need(!context&&!closed&&!inspect,'draft-session-unavailable');
     need(textKey(instruction)===instruction&&typeof on==='boolean'&&typeof reuseChoice==='boolean'&&
@@ -387,13 +396,18 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       c.area=data.area;
       c.remaining=dispatchWithinMs-elapsed();
       const task={revision:++serial,instruction,on,rows:rowsFrom(data.rows)};
-      c.mapping=discover?binding(task,data.mapping):data.mapping;
+      c.mapping=(discover||lease)?binding(task,data.mapping):data.mapping;
       if(discover){
         const key=JSON.stringify(c.mapping);
         pinned??=key;
         need(key===pinned,'draft-mapping-changed');
       }
-      r=await habit.run({task,reuseChoice});
+      if(lease){
+        const surface=[scope,data.href,tableId??null,caption??instruction,visual];
+        r=await lease.run(host,{task,reuseChoice},{surface,mapping:c.mapping});
+        const {rule,verified,candidates,shadows,localSinceAudit,stage}=r.choice;
+        last=Object.freeze({rule,verified,candidates,shadows,localSinceAudit,stage});
+      }else r=await habit.run({task,reuseChoice});
     }catch(e){
       r={status:c.sent===false?'handoff':'inspect',dispatched:c.sent,reason:c.reason(e)};
     }finally{
@@ -405,6 +419,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       try{if(!c.cleaned)await invoke({op:'stop'});}
       catch{r={...r,status:'inspect',reason:'draft-detached'};}
       inspect=r.status==='inspect';
+      if(inspect)lease?.review();
       context=undefined;
     }
     return Object.freeze({...r,...(discover&&c.mapping?{mapping:c.mapping}:{}),...(visual?{visual:Object.freeze({...c.visual})}:{}),route:'native-checkbox',decisionMs:c.decisionMs,wallMs:elapsed()});
@@ -414,8 +429,8 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
     if(closed)return;
     closed=true;habit.close();
     try{await invoke({op:'stop'});}catch{/* Original document may be gone. */}
-    finally{held.delete(page);await handle.dispose().catch(()=>{});}
+    finally{held.delete(page);lease?.release();await handle.dispose().catch(()=>{});}
   }
-  return Object.freeze({run,close,counts:habit.counts});
+  return Object.freeze({run,close,counts:()=>!closed&&last?last:habit.counts()});
 }
 module.exports={attachDraftTable,inspectDraftTable};

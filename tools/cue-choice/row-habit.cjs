@@ -51,7 +51,7 @@ function snapshot(source){
   return {task,identity,input,schema};
 }
 function programs(schema,rows,text){
-  const out=[{op:'name',text},...rows.map((_,index)=>({op:'slot',index}))];
+  const out=[{op:'name',nameHash:digest(text)},...rows.map((_,index)=>({op:'slot',index}))];
   const filters=[null];
   for(const [key,t] of schema)if(t==='flag'){
     for(const value of [false,true]){
@@ -65,7 +65,7 @@ function programs(schema,rows,text){
   return out;
 }
 function select(rule,rows){
-  if(rule.op==='name')return rule.text;
+  if(rule.op==='name')return rows.find(r=>digest(r.text)===rule.nameHash)?.text;
   if(rule.op==='slot')return rows[rule.index]?.text;
   const {where,key,op}=rule;
   const pool=where?rows.filter(r=>r.values[where.key]===where.value):rows;
@@ -93,8 +93,8 @@ function teach(s,frame,text){
   // on its own. Contradictory positive predictions are counterexamples.
   s.rules=s.rules.filter(rule=>{
     const guess=select(rule,rows);
-    // "Only" and "slot" require a single defined row on each example.
-    if(rule.op==='only'||rule.op==='slot')return guess===text;
+    // Identity, slot and flag must point to a defined row on every example.
+    if(rule.op==='only'||rule.op==='slot'||rule.op==='name')return guess===text;
     return guess===undefined||guess===text;
   });
   s.seen++;
@@ -105,8 +105,8 @@ function teach(s,frame,text){
   if(s.ready){s.uses=0;return;}
   if(!fresh)return;
   const index=rows.findIndex(r=>r.text===text);
-  if(!s.shadow){s.shadow={input,text,index};s.checks=1;}
-  else if(s.shadow.input!==input&&s.shadow.index!==index&&s.shadow.text!==text){
+  if(!s.shadow){s.shadow={input,nameHash:digest(text),index};s.checks=1;}
+  else if(s.shadow.input!==input&&s.shadow.index!==index&&s.shadow.nameHash!==digest(text)){
     s.checks=2;s.ready=true;s.uses=0;
   }
 }

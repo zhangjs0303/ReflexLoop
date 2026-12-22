@@ -2,7 +2,7 @@
 // No script, privileged API or application state in the example page.
 // The test driver populates independent examples BETWEEN requests.
 const assert=require('node:assert/strict');
-const {attachDraftTable}=require('./playwright/index.cjs');
+const {attachDraftTable,createDraftMemory}=require('./playwright/index.cjs');
 const earliest='Preview the earliest delivery',latest='Preview the latest delivery';
 const rounds=[
   [[1,2,3,4]],[[2,5,6,7]],[[5,4,3,1]],[[7,1,4,6]],[[2,4,1,6]],
@@ -43,47 +43,58 @@ async function open(){
     return {page,close:()=>browser.close()};
   }catch(e){await browser.close();throw e;}
 }
-async function practice({reuseChoice=true,ocr=false,discover=false}={}){
-  const app=await open(),{page}=app;
-  let adapter,reader,calls=0;
+async function practice({reuseChoice=true,ocr=false,discover=false,reopen=false,forget=false}={}){
+  assert.ok(!forget||reopen,'--forget requires --reopen');
+  const started=performance.now();
+  const memory=reopen?createDraftMemory():undefined;
+  let app,page,adapter,reader,calls=0;
   const entries=[];
   try{
-    if(discover)await page.locator('table').evaluate(t=>t.removeAttribute('id'));
     if(ocr)reader=require('./macos/ocr-worker.cjs').createMacOCRWorker({language:'en-US'});
     const visual=ocr?{allowScreenshots:true,decideFromImage:async(frame,opts)=>{
       calls++;
       return readExample(frame,await reader(frame.png,opts));
     }}:undefined;
     const columns=discover?{discover:true}:{tableId:'queue',labelColumn:'Delivery',checkColumn:'Preview'};
-    adapter=await attachDraftTable({page,...columns,
+    const options={...columns,...(reopen?{memory,scope:'offline-deliveries'}:{}),
       reversibleDraft:true,...(visual??{decide({instruction,rows}){
         calls++;
         const list=[...rows].sort((a,b)=>a.values.Due.localeCompare(b.values.Due));
         return (instruction===earliest?list[0]:list.at(-1)).text;
-      }})});
+      }})};
     for(const round of rounds){
+      if(!adapter||reopen){
+        if(adapter){await adapter.close();await app.close();}
+        if(forget)memory.clear();
+        app=await open();page=app.page;
+        if(discover)await page.locator('table').evaluate(t=>t.removeAttribute('id'));
+        adapter=await attachDraftTable({page,...options});
+      }
       const instruction=await populate(page,round),start=calls;
       const r=await adapter.run({instruction,on:true,reuseChoice});
       const actual=await page.locator('table input').evaluateAll(nodes=>nodes.map(node=>node.checked));
       const days=round[0],index=days.indexOf((round[2]?Math.max:Math.min)(...days));
       assert.equal(r.status,'changed',JSON.stringify(r));
       assert.deepEqual(actual,days.map((_,i)=>i===index));
-      entries.push({step:entries.length+1,...(discover?{mapping:r.mapping}:{}),...(ocr?{visual:r.visual}:{}),source:r.choice.source,stage:r.choice.stage,
+      entries.push({step:entries.length+1,...(reopen?{memory:r.memory}:{}),...(discover?{mapping:r.mapping}:{}),...(ocr?{visual:r.visual}:{}),source:r.choice.source,stage:r.choice.stage,
         calls:calls-start,selected:actual.indexOf(true)+1,decisionMs:r.decisionMs,actual,wallMs:r.wallMs,dispatched:r.dispatched});
     }
-    return {teacher:ocr?'apple-vision-script':'scripted',input:'DOM checkbox activation',reuseChoice,calls,entries};
-  }finally{try{await adapter?.close();}finally{try{await reader?.close();}finally{await app.close();}}}
+  }finally{try{await adapter?.close();}finally{try{await reader?.close();}finally{await app?.close();}}}
+  return {...(reopen?{reopen,forget,totalMs:performance.now()-started}:{}),
+    teacher:ocr?'apple-vision-script':'scripted',input:'DOM checkbox activation',reuseChoice,calls,entries};
 }
 if(require.main===module){
   const args=process.argv.slice(2);
-  assert.ok(args.every(x=>['--direct','--trace','--ocr','--discover'].includes(x)));
-  practice({reuseChoice:!args.includes('--direct'),ocr:args.includes('--ocr'),discover:args.includes('--discover')}).then(out=>{
+  assert.ok(args.every(x=>['--direct','--trace','--ocr','--discover','--reopen','--forget'].includes(x)));
+  practice({reuseChoice:!args.includes('--direct'),ocr:args.includes('--ocr'),discover:args.includes('--discover'),
+    reopen:args.includes('--reopen'),forget:args.includes('--forget')}).then(out=>{
     if(args.includes('--trace'))console.log(JSON.stringify(out));
     else{
       console.log('Offline Chromium / '+out.teacher+' / DOM activation / no model calls');
       if(out.entries[0].mapping)console.log('Discovered',JSON.stringify(out.entries[0].mapping));
-      for(const e of out.entries)console.log(e.step,e.source.padEnd(5),e.stage.padEnd(10),'row',e.selected,...(e.visual?['captures',e.visual.captures]:[]),Math.round(e.wallMs)+' ms');
+      for(const e of out.entries)console.log(e.step,...(e.memory?[e.memory.padEnd(7)]:[]),e.source.padEnd(5),e.stage.padEnd(10),'row',e.selected,...(e.visual?['captures',e.visual.captures]:[]),Math.round(e.wallMs)+' ms');
       console.log('Scripted decisions',out.calls);
+      if(out.reopen)console.log('Including browser lifecycles and checks',Math.round(out.totalMs)+' ms');
     }
   }).catch(e=>{console.error(e.message);process.exitCode=1;});
 }

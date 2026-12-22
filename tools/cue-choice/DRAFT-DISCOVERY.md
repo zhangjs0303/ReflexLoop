@@ -1,6 +1,6 @@
 # 只给表题，先看代理认出了什么 / Inspect a table by caption
 
-[English](#english) · [草稿表格](DRAFT-TABLE.md) · [截图代理](DRAFT-VISION.md) · [测试](test/draft-discovery.test.cjs)
+[English](#english) · [重开浏览器 / Reopen](DRAFT-MEMORY.md) · [草稿表格](DRAFT-TABLE.md) · [截图代理](DRAFT-VISION.md) · [测试](test/draft-discovery.test.cjs)
 
 已有一个能选行的代理。换一张普通 HTML 表，开发者还要告诉它表格 ID、哪列是名称、哪列是复选框吗？在下面这种窄范围的页面里，调用方只需指定可信表题。识别列和学习选择是两步。前一步读 HTML，后一步才观察代理的选择。
 

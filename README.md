@@ -26,6 +26,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[重开浏览器后继续练习 / Remember choices across browser restarts](tools/cue-choice/DRAFT-MEMORY.md) · `node tools/cue-choice/draft-practice.cjs --discover --reopen`
+
 [只给表题，自动识别列 / Discover columns by caption](tools/cue-choice/DRAFT-DISCOVERY.md) · `node tools/cue-choice/draft-practice.cjs --discover`
 
 [已有看图代理接入 / Connect a screenshot agent](tools/cue-choice/DRAFT-VISION.md) · `node tools/cue-choice/draft-practice.cjs --ocr`
