@@ -227,6 +227,21 @@ class PixelChecklist:
         finally:
             self._busy=False
 
+    async def current_png(self, revision):
+        """Recapture only the currently decoded, unchanged, unspent view."""
+        _need(not self._closed and not self._busy and self._cache is not None, "pixel-session-closed")
+        self._busy=True
+        try:
+            rev,png=await self._capture()
+            _need(type(rev) is int and revision==rev==self._cache[0] and type(png) is bytes
+                  and hashlib.sha256(png).digest()==self._cache[1], "view-changed")
+            return png
+        except BaseException:
+            self._closed=True
+            raise
+        finally:
+            self._busy=False
+
     async def press(self, revision, kind, title, deadline):
         _need(not self._closed and not self._busy and self._cache is not None,"pixel-session-closed")
         _need(self._cache[0]==revision and kind==("open" if self._active is None else "pick")

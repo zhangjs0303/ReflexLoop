@@ -55,6 +55,9 @@ async function main(){
   let segments;
   const inferred=init.discoverPages===true;
   const durable=init.routineStore!==undefined;
+  const pixels=init.pixelsOnly===true;
+  if(pixels)need(init.deepseek&&init.visualMenu===true&&!inferred&&!durable&&
+    !init.recordRoute&&!init.recordSegments&&!init.storage&&!init.watchAgent);
   if(durable)need(inferred&&!init.storage&&!init.radioGroup&&!init.relativeChoice);
   if(inferred){
     need(init.recordSegments===undefined&&!init.storage&&typeof init.recordRoute==='string');
@@ -135,6 +138,7 @@ async function main(){
   for(;;){
     const {value:m}=await input.next();
     if(!m||m.op==='close')return;
+    if(pixels)need(m.op==='menu');
     if(durable&&m.op==='routine-open'){
       need(!routine);
       try{
@@ -173,7 +177,7 @@ async function main(){
     if(m.op==='menu'){
       // The page, URL, expected order and candidate list stay in Python.
       // Use exactly the same target-only preflight and grant as for rows.
-      need(init.visualMenu===true&&harness&&inferred&&!init.storage&&
+      need(init.visualMenu===true&&harness&&(inferred||pixels)&&!init.storage&&
         typeof m.goal==='string'&&typeof m.png==='string');
       const png=Buffer.from(m.png,'base64');
       need(png.length>=57&&png.length<=8*1024*1024&&png.toString('base64')===m.png);

@@ -112,8 +112,26 @@ class Checklist:
     def remaining(self):
         return 0 if self._retired else self._budget
 
+    @classmethod
+    async def direct(cls, host, *, goal, steps, authority, record, authorize, choose_section,
+                     choose_row, permit, verify, within_ms=30000):
+        """Use the same guarded action loop without access to any learned rule."""
+        owner = _name(authority())
+        agent = cls(None, None, 1, authority, owner, goal, steps)
+        return await agent._execute(host, record=record, authorize=authorize,
+                                    choose_section=choose_section, choose_row=choose_row,
+                                    permit=permit, verify=verify, within_ms=within_ms)
+
     async def run(self, host, *, record, authorize, choose_section, permit, verify, within_ms=30000):
         """Run one new draft. Any uncertain effect retires the handoff."""
+        return await self._execute(host, record=record, authorize=authorize,
+                                   choose_section=choose_section, choose_row=None,
+                                   permit=permit, verify=verify, within_ms=within_ms)
+
+    async def _execute(self, host, *, record, authorize, choose_section, choose_row, permit, verify, within_ms):
+        direct = self._fragments is None
+        if (direct and not callable(choose_row)) or (not direct and choose_row is not None):
+            raise ValueError("invalid decision mode")
         if (self._busy or self._retired or type(within_ms) is not int or not 1 <= within_ms <= 1800000
                 or not all(callable(f) for f in (authorize,choose_section,permit,verify))):
             raise ValueError("invalid or retired checklist")
@@ -165,15 +183,21 @@ class Checklist:
             while view.available:
                 path = tuple(k for k,_ in done)
                 key = frozenset(path)
-                candidate, _, _, used = self._fragments.lookup(path)
-                local = candidate is not None and used+self._spent.get(key,0) < 5
+                local = False
+                if not direct:
+                    candidate, _, _, used = self._fragments.lookup(path)
+                    local = candidate is not None and used+self._spent.get(key,0) < 5
                 name = candidate if local else await call(choose_section, view)
                 _need(type(name) is str and name in view.available, "no-section")
                 table = await apply(view, "open", name, "local" if local else "teacher")
                 if local:
                     self._spent[key] = self._spent.get(key,0)+1
-                choice = _predict(table, *self._rules[name])
-                view = await apply(table, "pick", choice, "local")
+                if direct:
+                    choice = await call(choose_row, table)
+                    _need(type(choice) is str and choice in [r[0] for r in table.rows], "no-row")
+                else:
+                    choice = _predict(table, *self._rules[name])
+                view = await apply(table, "pick", choice, "teacher" if direct else "local")
                 done = view.done
             _need(await call(verify, view) is True, "review-denied")
             _need(await read() == view, "view-changed")

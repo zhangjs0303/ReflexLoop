@@ -131,6 +131,7 @@ class DraftSession:
         self._segments = None
         self._infer_pages = False
         self._menu_enabled = False
+        self._pixels_only = False
         self._transfer_enabled = False
         _check(radio_group is None or _text(radio_group))
         _check(type(relative_choice) is bool and (not relative_choice or radio_group is not None))
@@ -204,6 +205,8 @@ class DraftSession:
                 init.update(deepseek=True, allowUpload=True)
                 if self._menu_enabled:
                     init["visualMenu"] = True
+                    if self._pixels_only:
+                        init["pixelsOnly"] = True
             if self._storage:
                 channel = "python-deepseek-target-v1" if self._deepseek else "python-draft-v1"
                 if self._watch:
@@ -229,7 +232,7 @@ class DraftSession:
         return self
 
     async def _menu_target(self, image, prompt, grant):
-        """One isolated label request, only inside a live multi-page routine."""
+        """One isolated label request, inside a live routine or pixel-only port."""
         _check(self._menu_enabled and self._deepseek and self._busy and not self._closed)
         frame = dict(png=base64.b64encode(image).decode("ascii"), goal=prompt)
         try:

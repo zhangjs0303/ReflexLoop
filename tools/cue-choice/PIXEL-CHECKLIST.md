@@ -1,6 +1,6 @@
 # 看截图操作 Mac 草稿 / From Chromium practice to AppKit pixels
 
-[English](#english) · [示例](pixel_checklist_agent.py) · [截图接口](reflexloop_pixels.py) · [宿主](macos/ChecklistPreview.swift) · [回归测试](test/test_pixel_checklist.py)
+[English](#english) · [接入教师 / DeepSeek Harness](PIXEL-HARNESS.md) · [示例](pixel_checklist_agent.py) · [截图接口](reflexloop_pixels.py) · [宿主](macos/ChecklistPreview.swift) · [回归测试](test/test_pixel_checklist.py)
 
 先在 Chromium 练习四张合成报价单，关闭浏览器。两张新的 Mac 草稿换了菜单、数据和行序，第二张还调换了资格列和评分列。系统带过去的经验包括选行规则和中间三个栏目的顺序。桌面端不再学习。要看区别，可以对照[直接读取原生控件的版本](NATIVE-CHECKLIST.md)。
 

@@ -18,6 +18,8 @@ Run `python3 tools/cue-choice/checklist_agent.py` on macOS. An offline scripted 
 
 Run `python3 tools/cue-choice/pixel_checklist_agent.py` with Pillow installed. The private target returns PNGs and revisions. Native state is released only after input is sealed. Offline scripted branches, no live speed claim.
 
+[DeepSeek Harness 接入与零外发预检 / Pixel routing](tools/cue-choice/PIXEL-HARNESS.md) · `python3 tools/cue-choice/check_pixel_harness.py`。同一套截图、定位和验收接口支持全程问教师或仅在分支时询问。离线模拟请求从 14 次降到 4 次，真实推理速度待测。
+
 ## 顺序总变，能学会中间几步吗？ / Learn the stable middle
 
 先核对物品还是地址，每单都可能不同。两项都核对后，代理能从已经验收的操作里发现稳定的三步，自己依次选路线、承运商和包装，遇到分支再交给教师。
