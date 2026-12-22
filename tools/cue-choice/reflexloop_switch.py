@@ -315,10 +315,10 @@ class SwitchSession:
         self._busy = True
         arrived = None
         fired = attempted = retire = False
-        sheet_reads = 0
+        sheet_reads = sheet_transfers = 0
 
         async def process():
-            nonlocal fired, attempted, retire, sheet_reads
+            nonlocal fired, attempted, retire, sheet_reads, sheet_transfers
             visit = submitted_visit if choosing else self._visit()
             _need(type(visit) is int and 0 <= visit < 2**53 and visit >= self._last_visit)
             if arrival and visit == self._last_visit:
@@ -465,10 +465,17 @@ class SwitchSession:
                     if kind == "sheetCapture":
                         _need(screen and data == {})
                         png = await read_sheet()
-                        if sheet_png is None:
-                            sheet_png = png
-                        await self._send({"seq": self._serial, "answer": {
-                            "png": base64.b64encode(png).decode("ascii"), "version": task["revision"]}})
+                        # Only the private pipe can reuse bytes. The host must
+                        # always supply a fresh observation, even on a hit.
+                        if png == sheet_png:
+                            reply = {"unchanged": True, "version": task["revision"]}
+                        else:
+                            if sheet_png is None:
+                                sheet_png = png
+                            sheet_transfers += 1
+                            reply = {"png": base64.b64encode(png).decode("ascii"),
+                                     "version": task["revision"]}
+                        await self._send({"seq": self._serial, "answer": reply})
                         continue
                     if kind == "sheetOCR":
                         _need(screen and sheet_png is not None and not reviewed
@@ -588,7 +595,7 @@ class SwitchSession:
             self._busy = False
         end = time.monotonic()
         if screen:
-            result = {**result, "sourceCaptures": sheet_reads}
+            result = {**result, "sourceCaptures": sheet_reads, "sourceTransfers": sheet_transfers}
         if arrival and arrived is not None:
             result = {**result, "arrivalMs": (arrived - start) * 1000,
                       "afterArrivalMs": (end - arrived) * 1000}

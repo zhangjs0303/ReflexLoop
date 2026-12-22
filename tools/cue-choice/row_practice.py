@@ -1,6 +1,8 @@
 """Offline integration walkthrough with trusted Chromium input and two test readers."""
 import argparse
 import asyncio
+from contextlib import AsyncExitStack
+from canvas_source import CanvasSource
 import json
 from pathlib import Path
 import subprocess
@@ -96,14 +98,14 @@ class Preview:
         await self.page.mouse.click(*point)
         return await self.capture()
 
-    def session(self, pixels, sheet=None, reuse_cells=True):
+    def session(self, pixels, sheet=None, reuse_cells=True, reader=None):
         callbacks = dict(snapshot=lambda: self.task, choose=self.choose, approve=self.approve)
         if sheet is None:
             source = RowSource(**callbacks)
         else:
             async def capture_sheet():
                 return await sheet.screenshot(type="png", scale="css", caret="initial")
-            source = ScreenSource(**callbacks, capture=capture_sheet, columns=["Service", "Date"],
+            source = ScreenSource(**callbacks, capture=reader.capture if reader else capture_sheet, columns=["Service", "Date"],
                                   mac_ocr="en-US", reuse_cells=reuse_cells, parallel_views=True)
         return SwitchSession(authority=lambda: "isolated-offline-preview", visit=lambda: self.visit,
                              capture=self.capture, act=self.act, permit=self.permit,
@@ -114,7 +116,9 @@ class Preview:
                              row_source=source)
 
 
-async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True):
+async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False):
+    if canvas_checks and not screen:
+        raise ValueError("canvas checks require screen mode")
     pixels = pixels or screen
     fixture = Path(__file__).with_name("settings-view.cjs")
     assets = json.loads(subprocess.check_output(["node", str(fixture)]))
@@ -135,7 +139,12 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True):
                                                viewport={"width": 840, "height": 520}, device_scale_factor=1)
                 await sheet.route("**/*", lambda r: r.abort())
                 await sheet.set_content(canvas["markup"])
-            async with owner.session(pixels, sheet, reuse_cells) as session:
+            async with AsyncExitStack() as stack:
+                reader = None
+                if canvas_checks:
+                    reader = await stack.enter_async_context(CanvasSource(
+                        sheet, revision=lambda: owner.task["revision"]))
+                session = await stack.enter_async_context(owner.session(pixels, sheet, reuse_cells, reader))
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
                     if (await owner.read())["index"] != index:
                         owner.visit += 1
@@ -151,7 +160,11 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True):
                         owner.task["rows"] = [dict(text=k, values={"date": v}) for k, v in cells]
                     owner.approved = owner.observed = None
                     reads, choices, approvals = owner.reads, owner.choices, owner.approvals
+                    if reader:
+                        exports, rechecks = reader.exports, reader.rechecks
                     result = await session.run_rows(reuse_choice=True, allow_local=True)
+                    result["sourceExports"] = reader.exports-exports if reader else result.get("sourceCaptures", 0)
+                    result["canvasRechecks"] = reader.rechecks-rechecks if reader else 0
                     after = await owner.read()
                     events = after["events"][len(before["events"]):]
                     # Score only after the controller returns, including untouched controls.
@@ -181,8 +194,11 @@ if __name__ == "__main__":
     parser.add_argument("--pixels", action="store_true", help="Apple Vision label reader on macOS")
     parser.add_argument("--screen", action="store_true", help="read a separate Canvas and switch labels with Apple Vision")
     parser.add_argument("--fresh-cells", action="store_true", help="always OCR the Canvas in --screen mode")
+    parser.add_argument("--canvas-checks", action="store_true", help="exact renderer rechecks on the isolated source")
     parser.add_argument("--trace", action="store_true", help="JSON lines")
     args = parser.parse_args()
+    if args.canvas_checks and not args.screen:
+        parser.error("--canvas-checks requires --screen")
     if args.fresh_cells and not args.screen:
         parser.error("--fresh-cells requires --screen")
 
@@ -198,7 +214,7 @@ if __name__ == "__main__":
                 matches = f'{sheet.get("hits", "-")}/{sheet.get("cells", "-")}'
                 calls = result.get("macOCR", {}).get("completed", "-")
                 scan = {True: "yes", False: "no", None: "-"}.get(sheet.get("ocr"))
-                extra = f'      {matches:>5} {scan:>6} {calls:>6} {result.get("sourceCaptures", "-"):>6}'
+                extra = f'      {matches:>5} {scan:>6} {calls:>6} {result.get("sourceCaptures", "-"):>6} {result["sourceExports"]:>5} {result["canvasRechecks"]:>5}'
             print(f'{item["step"]:2} {item["panel"]} {item["label"] or "-":<5} '
                   f'{choice.get("source","-"):6} {result.get("route","-"):6} '
                   f'{result["status"]:8} {choice.get("stage","-"):10} {len(item["events"])}{extra}')
@@ -206,5 +222,6 @@ if __name__ == "__main__":
     if not args.trace:
         print("Offline Chromium | scripted choice and state teachers")
         print(" # UI label choice switch effect   rule       clicks" +
-              ("  hits srcOCR dstOCR srcPNG" if args.screen else ""))
-    asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells))
+              ("  hits srcOCR dstOCR checks   PNG  live" if args.screen else ""))
+    asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells,
+                         canvas_checks=args.canvas_checks))

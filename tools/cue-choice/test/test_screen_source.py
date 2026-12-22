@@ -78,6 +78,7 @@ class Screens(unittest.IsolatedAsyncioTestCase):
             b = await session.run_rows()
             self.assertEqual(b["status"], "already", b)
             self.assertEqual((b["sheet"]["hits"], b["sheet"]["ocr"]), (10, False))
+            self.assertEqual((a["sourceTransfers"], b["sourceTransfers"]), (1, 1))
             self.assertEqual((t.ocr, t.captures, len(h.clicks)), (1, 8, 1))
 
     async def test_pixel_change_without_revision_increment(self):
@@ -91,6 +92,7 @@ class Screens(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(out["dispatched"], point == 5)
                     self.assertEqual(len(h.clicks), int(point == 5))
                     self.assertEqual(out["sourceCaptures"], point)
+                    self.assertEqual(out["sourceTransfers"], 1 if point == 4 else 2)
                     if point == 2:
                         self.assertFalse(t.chosen)
                     if point >= 4:

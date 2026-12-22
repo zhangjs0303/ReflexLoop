@@ -143,7 +143,7 @@ async function main(resources){
     permit:data=>ask('permit',data)});
   // Python owns the authoritative, revisioned source. Its callbacks see
   // only the table and the proposed goal, never the learner's rule or route.
-  let generation;
+  let generation,firstFrame;
   const callbacks={pilot,revision:()=>generation,
     decide:task=>ask('rowChoose',c.sheet?{rows:task.rows}:{}),
     approve:(task,goal)=>ask('rowApprove',c.sheet?{rows:task.rows,goal}:goal)};
@@ -158,8 +158,14 @@ async function main(resources){
       columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,retainChoices:true,
       parallelViews:c.sheet.parallelViews,
       capture:async()=>{
-        const shot=frame(await ask('sheetCapture',{}));
-        need(shot.version===generation);
+        const answer=await ask('sheetCapture',{});
+        need(Number.isSafeInteger(generation)&&answer.version===generation);
+        if(shape(answer,['unchanged','version'])){
+          need(answer.unchanged===true&&firstFrame);
+          return Buffer.from(firstFrame);
+        }
+        const shot=frame(answer);
+        firstFrame??=Buffer.from(shot.png);
         return shot.png;
       },
       recognize:resources.sheet??(png=>ask('sheetOCR',{png:png.toString('base64')}))});
@@ -187,7 +193,11 @@ async function main(resources){
       generation=task.revision;
       if(c.sheet){
         need(shape(task,['instruction','revision','on']));
-        r=await rows.run({...options,instruction:task.instruction,on:task.on});
+        try{
+          r=await rows.run({...options,instruction:task.instruction,on:task.on});
+        }finally{
+          firstFrame=undefined;
+        }
       }else r=await rows.run(m.request);
       generation=undefined;
     }else if(m.op==='arrival'){
