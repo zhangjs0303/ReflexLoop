@@ -99,7 +99,7 @@ class Preview:
         await self.page.mouse.click(*point)
         return await self.capture()
 
-    def session(self, pixels, sheet=None, reuse_cells=True, reader=None):
+    def session(self, pixels, sheet=None, reuse_cells=True, reader=None, reuse_parts=False):
         callbacks = dict(snapshot=lambda: self.task, choose=self.choose, approve=self.approve)
         if sheet is None:
             source = RowSource(**callbacks)
@@ -107,7 +107,7 @@ class Preview:
             async def capture_sheet():
                 return await sheet.screenshot(type="png", scale="css", caret="initial")
             source = ScreenSource(**callbacks, capture=reader.capture if reader else capture_sheet, columns=["Service", "Date"],
-                                  mac_ocr="en-US", reuse_cells=reuse_cells, parallel_views=True)
+                                  mac_ocr="en-US", reuse_cells=reuse_cells, parallel_views=True, reuse_parts=reuse_parts)
         return SwitchSession(authority=lambda: "isolated-offline-preview", visit=lambda: self.visit,
                              capture=self.capture, act=self.act, permit=self.permit,
                              exclusive_reversible=True, learn_from_peers=True, edge_tolerance=True,
@@ -118,7 +118,9 @@ class Preview:
 
 
 async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False,
-                   observe=False, arrival_ms=0):
+                   observe=False, arrival_ms=0, reuse_parts=False):
+    if reuse_parts and (not screen or not reuse_cells):
+        raise ValueError("part reuse requires screen and cell reuse")
     if (type(arrival_ms) is not int or not 0 <= arrival_ms <= 2000 or type(observe) is not bool
             or (arrival_ms or observe) and not screen):
         raise ValueError("observation requires screen mode and 0 to 2000 ms")
@@ -149,7 +151,7 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                 if canvas_checks:
                     reader = await stack.enter_async_context(CanvasSource(
                         sheet, revision=lambda: owner.task["revision"]))
-                session = await stack.enter_async_context(owner.session(pixels, sheet, reuse_cells, reader))
+                session = await stack.enter_async_context(owner.session(pixels, sheet, reuse_cells, reader, reuse_parts))
                 visited = set()
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
                     if (await owner.read())["index"] != index:
@@ -230,10 +232,13 @@ if __name__ == "__main__":
     parser.add_argument("--canvas-checks", action="store_true", help="exact renderer rechecks on the isolated source")
     parser.add_argument("--observe", action="store_true", help="observe B and C while waiting for publication")
     parser.add_argument("--arrival-ms", type=int, default=0, help="simulate source delay for B and C in both modes")
+    parser.add_argument("--reuse-parts", action="store_true", help="compose exact numeric strips after shadow checks")
     parser.add_argument("--trace", action="store_true", help="JSON lines")
     args = parser.parse_args()
     if not 0 <= args.arrival_ms <= 2000 or (args.observe or args.arrival_ms) and not args.screen:
         parser.error("--observe and --arrival-ms require --screen and 0 to 2000 ms")
+    if args.reuse_parts and (not args.screen or args.fresh_cells):
+        parser.error("--reuse-parts requires --screen and cell reuse")
     if args.canvas_checks and not args.screen:
         parser.error("--canvas-checks requires --screen")
     if args.fresh_cells and not args.screen:
@@ -252,6 +257,9 @@ if __name__ == "__main__":
                 calls = result.get("macOCR", {}).get("completed", "-")
                 scan = {True: "yes", False: "no", None: "-"}.get(sheet.get("ocr"))
                 extra = f'      {matches:>5} {scan:>6} {calls:>6} {result.get("sourceCaptures", "-"):>6} {result["sourceExports"]:>5} {result["canvasRechecks"]:>5}'
+                if args.reuse_parts:
+                    parts = sheet.get("parts", {})
+                    extra += f' {parts.get("composed","-"):>5} {parts.get("checked","-"):>5}'
                 d = item["delivery"]
                 response = d["responseMs"]
                 extra += f' {round(response) if response is not None else "-":>6} {d["totalMs"]:6.0f}'
@@ -262,7 +270,8 @@ if __name__ == "__main__":
     if not args.trace:
         print("Offline Chromium | scripted choice and state teachers")
         print(" # UI label choice switch effect   rule       clicks" +
-              ("  hits srcOCR dstOCR checks   PNG  live  reply  total" if args.screen else ""))
+              (("  hits srcOCR dstOCR checks   PNG  live" + (" parts check" if args.reuse_parts else "") +
+                "  reply  total") if args.screen else ""))
     asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells,
                          canvas_checks=args.canvas_checks, observe=args.observe,
-                         arrival_ms=args.arrival_ms))
+                         arrival_ms=args.arrival_ms, reuse_parts=args.reuse_parts))

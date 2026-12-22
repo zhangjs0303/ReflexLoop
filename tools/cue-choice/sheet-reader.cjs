@@ -1,7 +1,7 @@
 'use strict';
 // Segment a flat, monochrome text table by the actual ink on each axis.
 // No absolute slots, OCR order, fixture coordinates, or expected values.
-// Only an exact rendered word in the same column can skip recognition.
+// Default reuse requires an exact whole word. Numeric parts are opt-in.
 const {createHash}=require('node:crypto');
 const {snapshot,textKey}=require('./switch-map.cjs');
 const {encodePlane}=require('./sdk.cjs');
@@ -87,13 +87,16 @@ function table(texts,columns){
   need(new Set(rows.map(r=>textKey(r.text).toLowerCase())).size===rows.length,'sheet-duplicate');
   return Object.freeze(rows);
 }
-function createSheetReader({columns,recognize,reuseCells=false}={}){
+function createSheetReader({columns,recognize,reuseCells=false,reuseParts=false}={}){
   need(Array.isArray(columns)&&columns.length>=2&&columns.length<=9&&
-    typeof recognize==='function'&&typeof reuseCells==='boolean','invalid-sheet-options');
+    typeof recognize==='function'&&typeof reuseCells==='boolean'&&
+    typeof reuseParts==='boolean'&&(!reuseParts||reuseCells),'invalid-sheet-options');
   columns=Array.from(columns);
   need(new Set(columns.map(k=>textKey(k).toLowerCase())).size===columns.length&&
     columns.every(k=>k.length<=48&&textKey(k)===k),'invalid-sheet-options');
   const memory=new Map();
+  const parts=reuseParts?require('./sheet-parts.cjs').createParts():null;
+  function reset(){memory.clear();parts?.clear();}
   let busy=false,closed=false,epoch=0;
   async function read(png,{signal}={}){
     need(!closed&&!busy,'sheet-unavailable');busy=true;
@@ -103,7 +106,9 @@ function createSheetReader({columns,recognize,reuseCells=false}={}){
       const frame=snapshot(png);
       const boxes=segment(frame,columns);
       const hits=boxes.filter(box=>memory.has(box.key)).length;
-      const ocr=hits!==boxes.length;
+      const plan=parts?.plan(frame,boxes,columns.length,memory);
+      const local=boxes.map((b,i)=>memory.get(b.key)??plan?.values[i]);
+      const ocr=local.includes(undefined);
       let texts;
       if(ocr){
         const clean=encodePlane(frame).png,copy=Buffer.from(clean);
@@ -111,7 +116,7 @@ function createSheetReader({columns,recognize,reuseCells=false}={}){
         signal?.throwIfAborted();
         need(copy.equals(clean),'sheet-mutated');
         texts=associate(frame,boxes,scan);
-      }else texts=boxes.map(b=>memory.get(b.key));
+      }else texts=local;
       const batch=new Map();
       for(const [i,{key}] of boxes.entries()){
         const prior=memory.get(key)??batch.get(key);
@@ -119,20 +124,23 @@ function createSheetReader({columns,recognize,reuseCells=false}={}){
         batch.set(key,texts[i]);
       }
       const rows=table(texts,columns);
-      return Object.freeze({rows,stats:Object.freeze({cells:boxes.length,hits,ocr}),
+      const evidence=plan?.verify(texts,ocr);
+      return Object.freeze({rows,stats:Object.freeze({cells:boxes.length,hits,ocr,
+        ...(evidence?{parts:evidence.stats}:{})}),
         // Only accepted operations may contribute text. A newer read
         // invalidates any earlier uncommitted observation.
         accept(){
           need(!closed&&epoch===token,'sheet-stale');epoch++;
-          if(!reuseCells)return;
+          evidence?.accept();
+          if(!reuseCells||!ocr)return;
           for(const [key,text] of batch){
             if(memory.size===256&&!memory.has(key))memory.delete(memory.keys().next().value);
             memory.set(key,text);
           }
         }});
-    }catch(e){memory.clear();throw e;}
+    }catch(e){reset();throw e;}
     finally{busy=false;}
   }
-  return Object.freeze({read,clear(){epoch++;memory.clear();},close(){closed=true;epoch++;memory.clear();}});
+  return Object.freeze({read,clear(){epoch++;reset();},close(){closed=true;epoch++;reset();}});
 }
 module.exports={createSheetReader};

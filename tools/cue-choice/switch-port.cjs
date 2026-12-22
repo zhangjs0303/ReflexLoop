@@ -103,7 +103,7 @@ async function main(resources){
   const {value:c}=await input.next();
   const keys=['op','edgeTolerance','learnFromPeers','pixelLabels'];
   if(Object.hasOwn(c,'sheet')){
-    need(shape(c.sheet,['columns','macOCR','reuseCells','parallelViews'])&&[null,'en-US','auto'].includes(c.sheet.macOCR));
+    need(shape(c.sheet,['columns','macOCR','reuseCells','reuseParts','parallelViews'])&&[null,'en-US','auto'].includes(c.sheet.macOCR));
     need(!c.sheet.parallelViews||c.macOCR);
     keys.push('sheet');
   }
@@ -155,7 +155,7 @@ async function main(resources){
       process.stdin.once('end',()=>{void resources.sheet.close();});
     }
     rows=require('./screen-rows.cjs').createScreenRows({...callbacks,
-      columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,retainChoices:true,
+      columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,reuseParts:c.sheet.reuseParts,retainChoices:true,
       parallelViews:c.sheet.parallelViews,
       capture:async()=>{
         const answer=await ask('sheetCapture',{});

@@ -167,7 +167,8 @@ class Screens(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             Host().session(row_source=Sheet().source(parallel_views=True))
         for options in (dict(columns=["A"]), dict(columns=["Name", "name"]), dict(reuse_cells=1),
-                        dict(mac_ocr="auto"), dict(recognize=None)):
+                        dict(mac_ocr="auto"), dict(recognize=None), dict(reuse_parts="yes"),
+                        dict(reuse_cells=False, reuse_parts=True)):
             with self.assertRaises(ValueError):
                 Sheet().source(**options)
 
@@ -182,6 +183,30 @@ class Screens(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["step"] for r in rows if not r["result"]["sheet"]["ocr"]], [3,4,5,8])
         self.assertEqual(sum(len(r["events"]) for r in rows), 8)
         self.assertEqual(rows[8]["result"]["choice"]["localSinceAudit"], 3)
+
+
+    @unittest.skipUnless(sys.platform == "darwin" and importlib.util.find_spec("playwright"),
+                         "Apple Vision and Python Playwright")
+    async def test_numeric_parts_require_a_checked_prediction_and_live_inputs(self):
+        from row_practice import practice
+        rows = await practice(screen=True, reuse_parts=True)
+        self.assertTrue(all(x["passed"] for x in rows))
+        self.assertEqual([x["teacherChoices"] for x in rows], [1,1,1,1,1,0,0,1,0,0])
+        self.assertEqual(sum(x["result"]["sourceCaptures"] for x in rows), 46)
+        self.assertEqual(sum(len(x["events"]) for x in rows), 8)
+        verified = False
+        for item in rows:
+            s = item["result"]["sheet"]
+            if s["parts"]["composed"]:
+                self.assertTrue(verified)
+                self.assertFalse(s["ocr"])
+                self.assertEqual(s["parts"]["composed"] + s["hits"], s["cells"])
+            if s["parts"]["checked"]:
+                self.assertTrue(s["ocr"])
+                verified = True
+        # Font rasterization may differ on other systems. The exact strip
+        # and rejection cases are separately tested with generated ink.
+        self.assertTrue(all(r["result"]["sheet"]["ocr"] for r in rows[:2]))
 
 
 if __name__ == "__main__":

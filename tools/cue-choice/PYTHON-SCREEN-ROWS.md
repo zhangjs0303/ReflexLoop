@@ -1,6 +1,6 @@
 # 从表格截图选择另一屏的开关 / Read a table and operate a second view
 
-[English](#english) · [Python 示例](row_practice.py) · [已有结构化数据时](PYTHON-ROWS.md) · [截图要求](SCREEN-ROWS.md)
+[English](#english) · [可选数字组合 / Numeric parts](SHEET-PARTS.md) · [Python 示例](row_practice.py) · [已有结构化数据时](PYTHON-ROWS.md) · [截图要求](SCREEN-ROWS.md)
 
 一张画布列出服务名和日期。另一页有相应的预览开关，行序或布局可以不同。Python 宿主提供指令和截图，代理从画面读取行值，选出完整名称，再在开关面板重新定位。
 
@@ -26,7 +26,7 @@ python3 tools/cue-choice/row_practice.py --screen --canvas-checks
 
 | 输出 | 含义 |
 | --- | --- |
-| hits | 同一列中完全匹配的单元格个数及总数，包含表头。只要有一个未知单元格，仍须扫描整张表。 |
+| hits | 同一列中完全匹配的单元格个数及总数，包含表头。默认只要有一个未知单元格，仍须扫描整张表。 |
 | srcOCR / dstOCR | 来源表是否请求 OCR，以及开关标签的 OCR 完成次数。 |
 | checks | 调用来源读图接口的次数，含 Python 提交前的额外检查。对应 sourceCaptures。 |
 | PNG / live | 来源页面截图导出次数与浏览器内成功复查次数。对应 sourceExports 和 canvasRechecks。 |

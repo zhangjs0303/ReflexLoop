@@ -81,9 +81,10 @@ class ScreenSource(RowSource):
     __slots__ = ("_capture", "_recognize", "_options")
 
     def __init__(self, *, snapshot, capture, columns, choose, approve,
-                 recognize=None, mac_ocr=None, reuse_cells=False, parallel_views=False):
+                 recognize=None, mac_ocr=None, reuse_cells=False, parallel_views=False, reuse_parts=False):
         super().__init__(snapshot=snapshot, choose=choose, approve=approve)
         _need(callable(capture) and type(reuse_cells) is bool and type(parallel_views) is bool
+              and type(reuse_parts) is bool and (not reuse_parts or reuse_cells)
               and type(columns) in (list, tuple) and 2 <= len(columns) <= 9
               and all(type(k) is str and k.strip() == k and 0 < len(k) <= 48 for k in columns)
               and len({k.lower() for k in columns}) == len(columns))
@@ -94,7 +95,7 @@ class ScreenSource(RowSource):
                   and mac_ocr in ("auto", "en-US") and recognize is None)
         self._capture, self._recognize = capture, recognize
         self._options = {"columns": list(columns), "macOCR": mac_ocr, "reuseCells": reuse_cells,
-                         "parallelViews": parallel_views}
+                         "parallelViews": parallel_views, "reuseParts": reuse_parts}
 
     def _read(self):
         task = self._snapshot()

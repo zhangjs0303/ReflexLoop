@@ -1,6 +1,6 @@
 # 从一张表的截图操作另一屏 / From a screenshot to another panel
 
-[English](#english) · [选择器 / Selector](ROWS.md) · [接入开关 / Switch pilot](MUSCLE.md)
+[English](#english) · [可选数字组合 / Numeric parts](SHEET-PARTS.md) · [选择器 / Selector](ROWS.md) · [接入开关 / Switch pilot](MUSCLE.md)
 
 [Python 双屏十步操作 / Python integration](PYTHON-SCREEN-ROWS.md)
 
@@ -18,7 +18,7 @@ node tools/cue-choice/row-practice.cjs --screen
 - **第 6、7 次**。新名称和新日期都没见过。来源表仅两个表头可复用。需要重新识字，选哪一行和判断开关状态都可以在本地完成。
 - **第 8 次**。日期调换位置，指令反转为选最晚日期。文字即使能复用，目标仍要重新决策。
 
-`source OCR` 表示这次整表识字，`source cache` 表示每个文字块都命中。分数的分子是已知块数量，分母含表头。标记只描述来源表，目标面板独立定位。只要有一个陌生块就重读整表，并与已知块交叉检查。已知块的像素摘要绑定列、表头或正文身份、尺寸、底色与完整文字区域，允许换行。只有接受的请求才会把新块记在内存中。每个读取器最多保留 256 项，关闭清空。复用识字结果不能纠正第一次误读。
+`source OCR` 表示这次整表识字，`source cache` 表示每个文字块都命中。分数的分子是已知块数量，分母含表头。标记只描述来源表，目标面板独立定位。默认只要有一个陌生块就重读整表，并与已知块交叉检查。已知块的像素摘要绑定列、表头或正文身份、尺寸、底色与完整文字区域，允许换行。只有接受的请求才会把新块记在内存中。每个读取器最多保留 256 项，关闭清空。复用识字结果不能纠正第一次误读。
 
 <a id="parallel"></a>
 
