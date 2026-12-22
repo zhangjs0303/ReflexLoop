@@ -196,9 +196,27 @@ class SwitchSession:
                                    "allowLocal": allow_local, "timeoutMs": timeout_ms,
                                    "dispatchWithinMs": dispatch_ms}, decide, revision)
 
+    async def run_on_arrival(self, receive, *, revision, allow_local=False, early_layout=False,
+                             max_frames=12, timeout_ms=30000, dispatch_within_ms=None):
+        """Read a newly authorized visit while awaiting a versioned instruction.
+
+        receive() returns {text, on, revision} or None. No lease is used.
+        The total timeout starts now. The shorter dispatch window starts
+        when receive returns and includes any outstanding capture or OCR.
+        """
+        dispatch_ms = timeout_ms if dispatch_within_ms is None else dispatch_within_ms
+        _need(callable(receive) and callable(revision) and type(allow_local) is bool
+              and type(max_frames) is int and 1 <= max_frames <= 24)
+        _need(type(early_layout) is bool and (not early_layout or
+              ("macOCR" in self._init and allow_local)))
+        return await self._request("arrival", {"maxFrames": max_frames, "earlyLayout": early_layout,
+                                   "allowLocal": allow_local, "timeoutMs": timeout_ms,
+                                   "dispatchWithinMs": dispatch_ms}, receive, revision)
+
     async def _request(self, operation, payload, decide=None, revision=None):
-        _need(operation in ("prepare", "set", "planned"))
-        planning = operation == "planned"
+        _need(operation in ("prepare", "set", "planned", "arrival"))
+        arrival = operation == "arrival"
+        planning = operation == "planned" or arrival
         preparing = operation == "prepare"
         timeout_ms = payload["timeoutMs"]
         dispatch_ms = payload.get("dispatchWithinMs", timeout_ms)
@@ -207,38 +225,57 @@ class SwitchSession:
               and 1 <= dispatch_ms <= timeout_ms <= 1800000)
         start = time.monotonic()
         self._busy = True
+        arrived = None
         fired = attempted = retire = False
 
         async def process():
             nonlocal fired, attempted, retire
             visit = self._visit()
             _need(type(visit) is int and 0 <= visit < 2**53 and visit >= self._last_visit)
+            if arrival and visit == self._last_visit:
+                _need(self._authority() == self._owner)
+                return {"status": "handoff", "reason": "arrival-needs-new-visit", "route": "none"}
             new_visit = 0 <= self._last_visit < visit
             self._last_visit = visit
             active = True
             hold = None
             current = None
             decision = goal = None
+            epoch = payload.get("epoch")
 
             def guard(dispatch=False):
-                if planning:
+                if planning and epoch is not None:
                     version = revision()
-                    _need(type(version) is int and version == payload["epoch"])
+                    _need(type(version) is int and version == epoch)
                 _need(active and not self._dead and self._authority() == self._owner)
                 current_visit = self._visit()
                 _need(type(current_visit) is int and current_visit == visit)
                 if hold is not None:
                     _need(self._lease() is hold and not hold._revoked and hold._visit == visit)
-                _need((time.monotonic() - start) * 1000 < (dispatch_ms if dispatch else timeout_ms))
+                now = time.monotonic()
+                _need((now - start) * 1000 < timeout_ms)
+                if dispatch and (not arrival or arrived is not None):
+                    _need((now - (arrived if arrival else start)) * 1000 < dispatch_ms)
 
             async def plan(seq):
-                nonlocal goal
+                nonlocal goal, epoch, arrived
                 try:
+                    guard()
                     value = await decide()
+                    if arrival and value is not None:
+                        arrived = time.monotonic()
+                        _need(type(value) is dict and set(value) == {"text", "on", "revision"})
+                        _need(type(value["revision"]) is int and 0 <= value["revision"] < 2**53)
+                        epoch = value["revision"]
+                        value = {"text": value["text"], "on": value["on"]}
                     if (type(value) is dict and set(value) == {"text", "on"}
                             and type(value["text"]) is str and 0 < len(value["text"]) <= 256
                             and type(value["on"]) is bool):
                         goal = {"text": value["text"], "on": value["on"]}
+                except asyncio.CancelledError:
+                    if not active:
+                        return
+                    goal = None
                 except Exception:
                     goal = None
                 if not active or self._dead:
@@ -247,10 +284,11 @@ class SwitchSession:
                     guard()
                 except Exception:
                     goal = None
-                await self._send({"seq": seq, "answer": goal})
+                reply = {**goal, "revision": epoch} if arrival and goal is not None else goal
+                await self._send({"seq": seq, "answer": reply})
 
             guard(True)
-            if new_visit and self._lease is not None and payload.get("allowLocal") is True:
+            if not arrival and new_visit and self._lease is not None and payload.get("allowLocal") is True:
                 hold = self._lease()
                 if hold is not None:
                     _need(type(hold) is PanelReservation)
@@ -287,6 +325,8 @@ class SwitchSession:
                         continue
                     if planning and kind in ("readState", "permit", "propose"):
                         _need(goal is not None)
+                        if arrival and not fired:
+                            guard(True)
                         if kind == "permit":
                             _need(data["intent"] == goal)
                     if kind == "capture":
@@ -354,5 +394,9 @@ class SwitchSession:
                       "stage": "closed"}
         finally:
             self._busy = False
+        end = time.monotonic()
+        if arrival and arrived is not None:
+            result = {**result, "arrivalMs": (arrived - start) * 1000,
+                      "afterArrivalMs": (end - arrived) * 1000}
         return {**result, "dispatched": fired, "closed": self._dead,
-                "wallMs": (time.monotonic() - start) * 1000}
+                "wallMs": (end - start) * 1000}

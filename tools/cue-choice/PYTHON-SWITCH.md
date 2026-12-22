@@ -23,7 +23,48 @@ python3 -B tools/cue-choice/test/switch_replay.py --early
 | 8、9 | 回到 B、A，换目标。核对现场画面，无需重新识字。 |
 | 10 | C 看起来很像旧面板，局部有变化。停止并交回控制权。 |
 
-`OCR` 是已完成的识字请求数，低置信标签可能触发额外裁图。它不包含取消的请求。`reads` 是脚本教师读图次数，`click` 是模拟输入次数。`overlap_ms` 表示定位与稳定观察重叠了多久，不能再从总耗时里减一次。`wall_ms` 计入 Python 与 Node 之间的通信、首次启动 Vision 和验收，不含会话创建、换页与评分。首次启动识字器可能较慢。回放不衡量在线教师提速。
+每次回放请同时查看耗时与工作量。首次启动识字器可能较慢。回放不衡量在线教师提速。
+
+| 字段 | 读法 |
+| --- | --- |
+| `OCR` / `reads` / `click` | 已完成的识字请求、脚本教师读图、模拟输入。低置信标签可能额外裁图。 |
+| `shots` | 宿主取图次数，包含模拟输入前后检查。 |
+| `prior` / `live` | Watch 采用的预读阶段帧数和正式检查帧数。预读可能含收到指令时还在途的帧。 |
+| `post_ms` / `total_ms` | 从收到指令、从面板就绪到返回。总计包含模拟等待、通信、首次启动 Vision、验收，不含会话创建、切页与评分。指令到达前已停止时，前者显示短横线。 |
+
+## 面板先到，任务稍后到
+
+例如一个本地工具已打开预览面板，另一条队列稍后才送来任务。此时可以用闲置时间观察面板。预读需要事先获得看图授权，不能预先询问教师、申请点击或更新学习记录。
+
+以下命令沿用同一回放。每次切页模拟等候 350 毫秒，和 `--early` 一起使用。第一条等指令才观察。第二条假设任务版本在切页时已知，第三条到收件时才取得版本。最后一条检查指令立即可用的情况。生产中不要增加人为等待。
+
+```sh
+python3 -B tools/cue-choice/test/switch_replay.py --early --arrival-ms 350
+python3 -B tools/cue-choice/test/switch_replay.py --early --arrival-ms 350 --planned
+python3 -B tools/cue-choice/test/switch_replay.py --early --arrival-ms 350 --observe
+python3 -B tools/cue-choice/test/switch_replay.py --early --observe
+```
+
+| 当前条件 | 选择 |
+| --- | --- |
+| 已有明确目标 | 用 `set`。 |
+| 已知任务版本，独立规划还要时间 | 用 `run_planned`。已有的并行模式就能覆盖观察等待。 |
+| 新面板已授权，待收件时才有目标与版本 | 用 `run_on_arrival`。它不使用独占冻结凭证，仍要求宿主在实际输入前独占并同步核对。 |
+
+```python
+# The trusted producer stamps each instruction when it is created.
+# await jobs.receive() -> {"text": "ECHO", "on": True, "revision": 42}
+result = await session.run_on_arrival(
+    jobs.receive, revision=jobs.current_revision, allow_local=True,
+    max_frames=12, timeout_ms=15000, dispatch_within_ms=3000,
+)
+```
+
+新访问只调用一次。任务必须由独立上游在产生时附上递增的整数版本。不要把旧消息重新标成当前版本。同步函数 `current_revision()` 必须返回实时有效版本。调用方应能取消收件，收到 None、无效消息或过期版本时停止。单独处理队列确认，收到消息不能代表操作成功。
+
+预读最多 1–24 帧，默认 12 帧。总时限包括等待。派发时限从收件返回开始，计入未结束的截图与识字。Apple Vision 模式可另加 `early_layout=True`。任务到达后必须再取现场帧，复查访问号、原始图像摘要与版本。相邻采样间隔超过 250 毫秒则弃用更早的帧。稳定观察仍至少四帧、跨度至少 300 毫秒。截图无法排除采样之间的瞬时变化。
+
+输出中 `leadIn.samples` 是预读总数，真正采用的数量在 `watch.earlierSamples`。成功收件时 `arrivalMs + afterArrivalMs` 等于本次 Python 的 `wallMs`。即使任务没有到达，放弃、取消的预读也消耗了本机资源。遇到 handoff 应交回上游，遇到 inspect 或尚有 I/O 时独立核查，不能自动重发。
 
 ## 连接自己的代理
 
@@ -88,6 +129,16 @@ Use the Python example only on an exclusively owned, reversible surface with ind
 Choose `mac_ocr="auto"` for Simplified Chinese, Traditional Chinese and English, or `"en-US"` for English only. Omit the custom recognizer. Early layout is opt-in and requires local reuse, overlapping planning and authorization for local reads. It cannot grant an action. The host supplies the state teacher separately.
 
 OCR counts completed recognition requests including extra crops. Reads count scripted state checks. Clicks are simulated. The overlap is already included in the Python wall time, which includes first Vision startup, transport and verification but excludes opening the session, switching panels and scoring. This replay does not estimate online model speedups.
+
+### Waiting for an instruction on a new visit
+
+The four commands above compare waiting until delivery, overlapping a known task with `--planned`, observing before a version exists with `--observe`, and immediate delivery. The explicit 350 ms delay is simulated on navigation only. Never add a delay in production. Use `set` for a known target and `run_planned` when a task version already exists. The new API covers a different ordering of events and need not outperform either.
+
+Use the queue example above once per newly authorized visit. The independent, cancellable receiver returns None or a complete message stamped by its producer with a monotonically increasing integer revision. Do not relabel stale messages. The synchronous revision callback must reflect current intent at delivery and through verification. Handle queue acknowledgement separately. Reading the panel requires prior permission. This mode does not use a frozen return lease. Keep final input exclusive.
+
+Before delivery the controller may take 1–24 samples (default 12). With Apple Vision, opt into local pre-reading via `early_layout=True`. The controller still needs a fresh matching frame and version after delivery. A gap over 250 ms invalidates earlier samples. At least four observations spanning 300 ms are required. The total deadline includes the queue wait. The shorter dispatch budget starts at delivery, including unfinished pre-reading. Stop on handoff and inspect uncertain effects independently.
+
+Read `shots` as all fixture capture calls, `prior` and `live` as Watch samples credited from each phase. A pending pre-read may finish after delivery. Compare both `post_ms` from delivery and `total_ms` from panel readiness. A dash means the controller stopped before delivery. Do not sum the two. JSON includes `leadIn.samples` for all pre-read frames and `watch.earlierSamples` for the subset credited. Discarded work still consumes resources.
 
 ### Frozen returns in Python
 

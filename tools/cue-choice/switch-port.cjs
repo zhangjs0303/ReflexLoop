@@ -31,6 +31,37 @@ function frame(m){
   need(png.length<=MAX&&png.toString('base64')===m.png);
   return {png,version:m.version};
 }
+// One visit, one queued instruction. Never serialize the pilot's private
+// ticket or let the owner invent sample times. The owner bounds the entire
+// transaction (including the queue) and pins intent as soon as it arrives.
+async function onArrival(pilot,ask,request){
+  const {maxFrames,earlyLayout,allowLocal,timeoutMs,dispatchWithinMs}=request;
+  const until=new AbortController(),start=performance.now();
+  let arrived;
+  const incoming=ask('goal',{}).catch(()=>null).finally(()=>{
+    arrived=performance.now();
+    until.abort();
+  });
+  const {ticket,...leadIn}=await pilot.observeVisit({until:until.signal,maxFrames,
+    readLayout:earlyLayout,timeoutMs:Math.min(10000,timeoutMs)});
+  const stop=(reason,status='handoff')=>({status,reason,route:'none',leadIn,
+    dispatched:false,pendingHost:!!leadIn.pendingHost});
+  if(!['observed','empty'].includes(leadIn.status))return stop(leadIn.reason,leadIn.status);
+  const message=await incoming;
+  if(!message)return stop('goal-declined');
+  need(shape(message,['text','on','revision'])&&Number.isSafeInteger(message.revision)&&message.revision>=0);
+  const {text,on,revision}=message;
+  // A late capture may have finished after the instruction arrived. Do
+  // not start another scan with a fresh dispatch window. Python enforces
+  // the original, stricter deadlines including both transport directions.
+  const now=performance.now(),remaining=timeoutMs-Math.ceil(now-start);
+  const dispatch=Math.min(remaining,dispatchWithinMs-Math.ceil(now-arrived));
+  if(dispatch<1)return stop('dispatch-expired');
+  const result=await pilot.runPlanned({visitTicket:ticket,earlyLayout,allowLocal,
+    timeoutMs:remaining,dispatchWithinMs:dispatch,revision:()=>revision,decide:()=>({text,on})});
+  return {...result,leadIn};
+}
+
 async function main(resources){
   const input=messages();let serial=0,visit=0;
   async function send(data){
@@ -114,14 +145,18 @@ async function main(resources){
       await send(result);
       return;
     }
-    need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
-    need(!m.reserved||(m.visit>visit&&m.op!=='prepare'&&m.request.allowLocal===true));
+    need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
+    need(!m.reserved||(m.visit>visit&&['set','planned'].includes(m.op)&&m.request.allowLocal===true));
     visit=m.visit;
     const control=m.reserved?new AbortController():undefined;
     reservation=control&&{visit,signal:control.signal};
     const prior=resources.ocr?.stats();
     let r;
-    if(m.op==='planned'){
+    if(m.op==='arrival'){
+      need(shape(m.request,['maxFrames','earlyLayout','allowLocal','timeoutMs','dispatchWithinMs']));
+      need(!m.request.earlyLayout||resources.ocr&&m.request.allowLocal===true);
+      r=await onArrival(pilot,ask,m.request);
+    }else if(m.op==='planned'){
       const {epoch,...request}=m.request;
       need(Number.isSafeInteger(epoch)&&epoch>=0);
       need(!request.earlyLayout||resources.ocr&&request.allowLocal===true&&request.overlap===true);
