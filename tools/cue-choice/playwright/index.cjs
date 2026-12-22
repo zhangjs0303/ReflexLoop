@@ -178,5 +178,6 @@ async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pi
 }
 // Separate DOM draft adapter. Its checks and input contract differ.
 const {attachDraftTable,inspectDraftTable}=require('./draft-table.cjs');
-const {createDraftMemory}=require('./draft-memory.cjs');
-module.exports={attachSwitchPanel,attachDraftTable,inspectDraftTable,createDraftMemory};
+const {createDraftMemory,openDraftMemory}=require('./draft-memory.cjs');
+const {eraseStoredDraftMemory}=require('./draft-store.cjs');
+module.exports={attachSwitchPanel,attachDraftTable,inspectDraftTable,createDraftMemory,openDraftMemory,eraseStoredDraftMemory};

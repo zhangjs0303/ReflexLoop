@@ -378,6 +378,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
     const timer=setTimeout(abort,dispatchWithinMs);
     const c=context={signal:ctl.signal,sent:false,delivered:false,
       guard(before=true){
+        if(before)lease?.guard();
         need(!signal?.aborted,'aborted');
         if(before)need(!ctl.signal.aborted&&elapsed()<dispatchWithinMs,'dispatch-expired');
       },

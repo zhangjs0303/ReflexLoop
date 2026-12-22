@@ -1,6 +1,6 @@
 # 每次重开浏览器，还能越做越熟吗？ / Learning across browser restarts
 
-[English](#english) · [表格识别](DRAFT-DISCOVERY.md) · [接入视觉代理](DRAFT-VISION.md) · [测试](test/draft-memory.test.cjs)
+[English](#english) · [跨进程保存 / Persist across workers](DRAFT-RESTART.md) · [表格识别](DRAFT-DISCOVERY.md) · [接入视觉代理](DRAFT-VISION.md) · [测试](test/draft-memory.test.cjs)
 
 一张草稿表只操作一次就关掉。如果学到的内容跟着网页一起消失，下一张表又得从头开始。让运行中的 Node 进程保管选择记忆，浏览器就能随用随开。每次都要重新读页面，代理不能沿用上一次的点击位置或授权。
 

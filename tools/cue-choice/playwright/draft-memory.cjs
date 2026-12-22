@@ -2,7 +2,7 @@
 // An opaque, opt-in, process-local owner. A saved choice is never a grant
 // to act. Each request supplies a fresh host, page snapshot and approver.
 const {createHash}=require('node:crypto');
-const {createRowHabit}=require('../row-habit.cjs');
+const {createRecordedRowHabit}=require('../row-habit.cjs');
 const banks=new WeakMap();
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const need=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
@@ -10,14 +10,14 @@ const capacity=8;
 
 // Do not close over any old page, task, agent, authority or document handle.
 // A pending chooser keeps its original host and cannot borrow another one.
-function entry(){
+function entry(journal){
   let host;
-  const habit=createRowHabit({
+  const habit=createRecordedRowHabit({
     pilot:{runPlanned:plan=>host.pilot.runPlanned(plan)},
     revision:()=>host.revision(),
     decide:(...args)=>host.decide(...args),
     approve:(...args)=>host.approve(...args)
-  });
+  },journal);
   return {close:habit.close,async run(current,request){
     need(!host,'draft-memory-busy');
     host=current;
@@ -29,14 +29,41 @@ function clear(bank){
   for(const item of bank.items.values())item.habit.close();
   bank.items.clear();
 }
-function createDraftMemory(){
-  const bank={busy:false,blocked:false,items:new Map()};
+function createDraftMemory(){return memoryOwner();}
+function openDraftMemory(options){
+  const store=require('./draft-store.cjs').checkout(options,capacity);
+  try{return memoryOwner(store);}
+  catch(e){store.discard();throw e;}
+}
+function memoryOwner(store){
+  const bank={busy:false,closed:false,blocked:store?.blocked??false,items:new Map(),store};
+  for(const {key,page,shape,journal} of store?.items??[]){
+    bank.items.set(key,{page,shape,journal,habit:entry(journal)});
+  }
+  if(store)store.items.length=0;
+  function idle(){
+    need(!bank.closed,'draft-memory-closed');
+    need(!bank.busy,'draft-memory-busy');
+  }
+  function finish(save){
+    idle();bank.closed=true;
+    const records=[];
+    try{
+      if(save&&!bank.blocked){
+        for(const [key,{page,shape,journal}] of bank.items){
+          if(journal.identity&&journal.events.length)records.push({key,page,shape,journal});
+        }
+      }
+      store.finish(bank.blocked,records);
+      return Object.freeze({saved:records.length,blocked:bank.blocked});
+    }finally{clear(bank);}
+  }
   const owner=Object.freeze({
     clear(){
-      need(!bank.busy,'draft-memory-busy');
-      clear(bank);bank.blocked=false;
+      idle();clear(bank);bank.blocked=false;
     },
-    counts:()=>Object.freeze({tasks:bank.items.size,capacity,busy:bank.busy,blocked:bank.blocked})
+    ...(store?{saveAndClose:()=>finish(true),discardAndClose:()=>finish(false)}:{}),
+    counts:()=>Object.freeze({...(store?{closed:bank.closed}:{}),tasks:bank.items.size,capacity,busy:bank.busy,blocked:bank.blocked})
   });
   banks.set(owner,bank);
   return owner;
@@ -44,11 +71,14 @@ function createDraftMemory(){
 function acquire(memory){
   const bank=banks.get(memory);
   need(bank,'draft-memory-invalid');
+  need(!bank.closed,'draft-memory-closed');
+  bank.store?.current();
   need(!bank.busy,'draft-memory-busy');
   need(!bank.blocked,'draft-memory-review');
   bank.busy=true;
   let closed=false;
   return {
+    guard(){bank.store?.current();},
     async run(host,request,{surface,mapping}){
       need(!closed&&!bank.blocked,'draft-memory-review');
       const page=hash(surface),shape=hash(mapping);
@@ -57,8 +87,12 @@ function acquire(memory){
       }
       const {instruction,on}=request.task;
       const key=hash([page,shape,instruction,on]);
-      const existing=bank.items.get(key);
-      const item=existing??{page,shape,habit:entry()};
+      let existing=bank.items.get(key);
+      if(existing?.journal&&existing.journal.events.length>=bank.store.maxEvents){
+        existing.habit.close();existing=undefined;
+      }
+      const journal=bank.store?{events:[]}:undefined;
+      const item=existing??{page,shape,journal,habit:entry(journal)};
       bank.items.delete(key);
       if(bank.items.size>=capacity){
         const oldest=bank.items.keys().next().value;
@@ -78,4 +112,4 @@ function acquire(memory){
     }
   };
 }
-module.exports={createDraftMemory,acquire};
+module.exports={createDraftMemory,openDraftMemory,acquire};

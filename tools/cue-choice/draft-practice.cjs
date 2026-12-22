@@ -43,10 +43,10 @@ async function open(){
     return {page,close:()=>browser.close()};
   }catch(e){await browser.close();throw e;}
 }
-async function practice({reuseChoice=true,ocr=false,discover=false,reopen=false,forget=false}={}){
+async function practice({reuseChoice=true,ocr=false,discover=false,reopen=false,forget=false,owner,examples=rounds}={}){
   assert.ok(!forget||reopen,'--forget requires --reopen');
   const started=performance.now();
-  const memory=reopen?createDraftMemory():undefined;
+  const memory=reopen?(owner??createDraftMemory()):undefined;
   let app,page,adapter,reader,calls=0;
   const entries=[];
   try{
@@ -62,7 +62,7 @@ async function practice({reuseChoice=true,ocr=false,discover=false,reopen=false,
         const list=[...rows].sort((a,b)=>a.values.Due.localeCompare(b.values.Due));
         return (instruction===earliest?list[0]:list.at(-1)).text;
       }})};
-    for(const round of rounds){
+    for(const round of examples){
       if(!adapter||reopen){
         if(adapter){await adapter.close();await app.close();}
         if(forget)memory.clear();

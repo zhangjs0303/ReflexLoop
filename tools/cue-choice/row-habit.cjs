@@ -50,8 +50,8 @@ function snapshot(source){
   const input=digest(table.map(r=>schema.map(([k])=>r.values[k])));
   return {task,identity,input,schema};
 }
-function programs(schema,rows,text){
-  const out=[{op:'name',nameHash:digest(text)},...rows.map((_,index)=>({op:'slot',index}))];
+function programs(schema){
+  const out=[];
   const filters=[null];
   for(const [key,t] of schema)if(t==='flag'){
     for(const value of [false,true]){
@@ -65,8 +65,6 @@ function programs(schema,rows,text){
   return out;
 }
 function select(rule,rows){
-  if(rule.op==='name')return rows.find(r=>digest(r.text)===rule.nameHash)?.text;
-  if(rule.op==='slot')return rows[rule.index]?.text;
   const {where,key,op}=rule;
   const pool=where?rows.filter(r=>r.values[where.key]===where.value):rows;
   if(op==='only')return pool.length===1?pool[0].text:undefined;
@@ -80,40 +78,70 @@ function empty(identity){
 function resetChecks(s){
   s.ready=false;s.checks=0;s.uses=0;s.shadow=undefined;
 }
-function teach(s,frame,text){
+// Store the agreement of each schema-derived program, never its output.
+// An absent min/max prediction is different from a counterexample.
+function evidence(frame,text){
   const {task:{rows},schema,input}=frame;
+  const votes=programs(schema).map(rule=>{
+    const guess=select(rule,rows);
+    return guess===text?'y':guess===undefined&&rule.op!=='only'?'-':'n';
+  }).join('');
+  return {input,name:digest(text),slot:digest(rows.findIndex(r=>r.text===text)),votes};
+}
+const fingerprint=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+const validHistory=ok=>need(ok,'draft-invalid-history');
+function reduce(s,schema,e){
+  if(e==='veto'){resetChecks(s);s.frozen=true;return;}
+  if(e==='reset'){resetChecks(s);return;}
+  validHistory(!s.frozen);
+  if(e==='local'){
+    validHistory(s.ready&&s.uses<5);
+    s.uses++;return;
+  }
+  const list=programs(schema);
+  validHistory(e&&Object.keys(e).length===4&&fingerprint(e.name)&&fingerprint(e.slot)&&
+    fingerprint(e.input)&&typeof e.votes==='string'&&e.votes.length===list.length&&
+    /^[yn-]+$/.test(e.votes)&&list.every((p,i)=>p.op!=='only'||e.votes[i]!=='-'));
+  const {input,name,slot,votes}=e;
   if(!s.seen){
-    s.rules=programs(schema,rows,text);
+    // Exactly one fixed slot and one fixed name match the first choice.
+    s.rules=[{op:'name',value:name},{op:'slot',value:slot},...list.map((p,i)=>({...p,i}))];
   }
   const solo=s.rules.length===1;
   const fresh=!s.examples.has(input);
   if(fresh&&s.examples.size>=256){resetChecks(s);s.frozen=true;return;}
   s.examples.add(input);
-  // A tie or empty filter is an abstention. It cannot eliminate a rival
-  // on its own. Contradictory positive predictions are counterexamples.
-  s.rules=s.rules.filter(rule=>{
-    const guess=select(rule,rows);
-    // Identity, slot and flag must point to a defined row on every example.
-    if(rule.op==='only'||rule.op==='slot'||rule.op==='name')return guess===text;
-    return guess===undefined||guess===text;
-  });
+  s.rules=s.rules.filter(rule=>rule.op==='name'?rule.value===name:
+    rule.op==='slot'?rule.value===slot:votes[rule.i]!=='n');
   s.seen++;
   if(!s.rules.length){s.frozen=true;resetChecks(s);return;}
   if(!solo){resetChecks(s);return;}
   const rule=s.rules[0];
-  if(!['min','max','only'].includes(rule.op)||select(rule,rows)!==text){resetChecks(s);return;}
+  if(!['min','max','only'].includes(rule.op)||votes[rule.i]!=='y'){resetChecks(s);return;}
   if(s.ready){s.uses=0;return;}
   if(!fresh)return;
-  const index=rows.findIndex(r=>r.text===text);
-  if(!s.shadow){s.shadow={input,nameHash:digest(text),index};s.checks=1;}
-  else if(s.shadow.input!==input&&s.shadow.index!==index&&s.shadow.nameHash!==digest(text)){
+  if(!s.shadow){s.shadow={input,name,slot};s.checks=1;}
+  else if(s.shadow.input!==input&&s.shadow.slot!==slot&&s.shadow.name!==name){
     s.checks=2;s.ready=true;s.uses=0;
   }
 }
-function createRowHabit({pilot,revision,decide,approve}={}){
+function createRowHabit(options){return createRecordedRowHabit(options);}
+function createRecordedRowHabit({pilot,revision,decide,approve}={},journal){
   need(typeof pilot?.runPlanned==='function'&&[revision,decide,approve].every(f=>typeof f==='function'&&!isProxy(f)),
     'invalid-row-host');
   let s=empty(),busy=false,closed=false;
+  function bind(frame){
+    if(s.identity===frame.identity)return;
+    if(!journal){s=empty(frame.identity);return;}
+    validHistory(!s.identity&&(!journal.identity||journal.identity===frame.identity));
+    const candidate=empty(frame.identity);
+    for(const event of journal.events)reduce(candidate,frame.schema,event);
+    journal.identity=frame.identity;s=candidate;
+  }
+  function update(frame,event){
+    reduce(s,frame?.schema,event);
+    if(journal&&s.identity)journal.events.push(event);
+  }
   function ruleSummary(){
     if(s.rules.length!==1||s.frozen)return;
     const {op,key,where}=s.rules[0];
@@ -153,8 +181,8 @@ function createRowHabit({pilot,revision,decide,approve}={}){
           if(signal.aborted||current()!==version)return;
           frame=snapshot({...seed,rows});
         }
-        const {identity,task}=frame;
-        if(identity!==s.identity)s=empty(identity);
+        const {task}=frame;
+        bind(frame);
         const rule=s.ready?s.rules[0]:undefined;
         const predicted=rule&&select(rule,task.rows);
         local=!!(reuseChoice&&predicted&&s.uses<5);
@@ -176,16 +204,16 @@ function createRowHabit({pilot,revision,decide,approve}={}){
       const accepted=approved&&!result.pendingHost&&result.timing?.delivered===true&&
         ((result.status==='changed'&&result.dispatched===true)||(result.status==='already'&&!result.dispatched));
       if(veto||result.status==='inspect'||result.pendingHost){
-        resetChecks(s);s.frozen=true;
+        update(frame,'veto');
       }else if(!accepted){
-        resetChecks(s);
+        update(frame,'reset');
       }else if(local){
-        s.uses++;
+        update(frame,'local');
       }else if(!s.frozen){
-        teach(s,frame,selected.text);
+        update(frame,evidence(frame,selected.text));
       }
       return freeze({...result,choice:freeze({source,veto,accepted,...counts()})});
-    }catch(e){resetChecks(s);throw e;}
+    }catch(e){update(frame,'reset');throw e;}
     finally{busy=false;}
   }
   return freeze({run,counts,close});
@@ -195,4 +223,4 @@ function createRowHabit({pilot,revision,decide,approve}={}){
 function describeRowSchema(task){
   return freeze(snapshot(task).schema.map(([column,kind])=>freeze({column,kind})));
 }
-module.exports={createRowHabit,describeRowSchema};
+module.exports={createRowHabit,createRecordedRowHabit,describeRowSchema};
