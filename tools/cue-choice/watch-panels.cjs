@@ -43,7 +43,7 @@ function createPanelWatch(){
   }
   // Ordinary operation keeps the same visit. Only explicit, trusted
   // navigation can propose another page, and it never supplies the page ID.
-  async function route({before,visit,read,guard,signal,diagnose,resume,waited,onNovel,lead}){
+  async function route({before,acquired,visit,read,guard,signal,diagnose,resume,waited,onNovel,lead}){
     guard();
     need(Number.isSafeInteger(visit)&&visit>=0&&(!last||visit>=last.visit),'watch-invalid-visit');
     const key=stamp(before.clean),known=approved.get(key);
@@ -80,7 +80,7 @@ function createPanelWatch(){
     // Only exact frames acquired by this pilot can supply earlier
     // timestamps. Never manufacture elapsed time or infer across a gap.
     history.gap();
-    const now=Math.floor(performance.now());
+    const now=Math.floor(acquired);
     const prior=lead?.times??[];
     const use=prior.length&&now>prior.at(-1)&&now-prior.at(-1)<=250;
     const credited=use?prior.length:0;
@@ -95,7 +95,12 @@ function createPanelWatch(){
     while(samples<8){
       if(samples){
         const at=performance.now();
-        await pause(90,undefined,{signal});
+        // Anchor the poll to the capture, not to the end of decoding.
+        // On the last interval aim for the remaining span, avoiding a
+        // fifth 90 ms sleep on fast hosts. Only actual reads earn time.
+        const remaining=first+301-at; // Allow for integer clock rounding.
+        const delay=held>=3?remaining:Math.min(90-(at-previous),remaining/(4-held));
+        await pause(Math.max(1,Math.ceil(delay)),undefined,{signal});
         waited?.(performance.now()-at);
         guard();await read();guard();
       }
@@ -107,8 +112,8 @@ function createPanelWatch(){
       if(result.status==='stable'||result.status==='uncertain')break;
     }
     const {id,alert}=result;
-    diagnose({id,mode:resume?'restored':known?'revisit':'observe',samples:held,
-      ...(lead?{earlierSamples:Math.max(0,held-samples),liveSamples:samples,spanMs:previous-first,
+    diagnose({id,mode:resume?'restored':known?'revisit':'observe',samples:held,spanMs:previous-first,
+      ...(lead?{earlierSamples:Math.max(0,held-samples),liveSamples:samples,
         observedSamples:lead.samples,observationMs:lead.elapsedMs,observationCaptureMs:lead.captureMs}:{}),
       ...(alert?{alert:alert.kind,...(alert.kind==='detail'?{box:Object.freeze({x:alert.x,y:alert.y,width:alert.width,height:alert.height,changed:alert.changed})}:{})}:{})});
     need(result.status==='stable','watch-unstable');

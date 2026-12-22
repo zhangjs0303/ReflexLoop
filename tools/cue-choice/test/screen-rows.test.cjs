@@ -86,7 +86,7 @@ function attach(t,parallelViews=false){
   const state={source:a,version:0,decisions:0,approvals:0,scans:0,reads:0};
   const change=()=>{state.source=b;};
   const habit=createScreenRows({pilot:x.pilot,columns,reuseCells:true,parallelViews,
-    revision:()=>state.version,capture:()=>{state.reads++;return state.source.png;},
+    revision:()=>state.version,capture:()=>{state.reads++;return state.onRead?.()??state.source.png;},
     recognize:async()=>{state.scans++;await state.onScan?.();return state.scan??a.scan;},
     decide:task=>{state.decisions++;state.onDecide?.();return task.rows[1].text;},
     approve:()=>{state.approvals++;state.onApproval?.();return true;}});
@@ -212,7 +212,8 @@ test('new panel reads both images before either OCR resolves, without provisiona
   release.resolve();
   const r=await job;
   assert.equal(r.status,'changed',JSON.stringify(r));assert.ok(r.watch.samples>=4);
-  assert.ok(r.timing.waitMs>0&&r.timing.watchMs>=299);
+  assert.ok(r.timing.waitMs>0&&r.timing.watchMs>=299&&r.watch.spanMs>=300);
+  assert.equal(r.timing.pairedReview,true);assert.ok(r.timing.effectWhilePendingMs>0);
   assert.ok(r.timing.layoutOverlapMs>0&&r.timing.layoutOverlapMs<=r.timing.speculativeMs);
   assert.ok(r.timing.overlapMs>0&&r.dispatch.committedMs>=r.timing.scanEndMs);
   assert.equal(s.grants,n+2);assert.equal(s.clicks.length,4);
@@ -220,6 +221,8 @@ test('new panel reads both images before either OCR resolves, without provisiona
   const again=await request();
   assert.equal(again.status,'already');assert.equal(again.timing.speculativeMs,0);
   assert.equal(again.watch.mode,'receipt');
+  assert.equal(again.timing.pairedReview,false);
+  assert.equal(again.sheet.captures,3);
 });
 for(const [name,edit] of [
   ['version',x=>x.state.version++],
@@ -401,4 +404,59 @@ test('a gap inside the observation window also discards provisional geometry',as
   assert.equal(result.status,'changed');
   assert.equal(result.watch.earlierSamples,1);
   assert.equal(result.watch.earlierLayout,undefined);assert.equal(s.scans,n+2);
+});
+
+for(const fault of ['none','source','destination','both','revision','late overlay']){
+  test('the final independent read stays inside the lease with '+fault,{timeout:6000},async t=>{
+    const {s,state,request,pilot,change}=await transfer(t);
+    const started=deferred(),release=deferred();
+    s.after=()=>{
+      if(fault==='destination'||fault==='both')s.png=require('./transfer-fixture.cjs').edit(s.png,14,34);
+      state.onRead=async()=>{
+        started.resolve();
+        await release.promise;
+        if(fault==='source'||fault==='both')change();
+        return state.source.png;
+      };
+    };
+    const running=request();
+    await started.promise;
+    const captures=s.captures;
+    try{
+      assert.equal(s.clicks.length,4);
+      assert.throws(()=>pilot.close(),/already-running/);
+      await assert.rejects(request(),/screen-rows-unavailable/);
+      if(fault==='revision')state.version++;
+      if(fault==='late overlay')s.png=require('./transfer-fixture.cjs').edit(s.png,14,34);
+    }finally{release.resolve();}
+    const r=await running;
+    assert.equal(r.dispatched,true);assert.equal(r.pendingHost,false);
+    assert.equal(r.timing.pairedReview,true);assert.equal(r.sheet.captures,4);
+    assert.equal(r.choice.accepted,fault==='none');
+    assert.equal(s.clicks.length,4);
+    if(fault==='none'){
+      assert.equal(r.status,'changed');assert.equal(s.captures,captures+1);
+    }else{
+      assert.equal(r.status,'inspect',JSON.stringify(r));
+      assert.equal(r.reason,({revision:'goal-version-changed',source:'goal-source-changed',
+        destination:'mark-layout-changed',both:'mark-layout-changed','late overlay':'switch-frame-changed'})[fault]);
+      await assert.rejects(request(),/screen-rows-unavailable/);
+    }
+  });
+}
+test('an unreturned final source read cannot outlive its lock or teach on abort',{timeout:6000},async t=>{
+  const {s,state,request,pilot}=await transfer(t);
+  const ctl=new AbortController(),started=deferred(),release=deferred();
+  s.after=()=>{state.onRead=async()=>{started.resolve();await release.promise;return state.source.png;};};
+  const running=request({signal:ctl.signal});
+  await started.promise;
+  ctl.abort();
+  try{
+    const r=await running;
+    assert.equal(r.status,'inspect');assert.equal(r.pendingHost,true);
+    assert.equal(r.dispatched,true);assert.equal(r.choice.accepted,false);
+    assert.throws(()=>pilot.close(),/already-running/);
+  }finally{release.resolve();await new Promise(done=>setImmediate(done));}
+  await assert.rejects(request(),/screen-rows-unavailable/);
+  assert.equal(s.clicks.length,4);
 });

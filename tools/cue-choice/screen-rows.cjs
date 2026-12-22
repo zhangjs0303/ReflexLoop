@@ -18,7 +18,8 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
     lease.pilotOffsetMs=elapsed(start);
     const spent=Math.ceil(lease.pilotOffsetMs);
     need(spent<dispatch,'dispatch-expired');
-    return pilot.runPlanned({...options,checkSource,visitTicket:lease.ticket,earlyLayout:parallelViews,dispatchWithinMs:dispatch-spent,timeoutMs:timeout-spent});
+    return pilot.runPlanned({...options,checkSource,visitTicket:lease.ticket,earlyLayout:parallelViews,
+      parallelReview:parallelViews,dispatchWithinMs:dispatch-spent,timeoutMs:timeout-spent});
   }};
   const habit=createRowHabit({pilot:target,revision,decide,approve});
   // The host calls this once after authorized navigation. No goal or

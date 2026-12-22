@@ -33,13 +33,19 @@ node tools/cue-choice/row-practice.cjs --parallel --trace
 
 在学会开关后，宿主报告进入新面板，Watch 发现陌生截图，就可以先让本机 OCR 找候选名称。此时没有确认页面身份，也没有增加训练证据。Watch 仍要拿到至少四次一致的观察，跨度至少 300 毫秒。只要一帧改变，临时结果就作废。超时、目标变更和撤权仍会阻止输入。来源核对、完整名称集合检查、权限与结果检查都保留。两屏不共享权限。
 
+**指令立即到达时**，系统拿到第一张目标截图就开始计时。解码和寻找候选所用的时间也在这段观察期里。下一次截图根据已有采样的实际跨度安排。举例说，如果前三张相同的图已经跨了 240 毫秒，最后一次只需再等约 60 毫秒就可以请求截图。真正计入稳定检查的仍是四次实际观测。相邻采样间隔超过 250 毫秒会重新计数。
+
+**点击后**，若本地执行了点击且启用了双屏并行，系统会先请求来源表的新截图，在等它返回时解码目标图并检查是否只有目标开关变化。两项都通过才再次截取目标屏，随后才能确认成功。任一环节失效或中途取消时，已经发出的点击须由宿主检查，禁止自动重发。无需点击、教师操作或顺序读取时沿用原来的核验顺序。
+
 读日志时先看整个请求的 `wallMs`，再看以下时间。它们可能重叠，不能直接相加。
 
 | 字段 | 毫秒含义 |
 |---|---|
 | `sheet.sourceStartMs` 到 `sheet.initialMs` | 来源首次截取、解析、复查的开始与结束，均相对本次调用 |
 | `sheet.sourceCaptureMs` | 来源所有截图耗时之和，含派发前与回读时的复查 |
-| `timing.watchMs` 与 `timing.waitMs` | 目标稳定检查总时长和其中等待下一帧的时间 |
+| `watch.samples` 与 `watch.spanMs` | 新面板连续采样数与首末采样时间差，后一项以毫秒计 |
+| `timing.watchMs` 与 `timing.waitMs` | 从拿到目标图到稳定检查结束的时长，以及其中等待下一帧的时间 |
+| `timing.pairedReview` 与 `timing.effectWhilePendingMs` | 是否并行回读，及发起来源复查后同步核对目标效果的时长，不能视为实际节省 |
 | `timing.speculativeMs` 与 `timing.layoutOverlapMs` | 提前定位总时长和其中与稳定检查重合的时长 |
 | `timing.layoutMs` 与 `timing.captureMs` | 稳定后读取布局的耗时，以及整次 pilot 调用中显式请求截图的累计耗时 |
 | `sourceOCR` 与 `destinationOCR` | 示例内分别累计的两端 OCR 调用，首次启动也计入 |
@@ -121,6 +127,10 @@ The source is checked after reading, before dispatch and again before accepting 
 Use `--parallel` instead of `--screen` for the same offline requests with overlapping reads. Append `--trace` to either command for JSON. Set `parallelViews: true` on `createScreenRows` only for two independently authorized views and separate local screenshot readers that may run simultaneously. This opt-in permits reading the destination before the goal is known. The source and destination now share a dispatch window. The caller must still guarantee the final input boundary.
 
 On a new visit with an active visual skill, the first unfamiliar frame may start label discovery while Watch observes at least four matching frames over at least 300 ms. Only a confirmed surface and the original frame can use the provisional layout. A change or withdrawn grant vetoes the input. No control becomes authorized through early recognition. A pending reader can require inspection even if nothing was clicked.
+
+For immediate requests, Watch starts the clock upon receipt of the first destination capture. The next poll takes account of decoding time and elapsed observation time. `watch.spanMs` reports the actual span on a new view. A gap over 250 ms breaks continuity. A receipt for the same unchanged visit can still use a single live frame.
+
+After a local click with parallel views enabled, the controller requests a fresh source image while checking the destination effect. Only after both succeed does it capture the destination again. A pending read retains the host lock. Inspect any uncertain dispatch independently. `timing.pairedReview` tracks use of this path. `timing.effectWhilePendingMs` measures synchronous verification work after launching the read, without implying an equivalent saving. Teacher actions, no-ops and sequential readers keep their original ordering.
 
 Use `wallMs` for the whole request. The source interval runs from `sheet.sourceStartMs` through `sheet.initialMs`. Add `sheet.pilotOffsetMs` to pilot-relative start times for approximate alignment. Watch includes its waits and captures. `timing.layoutOverlapMs` is the intersection of the early layout and Watch intervals. Overlap is not a measured speedup. The start of the pilot and the initial source read may now overlap. Do not add their durations.
 

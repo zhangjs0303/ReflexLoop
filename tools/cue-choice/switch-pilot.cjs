@@ -186,9 +186,9 @@ function createSwitchPilot(options){
   }
   function run(request){return execute(request);}
   function runPlanned(options){
-    const {decide:planner,revision,expectedLabels,readLabels,checkSource,visitTicket,earlyLayout=false,overlap=true,
+    const {decide:planner,revision,expectedLabels,readLabels,checkSource,visitTicket,earlyLayout=false,parallelReview=false,overlap=true,
       signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(options,['decide','revision','expectedLabels','readLabels',
-        'checkSource','visitTicket','earlyLayout','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
+        'checkSource','visitTicket','earlyLayout','parallelReview','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
     need(panels&&typeof overlap==='boolean'&&[planner,revision].every(f=>!isProxy(f)&&typeof f==='function'),
       'invalid-goal-planner');
     need(typeof earlyLayout==='boolean'&&(!earlyLayout||require('./pixel-labels.cjs').isPixelLabels(recognize)),
@@ -197,9 +197,10 @@ function createSwitchPilot(options){
       expectedLabels===undefined&&checkSource!==undefined,'invalid-goal-labels');
     need(checkSource===undefined||(expectedLabels!==undefined||readLabels!==undefined)&&
       typeof checkSource==='function'&&!isProxy(checkSource),'invalid-source-check');
+    need(typeof parallelReview==='boolean'&&(!parallelReview||checkSource&&overlap),'invalid-parallel-review');
     const labels=expectedLabels===undefined?undefined:labelList(expectedLabels);
     return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,
-      {decide:planner,revision,overlap,labels,readLabels,checkSource,earlyLayout,visitTicket});
+      {decide:planner,revision,overlap,labels,readLabels,checkSource,earlyLayout,parallelReview,visitTicket});
   }
   function labelList(names){
     need(!isProxy(names)&&Array.isArray(names)&&names.length>=2&&names.length<=16&&observing,'invalid-goal-labels');
@@ -226,7 +227,7 @@ function createSwitchPilot(options){
       let route='none',attempted=false,result,action,used,surface,binding,visit,receipt,watch,observedVersion;
       const accept=shot=>{if(panels){panels.accept(receipt,shot);acceptedVisit=visit;}};
       let prior,nextPreparation,preparation;
-      let speculativeMs=0,layoutOverlapMs=0;
+      let speculativeMs=0,layoutOverlapMs=0,pairedReview=false,effectWhilePendingMs=0;
       let watchStartMs,layoutStartMs,speculativeStartMs;
       let captureMs=0,captures=0,watchMs=0,waitMs=0,layoutMs=0;
       async function capture(){
@@ -282,13 +283,14 @@ function createSwitchPilot(options){
           guard();planner.startScan();
         }
         const source=await capture();
+        const acquired=performance.now();
         guard();
         const before=pin(source,frames);
         if(lead)need(lead.version===before.version&&lead.key===frameKey(before.raw),'visit-frame-changed');
         guard();
         let speculative;
         if(panels){
-          const watchStart=performance.now();watchStartMs=watchStart-job.start;
+          const watchStart=acquired;watchStartMs=watchStart-job.start;
           observedVersion=before.version;
           if(prior){
             need(prior.version===before.version&&frameKey(before.raw)===prior.key,'preparation-frame-changed');
@@ -315,7 +317,7 @@ function createSwitchPilot(options){
                 .then(bind=>({bind}),error=>({error})).finally(()=>{ended=performance.now();});
             };
             try{
-              receipt=await panels.route({before,visit,guard,signal:job.signal,resume:suspended,
+              receipt=await panels.route({before,acquired,visit,guard,signal:job.signal,resume:suspended,
                 lead,onNovel:launch,waited:ms=>{waitMs+=ms;},
                 read:async()=>{const frame=await capture();guard();same(frame,before);},
                 diagnose:info=>{watch=Object.freeze(info);}});
@@ -492,10 +494,30 @@ function createSwitchPilot(options){
         const response=await win.dispatch(commit=>host.act(live,action,{signal:job.signal,commit}),
           ()=>{same(live,before);same(source,before);guard();});
         guard();
-        const after=pin(response,frames);
-        need(before.version!==after.version&&before.width===after.width&&before.height===after.height&&
-          !before.clean.equals(after.clean),'switch-no-effect');
-        if(target)need(model.verify(before.clean,after.clean,target),'switch-wrong-effect');
+        // Once the input has returned, an independent source may start
+        // its last read while we decode and verify the destination. The
+        // final destination capture remains AFTER both have succeeded.
+        function verifyEffect(){
+          const after=pin(response,frames);
+          need(before.version!==after.version&&before.width===after.width&&before.height===after.height&&
+            !before.clean.equals(after.clean),'switch-no-effect');
+          if(target)need(model.verify(before.clean,after.clean,target),'switch-wrong-effect');
+          return after;
+        }
+        let after;
+        if(local&&plan?.parallelReview){
+          pairedReview=true;
+          const check=recheckSource();
+          const start=performance.now();
+          let invalidEffect;
+          try{after=verifyEffect();}catch(e){invalidEffect=e;}
+          effectWhilePendingMs=performance.now()-start;
+          // Keep the lease and report a wrong effect even on a dual fault.
+          const [outcome]=await Promise.allSettled([check]);
+          guard();
+          if(invalidEffect)throw invalidEffect;
+          if(outcome.status==='rejected')throw outcome.reason;
+        }else after=verifyEffect();
         if(!local&&observing){
           // The marked reader checks the entire frame outside the target,
           // including every label. Never let a new OCR box move the target.
@@ -517,7 +539,7 @@ function createSwitchPilot(options){
             verdict.text===text&&verdict.from===!on&&verdict.to===on,'switch-review-failed');
         }
         guard();
-        if(plan?.checkSource)await recheckSource();
+        if(plan?.checkSource&&!pairedReview)await recheckSource();
         const confirm=await capture();
         guard();same(response,after);same(confirm,after);
         if(!local&&!transferMode){
@@ -579,7 +601,7 @@ function createSwitchPilot(options){
         result={status:blocked?'inspect':'handoff',reason};
       }
       const timing=planner&&Object.freeze({...planner.close(),captureMs,captures,watchMs,waitMs,layoutMs,
-        speculativeMs,layoutOverlapMs,watchStartMs,layoutStartMs,speculativeStartMs});
+        speculativeMs,layoutOverlapMs,pairedReview,effectWhilePendingMs,watchStartMs,layoutStartMs,speculativeStartMs});
       const raster=frames.close(),dispatch=win.close(),elapsedMs=performance.now()-job.start;
       if(nextPreparation&&prepared===nextPreparation)prepared.elapsedMs=elapsedMs;
       return Object.freeze({...result,route,stage:stage(),used,raster,...(timing?{timing}:{}),...(preparation?{preparation}:{}),...(watch?{watch}:{}),...(binding?{binding}:{}),attempted,dispatch,
