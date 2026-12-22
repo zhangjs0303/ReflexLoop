@@ -3,7 +3,7 @@
 // only the local draft-dom module. No script, URL or command crosses out.
 const {attachDraftTable,createDraftMemory,openDraftMemory,eraseStoredDraftMemory}=require('./playwright/index.cjs');
 const {once}=require('node:events');
-const {createTargetHarness,checkHarness}=require('./sdk.cjs');
+const {createTargetHarness,checkHarness,rgbPlane}=require('./sdk.cjs');
 const limit=12*1024*1024;
 function need(ok){if(!ok)throw Error('invalid-draft-port');}
 async function* messages(){
@@ -99,6 +99,10 @@ async function main(){
     try{
       const decision=await harness.decide(frame,{signal,beforeSend:async crop=>{
         signal.throwIfAborted();
+        // The Harness normalizes PNGs. The transport bytes can differ, but
+        // the authorized image must depict the same unmodified RGB pixels.
+        need(crop.width===frame.width&&crop.height===frame.height&&crop.goal===frame.goal&&
+          (crop.png.equals(frame.png)||rgbPlane(crop.png).pixels.equals(rgbPlane(frame.png).pixels)));
         const ok=await ask('upload',image(crop));
         signal.throwIfAborted();
         receipt.outcome=ok===true?'authorized':'denied';
@@ -122,6 +126,25 @@ async function main(){
   for(;;){
     const {value:m}=await input.next();
     if(!m||m.op==='close')return;
+    if(m.op==='menu'){
+      // The page, URL, expected order and candidate list stay in Python.
+      // Use exactly the same target-only preflight and grant as for rows.
+      need(init.visualMenu===true&&harness&&inferred&&!init.storage&&
+        typeof m.goal==='string'&&typeof m.png==='string');
+      const png=Buffer.from(m.png,'base64');
+      need(png.length>=57&&png.length<=8*1024*1024&&png.toString('base64')===m.png);
+      available=true;
+      external={outcome:'unused'};
+      const frame={png,width:png.readUInt32BE(16),height:png.readUInt32BE(20),goal:m.goal};
+      try{
+        const answer=await propose(frame,{signal:session.signal});
+        await send({menu:answer,outcome:external.outcome});
+      }catch(e){
+        const code=/^(?:harness-[a-z-]+|bad-frame)$/.test(e?.code)?e.code:'harness-failed';
+        await send({menu:null,outcome:'failed',reason:code});
+      }
+      continue;
+    }
     if(m.op==='erase'){
       need(init.storage&&Object.keys(m).length===1);
       eraseStoredDraftMemory(init.storage);

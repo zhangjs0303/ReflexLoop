@@ -1,6 +1,6 @@
 # Python 直接接入 DeepSeek Harness / Connect the macOS image teacher
 
-[English](#english) · [双屏视觉教师 / Screen teacher](SCREEN-HARNESS.md) · [Python 页面接入](PYTHON-DRAFT.md) · [离线测试](test/test_deepseek_target.py) · [Node 适配器](../../vision/harness.cjs)
+[English](#english) · [跨页 DeepSeek / Shared teacher](DRAFT-TEACHER.md) · [双屏视觉教师 / Screen teacher](SCREEN-HARNESS.md) · [Python 页面接入](PYTHON-DRAFT.md) · [离线测试](test/test_deepseek_target.py) · [Node 适配器](../../vision/harness.cjs)
 
 Python 持有浏览器、任务和操作权限。陌生的选择可交给本机安装的 DeepSeek Harness 看图。练熟后，ReflexLoop 用当前页面的可见 DOM 数据重新选行，本地核验并执行。只能用于可信、无外部副作用、可以撤回的草稿复选框。模型只提议一个完整行名，也可以放弃。
 

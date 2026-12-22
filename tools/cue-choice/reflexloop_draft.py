@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 from weakref import WeakSet
@@ -76,6 +77,13 @@ class DeepSeekTarget:
         self._authorize = authorize_upload
         self._grants = 0
 
+    def _reserve(self):
+        # No await between the final check and increment on this event loop.
+        if self.remaining <= 0:
+            return False
+        self._grants += 1
+        return True
+
     @property
     def remaining(self):
         return self._limit - self._grants
@@ -106,6 +114,7 @@ class DraftSession:
         self._route = record_route
         self._segments = None
         self._infer_pages = False
+        self._menu_enabled = False
         _check(radio_group is None or _text(radio_group))
         _check(type(relative_choice) is bool and (not relative_choice or radio_group is not None))
         self._relative = relative_choice
@@ -184,6 +193,8 @@ class DraftSession:
                 init["watchAgent"] = True
             if self._deepseek:
                 init.update(deepseek=True, allowUpload=True)
+                if self._menu_enabled:
+                    init["visualMenu"] = True
             if self._storage:
                 channel = "python-deepseek-target-v1" if self._deepseek else "python-draft-v1"
                 if self._watch:
@@ -202,6 +213,42 @@ class DraftSession:
             await self._retire()
             raise
         return self
+
+    async def _menu_target(self, image, prompt, grant):
+        """One isolated label request, only inside a live multi-page routine."""
+        _check(self._menu_enabled and self._deepseek and self._busy and not self._closed)
+        frame = dict(png=base64.b64encode(image).decode("ascii"), goal=prompt)
+        try:
+            await self._send({"op": "menu", **frame})
+            msg = await self._receive()
+            authorized = False
+            if msg.get("kind") == "upload":
+                self._seq += 1
+                # The local adapter verifies identical pixels and strips metadata.
+                # The policy must see the exact normalized bytes about to leave.
+                data = msg["data"]
+                _check(msg == dict(kind="upload", seq=self._seq, data=dict(
+                    png=data["png"], goal=prompt, width=int.from_bytes(image[16:20], "big"),
+                    height=int.from_bytes(image[20:24], "big"))))
+                outgoing = base64.b64decode(data["png"], validate=True)
+                _check(57 <= len(outgoing) <= 8*1024*1024 and outgoing[16:24] == image[16:24])
+                authorized = await grant(outgoing)
+                await self._send({"seq": self._seq, "answer": authorized})
+                msg = await self._receive()
+            outcome = msg.get("outcome")
+            _check(outcome in ("select", "stop", "denied", "failed") and "menu" in msg)
+            if outcome in ("select", "stop"):
+                _check(authorized and msg["menu"]["op"] == outcome)
+            elif outcome == "denied":
+                _check(not authorized and msg["menu"] == {"op": "stop"})
+            else:
+                _check(msg["menu"] is None and re.fullmatch(
+                    r"(?:harness-[a-z-]+|bad-frame)", msg["reason"]))
+            return msg
+        except BaseException:
+            # A pending grant or a late answer must never serve a later step.
+            await self._retire()
+            raise
 
     async def _retire(self):
         self._closed = True
@@ -274,6 +321,7 @@ class DraftSession:
         observed = previous_selection = None
         commit = None
         captures = 0
+        preflight, stale = 0, False
         self._busy = True
         _HELD.add(page)
 
@@ -307,7 +355,7 @@ class DraftSession:
                 _check(not changed and r["dispatched"] is False)
 
         async def process():
-            nonlocal commit, uploaded, armed, external, observed, previous_selection
+            nonlocal preflight, stale, commit, uploaded, armed, external, observed, previous_selection
             nonlocal handle, grant, attempted, changed, confirmed, asked, approved, begun, captures, stopped
             guard()
             options = {"discover": True, "visual": self._visual}
@@ -407,10 +455,17 @@ class DraftSession:
                     target = self._deepseek
                     answer = False
                     if target.remaining and await consult(target._authorize, image, data["goal"]) is True:
+                        if self._menu_enabled:
+                            # The owner may take seconds to authorize. Check both
+                            # the document and its local viewport again before use.
+                            preflight += 1
+                            current = await page.screenshot(type="png", full_page=False,
+                                                            scale="css", caret="initial")
+                            state = await handle.evaluate(_CALL, {"op":"checkpoint"})
+                            stale = current != raw or state.get("ok") is not True
                         guard()
-                        if target.remaining > 0:
-                            target._grants += 1
-                            uploaded = answer = True
+                        if not stale:
+                            uploaded = answer = target._reserve()
                 elif kind == "agentStep":
                     _check(self._watch and armed and not attempted and not asked and not approved
                            and data == {"instruction": instruction, "on": on})
@@ -492,6 +547,11 @@ class DraftSession:
             result["executor"] = "agent" if external else "local" if attempted else "none"
         if self._deepseek:
             result["upload"] = {"authorized": uploaded, "remaining": self._deepseek.remaining}
+            if self._menu_enabled:
+                result["upload"]["preflightCaptures"] = preflight
+                if stale and result["status"] == "handoff":
+                    result["reason"] = "draft-image-changed"
+                    result["harness"] = {"outcome":"stale"}
         result["hostMs"] = (time.monotonic() - start) * 1000
         return result
 
