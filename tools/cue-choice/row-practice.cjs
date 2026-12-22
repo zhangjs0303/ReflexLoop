@@ -11,11 +11,14 @@ const tasks=[
   [0,[7,1,4,6]], [0,[2,4,1,6]], [1,[21,8,15]],
   [2,[27,30,9,11]], [2,[30,27,9,11],late]
 ];
-async function practice({pixels=false,screen=false,parallelViews=false,log=()=>{}}={}){
+async function practice({pixels=false,screen=false,parallelViews=false,observe=false,arrivalMs=0,log=()=>{}}={}){
   const {openSettings,defaults}=require('./settings-fixture.cjs');
+  assert.ok(Number.isSafeInteger(arrivalMs)&&arrivalMs>=0&&arrivalMs<=2000);
+  assert.ok(!observe||screen&&parallelViews);
   const app=await openSettings();
   let reader,tableOCR,sheet,pilot,habit,revision=0,decisions=0,reads=0,approvals=0;
   const entries=[];
+  let watching=false;
   let sourceOCR=0,destinationOCR=0;
   function measured(worker,source){
     if(!worker)return;
@@ -52,16 +55,28 @@ async function practice({pixels=false,screen=false,parallelViews=false,log=()=>{
         return goal.on&&allowed.has(goal.text);
       }});
     for(const [index,days,instruction=early] of tasks){
-      if((await app.read()).index!==index)await app.show(index);
+      const entering=(await app.read()).index!==index;
+      if(entering)await app.show(index);
       observed=undefined;
       const rows=defaults[index].map(([text],i)=>({text,values:{date:'2026-01-'+String(days[i]).padStart(2,'0')}}));
       const before=await app.read(),d=decisions,n=reads;
       allowed=new Set(before.rows.filter(r=>r.available).map(r=>r.text));
       if(screen)await sheet.show(rows);
+      const visible=performance.now();
+      if(entering&&observe){
+        watching=true;
+        habit.beginVisit({readLayout:true}); // No table, task or requested destination is passed.
+      }
+      // Explicitly simulated arrival. Never delay by default. Include this
+      // interval in the visible-to-finish total on BOTH scheduling paths.
+      if(entering&&arrivalMs)await new Promise(done=>setTimeout(done,arrivalMs));
       sourceOCR=destinationOCR=0;
       revision++;
+      const submitted=performance.now();
+      watching=false;
       const result=await habit.run({...(screen?{instruction,on:true}:{task:{revision,instruction,on:true,rows}}),
         allowLocal:true,reuseChoice:true});
+      const completed=performance.now();
       const after=await app.read(),events=after.events.slice(before.events.length);
       const wanted=days.indexOf((instruction===early?Math.min:Math.max)(...days));
       const expected=before.rows[wanted].on?'already':'changed';
@@ -71,6 +86,8 @@ async function practice({pixels=false,screen=false,parallelViews=false,log=()=>{
         events.every(e=>e.trusted&&e.text===rows[wanted].text)&&
         after.rows.every((r,i)=>r.on===(i===wanted||before.rows[i].on));
       const entry={panel:'ABC'[index],days,expectedLabel:rows[wanted].text,instruction,
+        ...(entering&&parallelViews?{arrivalMs,observing:observe,beforeRequestMs:submitted-visible,
+          fromVisibleMs:completed-visible,leadIn:result.leadIn}:{}),
         sourceCorrect,sourceOCR,destinationOCR,timing:result.timing,watch:result.watch,dispatch:result.dispatch,
         sheet:result.sheet,wallMs:result.wallMs,choice:result.choice,route:result.route,status:result.status,decisions:decisions-d,
         reads:reads-n,clicks:events.length,correct,reason:result.reason};
@@ -79,21 +96,31 @@ async function practice({pixels=false,screen=false,parallelViews=false,log=()=>{
     }
     return {entries,decisions,reads,approvals};
   }finally{
-    try{habit?.close();pilot?.close();}finally{try{await Promise.all([reader?.close(),tableOCR?.close()]);}finally{await app.close();}}
+    try{if(watching)await habit.cancelVisit();habit?.close();pilot?.close();}finally{try{await Promise.all([reader?.close(),tableOCR?.close()]);}finally{await app.close();}}
   }
 }
 if(require.main===module){
   const args=process.argv.slice(2);
   const trace=args.at(-1)==='--trace';
   if(trace)args.pop();
-  assert.ok(!args.length||args.length===1&&['--pixels','--screen','--parallel'].includes(args[0]));
+  const delayed=args[1]==='--arrival-ms';
+  const observe=args[0]==='--observe',parallelViews=observe||args[0]==='--parallel';
+  const arrivalMs=delayed?Number(args[2]):0;
+  if(delayed){
+    assert.ok(args.length===3&&parallelViews&&/^\d+$/.test(args[2]));
+    args.splice(1,2);
+  }
+  assert.ok(!args.length||args.length===1&&['--pixels','--screen','--parallel','--observe'].includes(args[0]));
+  if(!trace&&parallelViews)console.log('Simulated request delay on B and C entry:',arrivalMs,'ms | total includes delay');
   if(!trace)console.log('Offline Chromium | scripted planner + native state reader | scope check before input | date scoring after execution');
   if(!trace)console.log('view  dates (day)  target  choose  switch  remaining rules   checks  result');
-  practice({pixels:!!args.length,screen:['--screen','--parallel'].includes(args[0]),parallelViews:args[0]==='--parallel',log:trace?undefined:r=>console.log(
+  practice({pixels:!!args.length,screen:parallelViews||args[0]==='--screen',parallelViews,observe,arrivalMs,log:trace?undefined:r=>console.log(
     r.panel,'   ',r.days.join(',').padEnd(11),r.expectedLabel.padEnd(7),
     (r.choice?.source??'-').padEnd(7),r.route.padEnd(7),String(r.choice?.candidates??'-').padEnd(17),
     r.choice?.shadows??'-','     ',r.status,r.correct?'OK':'FAIL',r.instruction===late?'latest':'earliest',
-    ...(r.sheet?['source',r.sheet.ocr?'OCR':'cache',r.sheet.hits+'/'+r.sheet.cells,'wall',Math.round(r.wallMs)+'ms']:[]))})
+    ...(r.sheet?['source',r.sheet.ocr?'OCR':'cache',r.sheet.hits+'/'+r.sheet.cells,'wall',Math.round(r.wallMs)+'ms']:[]),
+    ...(r.fromVisibleMs?['total',Math.round(r.fromVisibleMs)+'ms','prior',r.watch?.earlierSamples||0,
+      'live',r.watch?.liveSamples??r.watch?.samples]:[]))})
     .then(result=>{
       const {decisions,reads,approvals}=result;
       console.log(trace?JSON.stringify(result):{decisions,reads,approvals});

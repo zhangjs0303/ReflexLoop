@@ -12,15 +12,47 @@ const failure=e=>typeof e?.code==='string'&&/^[a-z][a-z-]{1,48}$/.test(e.code)?e
 function createScreenRows({pilot,revision,decide,approve,capture,recognize,columns,reuseCells=false,parallelViews=false}={}){
   need(typeof parallelViews==='boolean'&&typeof pilot?.runPlanned==='function'&&typeof capture==='function');
   const reader=createSheetReader({columns,recognize,reuseCells});
-  let busy=false,closed=false,quarantined=false,lease;
+  let busy=false,closed=false,quarantined=false,lease,visit;
   const target={runPlanned(options){
     const {start,dispatch,timeout,checkSource}=lease;
     lease.pilotOffsetMs=elapsed(start);
     const spent=Math.ceil(lease.pilotOffsetMs);
     need(spent<dispatch,'dispatch-expired');
-    return pilot.runPlanned({...options,checkSource,earlyLayout:parallelViews,dispatchWithinMs:dispatch-spent,timeoutMs:timeout-spent});
+    return pilot.runPlanned({...options,checkSource,visitTicket:lease.ticket,earlyLayout:parallelViews,dispatchWithinMs:dispatch-spent,timeoutMs:timeout-spent});
   }};
   const habit=createRowHabit({pilot:target,revision,decide,approve});
+  // The host calls this once after authorized navigation. No goal or
+  // source is available to the destination observer. Do not await the
+  // whole observation before submitting a request.
+  function beginVisit({signal,maxFrames=12,timeoutMs=3000,readLayout=false}={}){
+    need(typeof readLayout==='boolean'&&(!readLayout||parallelViews));
+    need(!closed&&!busy&&!quarantined&&!visit&&typeof pilot.observeVisit==='function','visit-unavailable');
+    need((signal===undefined||signal instanceof AbortSignal)&&Number.isSafeInteger(maxFrames)&&
+      maxFrames>=1&&maxFrames<=24&&Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=10000);
+    const until=new AbortController(),cancel=new AbortController();
+    const stop=()=>cancel.abort();
+    if(signal?.aborted)stop();
+    else signal?.addEventListener('abort',stop,{once:true});
+    const slot=visit={start:performance.now(),until,cancel,signal};
+    async function observe(){
+      try{
+        return await pilot.observeVisit({until:until.signal,signal:cancel.signal,maxFrames,timeoutMs,readLayout});
+      }catch(e){return {status:'handoff',reason:failure(e)};}
+      finally{signal?.removeEventListener('abort',stop);}
+    }
+    slot.done=observe();
+    return slot.done.then(({ticket,...stats})=>Object.freeze(stats));
+  }
+  async function cancelVisit(){
+    need(!busy&&!!visit,'visit-unavailable');
+    busy=true;
+    try{
+      visit.until.abort();
+      const {ticket,...stats}=await visit.done;
+      if(stats.pendingHost||stats.status==='inspect')quarantined=true;
+      return Object.freeze(stats);
+    }finally{visit=undefined;busy=false;}
+  }
   async function run({instruction,on,reuseChoice=false,allowLocal=false,signal,
     timeoutMs=30000,dispatchWithinMs=timeoutMs}={}){
     need(!closed&&!busy&&!quarantined,'screen-rows-unavailable');
@@ -30,7 +62,9 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
       dispatchWithinMs>0&&dispatchWithinMs<=timeoutMs);
     textKey(instruction);
     busy=true;
-    const start=performance.now(),ctl=new AbortController();
+    const start=performance.now(),ctl=new AbortController(),slot=visit;
+    visit=undefined;
+    let observation,ticket;
     let sourceCaptureMs=0,parseMs=0,sourceStartMs;
     let pending=false,expired=false,scans=0,initialMs,readStats,version,raw;
     const abort=()=>ctl.abort();
@@ -89,11 +123,38 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
       }
     }
     function report(r){
-      return Object.freeze({...r,sheet:Object.freeze({parallelViews,captures:scans,sourceCaptureMs,parseMs,
+      const wallMs=elapsed(start);
+      const leadIn=slot?Object.freeze({...observation,leadMs:start-slot.start,
+        totalMs:start-slot.start+wallMs}):undefined;
+      return Object.freeze({...r,...(leadIn?{leadIn}:{}),sheet:Object.freeze({parallelViews,captures:scans,sourceCaptureMs,parseMs,
         pilotOffsetMs:lease?.pilotOffsetMs,sourceStartMs,initialMs:initialMs??elapsed(start),
-        ...readStats}),wallMs:elapsed(start)});
+        ...readStats}),wallMs});
     }
     try{
+      if(slot){
+        // Capture the task generation immediately. Any unfinished capture
+        // counts against the caller's dispatch budget; skip the next pause.
+        slot.until.abort();
+        const stop=()=>slot.cancel.abort();
+        if(ctl.signal.aborted)stop();
+        else ctl.signal.addEventListener('abort',stop,{once:true});
+        let invalid;
+        try{valid();}catch(e){invalid=e;stop();}
+        const out=await slot.done;
+        ctl.signal.removeEventListener('abort',stop);
+        observation={samples:out.samples??0,elapsedMs:out.elapsedMs??0,captureMs:out.captureMs??0,layoutMs:out.layoutMs??0,
+          joinMs:elapsed(start)};
+        pending=!!out.pendingHost;
+        if(out.status==='inspect'||pending){
+          quarantined=true;
+          return report({status:'inspect',reason:expired?'dispatch-expired':out.reason,pendingHost:pending,
+            dispatched:false,route:'none'});
+        }
+        if(invalid)throw invalid;
+        need(!slot.signal?.aborted,'visit-aborted');
+        need(['observed','empty'].includes(out.status),out.reason||'visit-unavailable');
+        ticket=out.ticket;
+      }
       valid();
       const task={revision:version,instruction,on};
       if(!parallelViews){
@@ -103,7 +164,7 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
         stopReading();valid();
         initialMs=elapsed(start);readStats=frame.stats;task.rows=frame.rows;
       }
-      lease={start,dispatch:dispatchWithinMs,timeout:timeoutMs,checkSource};
+      lease={start,dispatch:dispatchWithinMs,timeout:timeoutMs,checkSource,ticket};
       let r=await habit.run({task,...(parallelViews?{loadRows}:{}),reuseChoice,allowLocal,signal});
       if(pending){
         abort();
@@ -123,7 +184,7 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
         dispatched:lease?null:false,route:'none'});
     }finally{if(pending)abort();stopReading();busy=false;lease=undefined;}
   }
-  function close(){need(!busy,'screen-rows-busy');closed=true;reader.close();habit.close();}
-  return Object.freeze({run,counts:habit.counts,close});
+  function close(){need(!busy&&!visit,'screen-rows-busy');closed=true;reader.close();habit.close();}
+  return Object.freeze({run,beginVisit,cancelVisit,counts:habit.counts,close});
 }
 module.exports={createScreenRows};

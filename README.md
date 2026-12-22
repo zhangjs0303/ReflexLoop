@@ -32,6 +32,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 [边等画面稳定边识字 / Read both screens concurrently](tools/cue-choice/SCREEN-ROWS.md#parallel) · `node tools/cue-choice/row-practice.cjs --parallel --trace`
 
+[面板先到，任务后到 / Observe before a request](tools/cue-choice/VISIT.md) · `node tools/cue-choice/row-practice.cjs --observe --trace`
+
 The offline macOS preview reads the source table and the target labels from separate screenshots. The planner and the state reader are test doubles. A read-only PNG inspector is included.
 
 [**最早到期的刚好都在第一行，换位置还会选吗？ / Learning which row to choose**](tools/cue-choice/ROWS.md)

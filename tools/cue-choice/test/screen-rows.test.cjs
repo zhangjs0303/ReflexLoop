@@ -281,3 +281,124 @@ test('parallel source and transfer checks use real Vision and verified Chromium 
       assert.equal(e.sheet.hits,2);assert.equal(e.clicks,1);
     }
   });
+
+test('a bounded lead-in cannot see the task, apply a grant or train, and still needs a live frame',async t=>{
+  const {habit,state,s,pilot,request}=await transfer(t);
+  const before=pilot.counts(),grants=s.grants,scans=s.scans;
+  const stats=await habit.beginVisit({maxFrames:5,readLayout:true});
+  assert.equal(stats.status,'observed');assert.equal(stats.samples,5);
+  assert.equal('ticket' in stats,false);
+  assert.equal(s.scans,scans+1);assert.equal(s.grants,grants);assert.equal(s.clicks.length,3);
+  assert.equal(state.decisions+state.approvals+state.reads,0);
+  assert.deepEqual(pilot.counts(),before);
+  const r=await request();
+  assert.equal(r.status,'changed',JSON.stringify(r));assert.equal(r.watch.earlierLayout,true);
+  assert.equal(r.watch.earlierSamples,5);assert.equal(r.watch.liveSamples,1);
+  assert.equal(r.watch.samples,6);assert.ok(r.watch.spanMs>=300);
+  assert.equal(s.scans,scans+1);assert.equal(s.grants,grants+2);
+  assert.ok(Math.abs(r.leadIn.totalMs-r.wallMs-r.leadIn.leadMs)<.01);
+  const second=await request();
+  assert.equal(second.status,'already');assert.equal(second.leadIn,undefined);
+  assert.equal(second.watch.mode,'receipt');
+});
+test('a request during a partial observation interrupts the poll and completes the window',async t=>{
+  const {habit,s,request}=await transfer(t);
+  const first=deferred();s.onCapture=first.resolve;
+  const pending=habit.beginVisit();
+  await first.promise;
+  const r=await request();
+  const stats=await pending;
+  assert.equal(stats.samples,1);
+  assert.equal(r.status,'changed');assert.equal(r.watch.earlierSamples,1);
+  assert.ok(r.watch.samples>=4&&r.watch.liveSamples>=3&&r.watch.spanMs>=300);
+  assert.ok(r.leadIn.captureMs>0);
+});
+test('a gap over 250 ms loses both the previous samples and the previous OCR',async t=>{
+  const {habit,s,request}=await transfer(t);
+  const initial=s.scans;
+  await habit.beginVisit({maxFrames:2,readLayout:true});
+  await new Promise(resolve=>setTimeout(resolve,275));
+  const r=await request();
+  assert.equal(r.watch.earlierSamples,0);assert.equal(r.watch.earlierLayout,undefined);
+  assert.equal(r.status,'changed');assert.ok(r.watch.liveSamples>=4&&r.watch.spanMs>=300);
+  assert.equal(s.scans,initial+2);
+});
+for(const [name,change] of [
+  ['one destination pixel',s=>s.png=require('./transfer-fixture.cjs').edit(s.png,14,34)],
+  ['new visit with identical pixels',s=>s.visit++],
+  ['revoked owner',s=>s.account='different'],
+  ['withdrawn grant',s=>s.onGrant=g=>{g.allowed=false;}]
+])test('observed frames do not waive checks on '+name,async t=>{
+  const {habit,s,request}=await transfer(t);
+  await habit.beginVisit({maxFrames:2,readLayout:true});change(s);
+  const r=await request();
+  assert.equal(r.status,'handoff',JSON.stringify(r));assert.equal(r.dispatched,false);
+  assert.equal(s.clicks.length,3);assert.equal(r.choice.accepted,false);
+});
+test('changed and restored pixels during observation cannot earn earlier time',async t=>{
+  const {habit,state,s,request}=await transfer(t);
+  const first=s.png;
+  const start=s.captures;
+  s.onCapture=()=>{if(s.captures===start+2)s.png=require('./transfer-fixture.cjs').edit(first,33,12);};
+  const stats=await habit.beginVisit({maxFrames:3});
+  assert.equal(stats.reason,'visit-frame-changed');
+  s.png=first;
+  const r=await request();
+  assert.equal(r.status,'handoff');assert.equal(r.reason,'visit-frame-changed');
+  assert.equal(state.decisions+state.reads,0);assert.equal(s.clicks.length,3);
+});
+test('cancel and drop an observation, disallow overlapping lead-ins, then require full settling',async t=>{
+  const {habit,request}=await transfer(t);
+  const pending=habit.beginVisit({maxFrames:3});
+  assert.throws(()=>habit.beginVisit(),/visit-unavailable/);
+  assert.throws(()=>habit.close(),/screen-rows-busy/);
+  await habit.cancelVisit();await pending;
+  const r=await request();
+  assert.equal(r.status,'changed');assert.equal(r.leadIn,undefined);assert.ok(r.watch.samples>=4);
+});
+test('command generation is pinned before joining an outstanding preview',async t=>{
+  const {s,state,habit,request}=await transfer(t);
+  const started=deferred(),release=deferred();
+  s.waitForOCR=()=>{started.resolve();return release.promise;};
+  const p=habit.beginVisit({maxFrames:2,readLayout:true});
+  await started.promise;
+  const running=request();
+  state.version++;release.resolve();
+  const r=await running;
+  await p;
+  assert.equal(r.reason,'goal-version-changed');assert.equal(r.dispatched,false);
+  assert.equal(s.clicks.length,3);assert.equal(state.decisions+state.reads,0);
+});
+test('request deadline includes pending preview I/O even when the recognizer ignores cancellation',async t=>{
+  const {s,state,habit,request}=await transfer(t);
+  const started=deferred(),release=deferred();
+  s.waitForOCR=()=>{started.resolve();return release.promise;};
+  const p=habit.beginVisit({maxFrames:2,readLayout:true});
+  await started.promise;
+  const r=await request({dispatchWithinMs:60});await p;
+  assert.equal(r.status,'inspect');assert.equal(r.reason,'dispatch-expired');
+  assert.equal(r.pendingHost,true);assert.equal(r.dispatched,false);
+  release.resolve();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(s.clicks.length,3);assert.equal(state.decisions+state.reads,0);
+  await assert.rejects(request(),/screen-rows-unavailable/);
+});
+test('same-turn arrival does not force a redundant initial capture',async t=>{
+  const {habit,request}=await transfer(t);
+  const observing=habit.beginVisit({readLayout:true});
+  const r=await request();
+  assert.equal((await observing).samples,0);
+  assert.equal(r.leadIn.samples,0);
+  assert.equal(r.status,'changed');assert.ok(r.watch.samples>=4);
+});
+test('a gap inside the observation window also discards provisional geometry',async t=>{
+  const {habit,request,s}=await transfer(t);
+  const n=s.scans;
+  s.waitForOCR=()=>new Promise(resolve=>setTimeout(resolve,280));
+  const seen=await habit.beginVisit({readLayout:true,maxFrames:3});
+  s.waitForOCR=undefined;
+  assert.equal(seen.samples,3);
+  const result=await request();
+  assert.equal(result.status,'changed');
+  assert.equal(result.watch.earlierSamples,1);
+  assert.equal(result.watch.earlierLayout,undefined);assert.equal(s.scans,n+2);
+});

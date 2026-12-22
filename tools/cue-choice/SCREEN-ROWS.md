@@ -46,6 +46,8 @@ node tools/cue-choice/row-practice.cjs --parallel --trace
 
 `timing` 下的起点以及 `dispatch.committedMs` 以目标 pilot 为原点。图上对齐到整次调用时可加上 `sheet.pilotOffsetMs`，其中存在微小的函数调用开销。没有点击时派发时间为空。重叠时长表示两个工作区间在时间上重合，实际省时需要另看整次耗时。
 
+[如果面板先出现，可以从实际观察中保留稳定时间 / Observe a new visit before a goal arrives](VISIT.md)
+
 ## 只读试一张自己的图
 
 截取单独一张无边框、纯色背景、有完整表头和行列留白的表。下面的列名必须替换成图片里逐字对应的列名。首列为名称，其余列取日期、安全整数或小写 true、false。命令只读本机文件，不接控制器。

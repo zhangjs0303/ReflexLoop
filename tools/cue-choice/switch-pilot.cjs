@@ -4,6 +4,7 @@
 // transitions and a separate reviewed transfer can enable a local action.
 const {isProxy}=require('node:util/types');
 const {performance}=require('node:perf_hooks');
+const {setTimeout:pause}=require('node:timers/promises');
 const {createHash}=require('node:crypto');
 const frameKey=png=>createHash('sha256').update(png).digest('hex');
 const {createGate,scope,armDispatch}=require('./sdk.cjs');
@@ -68,7 +69,7 @@ function createSwitchPilot(options){
     host.sessionKey.length>0&&[host.capture,host.act,...teacher,recognize,permit].every(
       f=>!isProxy(f)&&typeof f==='function'),'invalid-switch-pilot');
   const gate=createGate(),owner=scope(host);
-  let prepared,acceptedVisit,pending,model,stateB,suspended,active=false,blocked=false,closed=false;
+  let evidence,prepared,acceptedVisit,pending,model,stateB,suspended,active=false,blocked=false,closed=false;
   let save,restoring=false;
   if(memory!==undefined){
     need(panels&&observing,'invalid-indicator-host');
@@ -83,7 +84,7 @@ function createSwitchPilot(options){
   function clear(){
     if(pending){pending.start.fill(0);pending.end.fill(0);}
     model?.close();
-    prepared=acceptedVisit=pending=model=stateB=suspended=undefined;active=restoring=false;
+    evidence=prepared=acceptedVisit=pending=model=stateB=suspended=undefined;active=restoring=false;
   }
   const stage=()=>closed?'closed':blocked?'inspect':suspended?'suspended':active?'active':restoring?'recheck':model?'shadow':pending?'observed':'cold';
   function forget(){gate.idle();clear();panels?.clear();blocked=false;}
@@ -91,12 +92,92 @@ function createSwitchPilot(options){
   function saveAndClose(){
     gate.idle();
     try{
-      need(save&&!closed&&active&&!blocked&&!suspended&&!prepared&&!restoring&&
+      need(save&&!closed&&active&&!blocked&&!suspended&&!prepared&&!evidence&&!restoring&&
         scope(host)===owner&&host.guardedInput===true&&host.reversibleSurface===true&&
         watchVisit()===acceptedVisit,'indicator-not-saveable');
       save(model.template(stateB));
       return Object.freeze({saved:true});
     }finally{close();}
+  }
+  // Read-only lead-in. The caller can interrupt the pause, never inject
+  // a frame or timestamp. The private evidence belongs to one pilot.
+  function observeVisit(options={}){
+    const {until,signal,maxFrames=12,timeoutMs=3000,readLayout=false}=fields(options,
+      ['until','signal','maxFrames','timeoutMs','readLayout']);
+    need(typeof readLayout==='boolean'&&(!readLayout||require('./pixel-labels.cjs').isPixelLabels(recognize)),
+      'invalid-early-layout');
+    need(panels&&!closed&&until instanceof AbortSignal&&Number.isSafeInteger(maxFrames)&&
+      maxFrames>=1&&maxFrames<=24&&Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=10000,
+      'invalid-visit-observer');
+    return gate.exclusive(host,{timeoutMs,signal},async job=>{
+      evidence=undefined;
+      let count=0,captureMs=0,layoutMs=0,visit,key,version,bind;
+      const times=[];
+      const stats=()=>({samples:count,captureMs,layoutMs,elapsedMs:performance.now()-job.start});
+      function check(){
+        job.guard();
+        need(!closed&&!blocked&&!prepared&&!suspended&&!pending&&!restoring&&
+          host.guardedInput===true&&host.reversibleSurface===true&&!host.cosmetic&&scope(host)===owner,
+          'visit-observation-unavailable');
+        const live=watchVisit();
+        need(Number.isSafeInteger(live)&&live>=0&&(acceptedVisit===undefined||live>acceptedVisit),
+          'watch-invalid-visit');
+        visit??=live;
+        need(visit===live,'watch-visit-changed');
+      }
+      try{
+        if(blocked)return Object.freeze({status:'inspect',reason:'needs-reset',...stats()});
+        check();
+        while(count<maxFrames&&!until.aborted){
+          if(count){
+            const waking=new AbortController(),wake=()=>waking.abort();
+            until.addEventListener('abort',wake,{once:true});
+            job.signal.addEventListener('abort',wake,{once:true});
+            try{await pause(Math.max(0,90-(performance.now()-times.at(-1))),undefined,{signal:waking.signal});}
+            catch(e){if(!waking.signal.aborted)throw e;}
+            finally{until.removeEventListener('abort',wake);job.signal.removeEventListener('abort',wake);}
+            check();
+            if(until.aborted)break;
+          }
+          const start=performance.now();
+          // A command already queued in this same turn wins without
+          // starting a redundant screenshot.
+          const skip=Symbol();
+          const shot=await job.io(()=>until.aborted?skip:host.capture({signal:job.signal}));
+          check();
+          if(shot===skip)break;
+          const at=Math.floor(performance.now());
+          if(times.length&&at-times.at(-1)>250){times.length=0;bind=undefined;}
+          times.push(at);
+          const frames=frameScope();
+          try{
+            const sample=pin(shot,frames);
+            same(shot,sample);
+            const digest=frameKey(sample.raw);
+            key??=digest;version??=sample.version;
+            need(key===digest&&version===sample.version,'visit-frame-changed');
+            captureMs+=performance.now()-start;count++;
+            // Start only after two matching samples and only with a local
+            // pixel reader. No target, grant or destination ID is available.
+            if(count===2&&times.length===2&&readLayout&&active&&!until.aborted&&!panels.known(sample.clean)){
+              const from=performance.now();
+              try{
+                bind=await job.io(()=>model.preview(sample.clean,{guard:check,signal:job.signal,recognize}));
+              }finally{layoutMs=performance.now()-from;}
+            }
+          }finally{frames.close();}
+          check();
+        }
+        if(!count)return Object.freeze({status:'empty',...stats()});
+        const ticket=Object.freeze({});
+        evidence={ticket,visit,key,version,times,bind,...stats()};
+        return Object.freeze({status:'observed',ticket,...stats()});
+      }catch(e){
+        if(job.pending())blocked=true;
+        return Object.freeze({status:blocked?'inspect':'handoff',reason:job.reason(e),
+          pendingHost:job.pending(),...stats()});
+      }
+    });
   }
   function prepare(options={}){
     const {timeoutMs=30000,signal,maxAgeMs=3000}=fields(options,['timeoutMs','signal','maxAgeMs']);
@@ -105,9 +186,9 @@ function createSwitchPilot(options){
   }
   function run(request){return execute(request);}
   function runPlanned(options){
-    const {decide:planner,revision,expectedLabels,readLabels,checkSource,earlyLayout=false,overlap=true,
+    const {decide:planner,revision,expectedLabels,readLabels,checkSource,visitTicket,earlyLayout=false,overlap=true,
       signal,timeoutMs,dispatchWithinMs,allowLocal}=fields(options,['decide','revision','expectedLabels','readLabels',
-        'checkSource','earlyLayout','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
+        'checkSource','visitTicket','earlyLayout','overlap','signal','timeoutMs','dispatchWithinMs','allowLocal']);
     need(panels&&typeof overlap==='boolean'&&[planner,revision].every(f=>!isProxy(f)&&typeof f==='function'),
       'invalid-goal-planner');
     need(typeof earlyLayout==='boolean'&&(!earlyLayout||require('./pixel-labels.cjs').isPixelLabels(recognize)),
@@ -118,7 +199,7 @@ function createSwitchPilot(options){
       typeof checkSource==='function'&&!isProxy(checkSource),'invalid-source-check');
     const labels=expectedLabels===undefined?undefined:labelList(expectedLabels);
     return execute({signal,timeoutMs,dispatchWithinMs,allowLocal},undefined,
-      {decide:planner,revision,overlap,labels,readLabels,checkSource,earlyLayout});
+      {decide:planner,revision,overlap,labels,readLabels,checkSource,earlyLayout,visitTicket});
   }
   function labelList(names){
     need(!isProxy(names)&&Array.isArray(names)&&names.length>=2&&names.length<=16&&observing,'invalid-goal-labels');
@@ -140,6 +221,7 @@ function createSwitchPilot(options){
       Number.isSafeInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=1800000&&
       Number.isSafeInteger(dispatchWithinMs)&&dispatchWithinMs>=1&&dispatchWithinMs<=timeoutMs);
     return gate.exclusive(host,{timeoutMs,signal},async job=>{
+      const idleSample=evidence;evidence=undefined;
       const frames=frameScope(),win=armDispatch(job,dispatchWithinMs),opts=Object.freeze({signal:job.signal});
       let route='none',attempted=false,result,action,used,surface,binding,visit,receipt,watch,observedVersion;
       const accept=shot=>{if(panels){panels.accept(receipt,shot);acceptedVisit=visit;}};
@@ -176,6 +258,11 @@ function createSwitchPilot(options){
       }
       async function operation(){
         guard();
+        const lead=plan?.visitTicket!==undefined?idleSample:undefined;
+        if(plan?.visitTicket!==undefined){
+          need(lead&&lead.ticket===plan.visitTicket,'visit-ticket-invalid');
+          need(lead.visit===visit,'watch-visit-changed');
+        }
         if(preparing){
           if(!active||suspended||acceptedVisit===undefined||visit<=acceptedVisit||prepared)
             return {status:'handoff',reason:'preparation-unavailable'};
@@ -197,6 +284,7 @@ function createSwitchPilot(options){
         const source=await capture();
         guard();
         const before=pin(source,frames);
+        if(lead)need(lead.version===before.version&&lead.key===frameKey(before.raw),'visit-frame-changed');
         guard();
         let speculative;
         if(panels){
@@ -216,7 +304,8 @@ function createSwitchPilot(options){
             const control=new AbortController();
             const cancel=()=>control.abort();
             let work,started,ended;
-            const launch=()=>{
+            const launch=usingLead=>{
+              if(usingLead&&lead?.bind)return;
               if(!plan?.earlyLayout||!active||!allowLocal||suspended||visit<=acceptedVisit)return;
               guard();
               started=performance.now();speculativeStartMs=started-job.start;
@@ -227,7 +316,7 @@ function createSwitchPilot(options){
             };
             try{
               receipt=await panels.route({before,visit,guard,signal:job.signal,resume:suspended,
-                onNovel:launch,waited:ms=>{waitMs+=ms;},
+                lead,onNovel:launch,waited:ms=>{waitMs+=ms;},
                 read:async()=>{const frame=await capture();guard();same(frame,before);},
                 diagnose:info=>{watch=Object.freeze(info);}});
               guard();
@@ -250,6 +339,10 @@ function createSwitchPilot(options){
           }
           guard();
           surface='watch-'+receipt.id;
+          if(lead?.bind&&watch?.earlierSamples&&watch.mode==='observe'&&active&&plan.earlyLayout&&allowLocal){
+            speculative=lead.bind(surface);
+            watch=Object.freeze({...watch,earlierLayout:true});
+          }
           need(!pending||pending.surface===surface,'mark-surface-changed');
         }
         if(preparing){
@@ -493,7 +586,7 @@ function createSwitchPilot(options){
         dispatched:dispatch.committedMs!==null,pendingHost:job.pending(),elapsedMs});
     });
   }
-  return Object.freeze({run,prepare,runPlanned,saveAndClose,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
+  return Object.freeze({run,observeVisit,prepare,runPlanned,saveAndClose,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
 }
 function createHarnessSwitchPilot(options){
   const {host,recognize,permit,allowScreenshots,pairedMarks,surfaceKey,watchVisit,edgeTolerance,learnFromPeers,memory}=fields(options,

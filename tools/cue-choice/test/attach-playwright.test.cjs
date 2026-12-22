@@ -239,3 +239,23 @@ test('new Chromium page checks a real change before reusing a retained indicator
       }finally{await app.close();}
     }
   });
+
+test('Playwright accepts its own three passive frames once and rejects a copied ticket',offline,async t=>{
+  const {pilot,state,events}=await build(t,'checkbox');
+  const until=new AbortController().signal;
+  const request=visitTicket=>pilot.runPlanned({visitTicket,revision:()=>1,decide:()=>({text:'Trim',on:true})});
+  try{
+    const observed=await pilot.observeVisit({until,maxFrames:3});
+    assert.equal(observed.status,'observed');
+    assert.equal(state.reads,0);assert.deepEqual(await events(),[]);
+    const r=await request(observed.ticket);
+    assert.equal(r.status,'changed',JSON.stringify(r));
+    assert.equal(r.watch.earlierSamples,3);assert.ok(r.watch.liveSamples>=1&&r.watch.spanMs>=300);
+    const again=await request(observed.ticket);
+    assert.equal(again.reason,'visit-ticket-invalid');
+    const next=await pilot.observeVisit({until,maxFrames:1});
+    const copy=await request({...next.ticket});
+    assert.equal(copy.reason,'visit-ticket-invalid');
+    assert.deepEqual(await events(),[['c0',true]]);
+  }finally{await pilot.close();}
+});

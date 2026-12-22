@@ -172,7 +172,8 @@ async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pi
     try{return pilot.saveAndClose();}finally{await close();}
   }
   const run=request=>invoke('run',request),prepare=options=>invoke('prepare',options);
+  const observeVisit=options=>invoke('observeVisit',options);
   const runPlanned=options=>invoke('runPlanned',options);
-  return Object.freeze({run,prepare,runPlanned,saveAndClose,close,counts:pilot.counts});
+  return Object.freeze({run,observeVisit,prepare,runPlanned,saveAndClose,close,counts:pilot.counts});
 }
 module.exports={attachSwitchPanel};

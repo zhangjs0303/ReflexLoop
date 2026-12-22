@@ -43,7 +43,7 @@ function createPanelWatch(){
   }
   // Ordinary operation keeps the same visit. Only explicit, trusted
   // navigation can propose another page, and it never supplies the page ID.
-  async function route({before,visit,read,guard,signal,diagnose,resume,waited,onNovel}){
+  async function route({before,visit,read,guard,signal,diagnose,resume,waited,onNovel,lead}){
     guard();
     need(Number.isSafeInteger(visit)&&visit>=0&&(!last||visit>=last.visit),'watch-invalid-visit');
     const key=stamp(before.clean),known=approved.get(key);
@@ -77,10 +77,21 @@ function createPanelWatch(){
     }
     const view=known?references.get(known):raster(before.clean);
     need(view,'watch-stale-reference');
-    // New request after a break in observation. Do not infer a transition
-    // across a blind interval or manufacture samples by repeating one frame.
+    // Only exact frames acquired by this pilot can supply earlier
+    // timestamps. Never manufacture elapsed time or infer across a gap.
     history.gap();
-    let result,samples=0;
+    const now=Math.floor(performance.now());
+    const prior=lead?.times??[];
+    const use=prior.length&&now>prior.at(-1)&&now-prior.at(-1)<=250;
+    const credited=use?prior.length:0;
+    if(use)for(const atMs of prior){
+      // A stable earlier sample may itself trip the independent history
+      // veto. Never hide it behind a subsequent observation.
+      const past=history.observe({atMs,...view});
+      need(past.status!=='uncertain','watch-unstable');
+      if(past.status==='stable')need(!past.blocked&&!past.alert,'watch-detail-change');
+    }
+    let result,samples=0,first=use?prior[0]:now,previous=now,held=credited;
     while(samples<8){
       if(samples){
         const at=performance.now();
@@ -88,13 +99,17 @@ function createPanelWatch(){
         waited?.(performance.now()-at);
         guard();await read();guard();
       }
-      ++samples;
-      result=history.observe({atMs:Math.floor(performance.now()),...view});
-      if(samples===1&&!known&&!resume&&last&&visit>last.visit)onNovel?.();
+      const atMs=samples?Math.floor(performance.now()):now;
+      if(atMs-previous>250){first=atMs;held=0;}
+      previous=atMs;held++;samples++;
+      result=history.observe({atMs,...view});
+      if(samples===1&&!known&&!resume&&last&&visit>last.visit&&result.status==='moving')onNovel?.(use);
       if(result.status==='stable'||result.status==='uncertain')break;
     }
     const {id,alert}=result;
-    diagnose({id,mode:resume?'restored':known?'revisit':'observe',samples,
+    diagnose({id,mode:resume?'restored':known?'revisit':'observe',samples:held,
+      ...(lead?{earlierSamples:Math.max(0,held-samples),liveSamples:samples,spanMs:previous-first,
+        observedSamples:lead.samples,observationMs:lead.elapsedMs,observationCaptureMs:lead.captureMs}:{}),
       ...(alert?{alert:alert.kind,...(alert.kind==='detail'?{box:Object.freeze({x:alert.x,y:alert.y,width:alert.width,height:alert.height,changed:alert.changed})}:{})}:{})});
     need(result.status==='stable','watch-unstable');
     need(!result.blocked&&!alert,'watch-detail-change');
@@ -121,6 +136,6 @@ function createPanelWatch(){
     last?.view.detail.fill(0);last?.view.rgba.fill(0);
     last={visit,key:final,id,version:after.version,view:raster(after.clean),atMs:Math.floor(performance.now())};
   }
-  return Object.freeze({route,accept,clear});
+  return Object.freeze({route,accept,clear,known:png=>approved.has(stamp(png))});
 }
 module.exports={createPanelWatch};
