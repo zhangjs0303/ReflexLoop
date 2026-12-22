@@ -7,6 +7,7 @@ import tempfile
 from playwright.async_api import async_playwright
 from reflexloop_draft import DraftSession
 
+ROUTE = "https://queue.test/teams/blue/records/{id}/preview"
 TITLE = "Preview queue"
 NEXT = "Preview the next eligible entry after the current selection"
 BACK = "Preview the previous eligible entry before the current selection"
@@ -24,16 +25,33 @@ CASES = [
 ]
 
 
-async def render(page, tag, table, start):
+def document(tag, table, start):
     scores, eligible = table
     body = "".join(
         f'<tr><th scope="row">{tag}-{i+1}</th><td>{score}</td><td>{str(bool(flag)).lower()}</td>'
         f'<td><input type="radio" name="preview" {"checked" if start==i else ""}></td></tr>'
         for i, (score, flag) in enumerate(zip(scores, eligible, strict=True)))
-    await page.set_content(
+    return (
         '<!doctype html><style>table{font:18px Arial}th,td,caption{padding:9px}</style>'
         f'<table><caption>{TITLE}</caption><thead><tr><th>Entry</th><th>Score</th>'
         f'<th>Eligible</th><th>Preview</th></tr></thead><tbody>{body}</tbody></table>')
+
+
+async def render(page, tag, table, start, *, record_id=None):
+    html = document(tag, table, start)
+    if record_id is None:
+        await page.set_content(html)
+    else:
+        url = ROUTE.replace("{id}", record_id)
+
+        async def serve(route):
+            if route.request.url == url and route.request.is_navigation_request():
+                await route.fulfill(status=200, content_type="text/html", body=html)
+            else:
+                await route.abort()
+
+        await page.route("**/*", serve)
+        await page.goto(url)
     await page.evaluate("""() => {
       window.audit = [];
       document.addEventListener('click', e=>window.audit.push(e.isTrusted), true);
@@ -56,7 +74,10 @@ async def existing_step(page, instruction, on):
     raise ValueError("no eligible entry")
 
 
-async def practice(reuse=True, restart=False):
+async def practice(reuse=True, restart=False, *, records_mode=False, exact=False):
+    if exact and not records_mode:
+        raise ValueError("--exact requires --records")
+    grouped = records_mode and not exact
     records = []
     with tempfile.TemporaryDirectory(prefix="rl-relative-") as directory:
         storage = dict(directory=directory, domain="relative-demo", retain_evidence=True) if restart else None
@@ -74,6 +95,8 @@ async def practice(reuse=True, restart=False):
 
             async def allowed(task, goal, mapping):
                 # Only a policy check. Does not calculate the next or previous row.
+                if grouped and mapping["recordId"] != pending:
+                    return False
                 return (mapping["radioGroup"] == "preview" and goal["on"]
                         and task["previousSelection"] == mapping["previousSelection"] != goal["text"]
                         and any(r["text"] == goal["text"] and r["values"]["Eligible"] for r in task["rows"]))
@@ -82,6 +105,7 @@ async def practice(reuse=True, restart=False):
                 return DraftSession(scope="queue-v1", authority=lambda: "private-demo",
                                     reversible_draft=True, agent_owns_input=True,
                                     radio_group="preview", relative_choice=True, agent_step=step,
+                                    record_route=ROUTE if grouped else None,
                                     verify_observed=allowed, approve=allowed, storage=storage)
 
             shared = None if restart else await stack.enter_async_context(worker())
@@ -89,10 +113,12 @@ async def practice(reuse=True, restart=False):
                 async with AsyncExitStack() as single:
                     page = await context.new_page()
                     single.push_async_callback(page.close)
-                    await render(page, tag, table, start)
+                    pending = str(8100 + i) if records_mode else None
+                    await render(page, tag, table, start, record_id=pending)
                     session = shared or await single.enter_async_context(worker())
                     before = steps
-                    r = await session.run(page, caption=TITLE, instruction=instruction, on=True, reuse_choice=reuse)
+                    r = await session.run(page, caption=TITLE, instruction=instruction, on=True,
+                                          record_id=pending if grouped else None, reuse_choice=reuse)
                     states = await page.locator("tbody input").evaluate_all("xs=>xs.map(x=>x.checked)")
                     events = await page.evaluate("window.audit")
                     external = r.get("executor") == "agent"
@@ -105,9 +131,11 @@ async def practice(reuse=True, restart=False):
                                         start=start+1, selected=states.index(True)+1, instruction=instruction,
                                         executor=r["executor"], trustedClicks=events, contrast=c["contrast"],
                                         candidates=c["candidates"], stage=c["stage"], shadows=c["shadows"],
-                                        rule=c.get("rule")))
+                                        rule=c.get("rule"),
+                                        **(dict(record=pending, memory=r["memory"]) if records_mode else {})))
     return dict(teacher="offline Playwright script", modelCalls=0, restartWorker=restart,
-                reuse=reuse, agentSteps=steps, records=records)
+                reuse=reuse, agentSteps=steps, records=records,
+                **(dict(addressMode="route" if grouped else "exact") if records_mode else {}))
 
 
 if __name__ == "__main__":
@@ -115,12 +143,14 @@ if __name__ == "__main__":
     parser.add_argument("--direct", action="store_true")
     parser.add_argument("--restart", action="store_true")
     parser.add_argument("--trace", action="store_true")
+    parser.add_argument("--records", action="store_true", help="navigate eight offline record URLs")
+    parser.add_argument("--exact", action="store_true", help="keep separate memories for different URLs")
     args = parser.parse_args()
-    data = asyncio.run(practice(not args.direct, args.restart))
+    data = asyncio.run(practice(not args.direct, args.restart, records_mode=args.records, exact=args.exact))
     if args.trace:
         print(json.dumps(data, indent=2))
     else:
         print("Offline script | rows counted from 1 | no model calls")
         for r in data["records"]:
-            print(r["step"], r["table"], r["start"], "->", r["selected"],
+            print(r["step"], *([r["record"], r["memory"]] if args.records else []), r["table"], r["start"], "->", r["selected"],
                   r["executor"], r["candidates"], r["stage"], "contrast", r["contrast"])

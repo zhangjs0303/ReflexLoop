@@ -1,6 +1,6 @@
 # 每次只接一单的代理，也能积累经验吗？ / Remember choices across agent restarts
 
-[English](#english) · [进程内记忆](DRAFT-MEMORY.md) · [网页要求](DRAFT-TABLE.md) · [视觉代理](DRAFT-VISION.md) · [测试](test/draft-store.test.cjs)
+[English](#english) · [跨工单复用 / Record URLs](DRAFT-RECORDS.md) · [进程内记忆](DRAFT-MEMORY.md) · [网页要求](DRAFT-TABLE.md) · [视觉代理](DRAFT-VISION.md) · [测试](test/draft-store.test.cjs)
 
 有些代理处理完一张单就退出。用可选的本地记录，下一位执行同一工作流的进程可以接着判断哪些选择规则可靠。每次请求都要重新读表、核对权限和结果。
 
@@ -63,7 +63,7 @@ async function decideOne({page, instruction, agent, policy, directory, signal}) 
 }
 ```
 
-`directory` 是现有可信本地父目录的绝对路径。每个账号和策略单独使用一个目录。宿主提供的 `domain` 绑定账号、教师和策略版本，`scope` 标明工作流。完整 URL、表格标识、可见表题、输入方式、列结构、指令和目标开关方向也会参与检查。相同界面下的业务变化仍需宿主主动区分。需要固定列含义时传入[已核准的列映射](DRAFT-DISCOVERY.md)。
+`directory` 是现有可信本地父目录的绝对路径。每个账号和策略单独使用一个目录。宿主提供的 `domain` 绑定账号、教师和策略版本，`scope` 标明工作流。默认按完整 URL 区分记忆。表格标识、可见表题、输入方式、列结构、指令和目标开关方向也会参与检查。相同界面下的业务变化仍需宿主主动区分。需要固定列含义时传入[已核准的列映射](DRAFT-DISCOVERY.md)。
 
 ### 保存与异常处理
 

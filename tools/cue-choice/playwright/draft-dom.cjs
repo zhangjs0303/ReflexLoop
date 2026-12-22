@@ -200,6 +200,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
   function stop(){
     if(!active)return;
     active.observer.disconnect();
+    if(active.navigation)active.navigation.removeEventListener('currententrychange',active.move);
     for(const name of events)window.removeEventListener(name,active.listen,true);
     active=null;
   }
@@ -241,10 +242,21 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       }
       if(cmd.op==='begin'){
         check(!active);
+        if(cmd.expectedHref!==undefined){
+          check(location.href===cmd.expectedHref,'draft-record-mismatch');
+          check(window.navigation&&'oncurrententrychange' in window.navigation,'draft-record-unavailable');
+        }
         const at=performance.now(),before=snapshot(cmd.instruction);
         const x=active={at,before,instruction:cmd.instruction,dirty:false,expected:before.states.slice(),seen:[]};
         x.observer=new MutationObserver(()=>{x.dirty=true;});
         x.observer.observe(document,{childList:true,attributes:true,characterData:true,subtree:true});
+        // A client-side route can change and return to the original href
+        // without a DOM mutation. Never carry a grant through that interval.
+        if(cmd.expectedHref!==undefined){
+          x.navigation=window.navigation;
+          x.move=()=>{x.dirty=true;};
+          x.navigation.addEventListener('currententrychange',x.move);
+        }
         x.listen=e=>{
           if(x.observing){
             try{observe(x,e);}catch{x.dirty=true;}
@@ -295,7 +307,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       fresh(x);
       return {ok:true,clicked};
     }catch(e){
-      return {ok:false,clicked,reason:['draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
+      return {ok:false,clicked,reason:['draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
         'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }

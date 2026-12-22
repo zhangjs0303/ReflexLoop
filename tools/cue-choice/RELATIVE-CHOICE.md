@@ -1,6 +1,6 @@
 # 同一张表，换个起点 / Learning from the current selection
 
-[English](#english) · [完整示例](relative_agent.py) · [单选组](DRAFT-RADIO.md) · [旁观已有代理](OBSERVE-AGENT.md) · [筛选规则](row-habit.cjs)
+[English](#english) · [跨工单复用 / Record URLs](DRAFT-RECORDS.md) · [完整示例](relative_agent.py) · [单选组](DRAFT-RADIO.md) · [旁观已有代理](OBSERVE-AGENT.md) · [筛选规则](row-habit.cjs)
 
 指令是“从当前位置往后找下一条合格项”。表格中第 1、2、4、5 行合格。当前选中第 1 行时，应选第 2 行。起点改成第 2 行时，应跳过第 3 行，选第 4 行。数据、行序和指令都没有变。
 

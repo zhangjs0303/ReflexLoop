@@ -38,6 +38,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 [Python 跨进程练习 / Restart Python between requests](tools/cue-choice/PYTHON-DRAFT.md#python-进程重启后接着练) · `python3 tools/cue-choice/draft_practice.py --restart`
 
+[跨工单复用 / Reuse across record URLs](tools/cue-choice/DRAFT-RECORDS.md) · `python3 tools/cue-choice/relative_agent.py --records`
+
 [起点变了，目标也变 / Learn from the current selection](tools/cue-choice/RELATIVE-CHOICE.md) · `python3 tools/cue-choice/relative_agent.py --restart`
 
 [单选组的切换与核验 / Learn radio selections](tools/cue-choice/DRAFT-RADIO.md) · `python3 tools/cue-choice/observe_agent.py --radio --restart`

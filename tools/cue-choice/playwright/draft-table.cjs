@@ -13,6 +13,22 @@ const need=(v,code='invalid-draft')=>{if(!v)throw Object.assign(Error(code),{cod
 
 const install=require('./draft-dom.cjs');
 
+// Only the host can declare an interchangeable record segment. Bind the
+// full URL for each transaction, and share only evidence across records.
+function recordURL(route,id){
+  const code='draft-record-invalid';
+  if(route===undefined){need(id===undefined,code);return;}
+  need(typeof route==='string'&&route.length<=512&&typeof id==='string'&&
+    /^(?:[0-9]{1,32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(id),code);
+  const parts=route.split('/');
+  need(parts.length>=5&&parts[0]==='https:'&&parts[1]===''&&
+    /^[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(parts[2])&&
+    parts.indexOf('{id}')>=4&&parts.indexOf('{id}')===parts.lastIndexOf('{id}')&&
+    parts.slice(3).every(p=>p==='{id}'||/^[a-zA-Z0-9_-]+$/.test(p)),code);
+  const url=route.replace('{id}',id);
+  need(URL.canParse(url)&&new URL(url).href===url,code);
+  return url;
+}
 function rowsFrom(records){
   return records.map(({text,values})=>({text,values:Object.fromEntries(Object.entries(values).map(([k,v])=>{
     need(!['__proto__','constructor','prototype'].includes(k)&&textKey(k)===k,'draft-column');
@@ -60,7 +76,7 @@ async function choose(plan,c){
   finally{c.signal.removeEventListener('abort',stop);}
 }
 async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve,
-  radioGroup,relativeChoice=false,agentStep,verifyObserved,agentOwnsInput=false,
+  recordRoute,radioGroup,relativeChoice=false,agentStep,verifyObserved,agentOwnsInput=false,
   decideFromImage,imageAvailable=true,labelOnly=false,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined,watching=agentStep!==undefined;
   const radio=radioGroup!==undefined;
@@ -69,6 +85,8 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
   need(watching?agentOwnsInput===true&&!visual&&decide===undefined&&discover===true&&
     [agentStep,verifyObserved,approve].every(fn=>typeof fn==='function'&&!isProxy(fn)):
     agentOwnsInput===false&&verifyObserved===undefined,'invalid-draft-agent');
+  if(recordRoute!==undefined)need(memory!==undefined&&discover===true&&typeof approve==='function',
+    'invalid-record-policy');
   if(approve===undefined)approve=()=>true;
   need(typeof imageAvailable==='boolean'&&(imageAvailable||visual));
   need(typeof labelOnly==='boolean'&&(!labelOnly||visual));
@@ -153,7 +171,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
     }};
     habit=createRowHabit(host);
   }catch(e){lease?.release();held.delete(page);await handle?.dispose().catch(()=>{});throw e;}
-  async function run({instruction,on,reuseChoice=false,signal,dispatchWithinMs=30000}={}){
+  async function run({instruction,on,reuseChoice=false,signal,recordId,dispatchWithinMs=30000}={}){
     need(!context&&!closed&&!inspect,'draft-session-unavailable');
     need((!radio||on===true)&&textKey(instruction)===instruction&&typeof on==='boolean'&&typeof reuseChoice==='boolean'&&
       (signal===undefined||signal instanceof AbortSignal)&&Number.isSafeInteger(dispatchWithinMs)&&
@@ -179,8 +197,10 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
     try{
       if(visual)c.visual={calls:0,captures:0,agentMs:0,captureMs:0};
       c.guard();
-      const data=await invoke({op:'begin',instruction:caption??instruction});
+      const expectedHref=recordURL(recordRoute,recordId);
+      const data=await invoke({op:'begin',instruction:caption??instruction,...(expectedHref?{expectedHref}:{})});
       c.guard();need(data.ok,data.reason);
+      need(!expectedHref||data.href===expectedHref,'draft-record-mismatch');
       c.area=data.area;
       c.remaining=dispatchWithinMs-elapsed();
       const task={revision:++serial,instruction,on,rows:rowsFrom(data.rows)};
@@ -191,6 +211,7 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
           'draft-radio-group');
         c.policyMapping=Object.freeze({...c.mapping,previousSelection:data.previousSelection});
       }
+      if(expectedHref)c.policyMapping=Object.freeze({...c.policyMapping,recordId});
       if(discover){
         const key=JSON.stringify(c.mapping);
         pinned??=key;
@@ -198,7 +219,8 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
       }
       const request={task,reuseChoice,...(relativeChoice?{previousSelection:data.previousSelection}:{})};
       if(lease){
-        const surface=[scope,data.href,tableId??null,caption??instruction,watching?'observed-agent-v1':visual];
+        const address=expectedHref?['record-v1',recordRoute]:data.href;
+        const surface=[scope,address,tableId??null,caption??instruction,watching?'observed-agent-v1':visual];
         if(radio)surface.push('radio',radioGroup);
         if(relativeChoice)surface.push('relative-v1');
         r=await lease.run(host,request,{surface,mapping:c.mapping});

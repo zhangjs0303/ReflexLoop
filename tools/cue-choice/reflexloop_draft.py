@@ -100,7 +100,10 @@ class DraftSession:
                  decide_from_image=None, deepseek=None, reversible_draft=False,
                  allow_screenshots=False, storage=None, node="node",
                  agent_step=None, verify_observed=None, agent_owns_input=False, radio_group=None,
-                 relative_choice=False):
+                 relative_choice=False, record_route=None):
+        _check(record_route is None or (type(record_route) is str and 0 < len(record_route) <= 512
+                                       and record_route.count("{id}") == 1))
+        self._route = record_route
         _check(radio_group is None or _text(radio_group))
         _check(type(relative_choice) is bool and (not relative_choice or radio_group is not None))
         self._relative = relative_choice
@@ -166,6 +169,8 @@ class DraftSession:
             stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT)
         try:
             init = {"op": "open", "scope": self._scope, "visual": self._visual}
+            if self._route is not None:
+                init["recordRoute"] = self._route
             if self._radio is not None:
                 init["radioGroup"] = self._radio
                 init["relativeChoice"] = self._relative
@@ -231,10 +236,12 @@ class DraftSession:
         await self.close()
 
     async def run(self, page, *, instruction, on, caption=None, reuse_choice=False,
-                  dispatch_within_ms=30000):
+                  dispatch_within_ms=30000, record_id=None):
         """Bind the owner's current page for one request. No automatic retries."""
         _check(self._p is not None and not self._closed and not self._busy and page not in _HELD)
         _check(self._radio is None or on is True)
+        _check(record_id is None if self._route is None else _text(record_id))
+        expected = None if self._route is None else self._route.replace("{id}", record_id)
         title = instruction if caption is None else caption
         _check(_text(instruction) and _text(title) and type(on) is bool
                and type(reuse_choice) is bool and type(dispatch_within_ms) is int
@@ -293,6 +300,7 @@ class DraftSession:
             if remaining <= 0:
                 raise asyncio.TimeoutError
             await self._send({"op": "visit", "instruction": instruction, "caption": title,
+                              **({"recordId": record_id} if expected else {}),
                               "available": self._deepseek is not None and self._deepseek.remaining > 0,
                               "on": on, "reuseChoice": reuse_choice, "dispatchWithinMs": remaining})
             while True:
@@ -322,7 +330,7 @@ class DraftSession:
                            self._watch and op in ("arm", "observed"))
                     guard(op not in ("stop", "confirm"))
                     if op == "begin":
-                        _check(not begun and data["instruction"] == title)
+                        _check(not begun and data["instruction"] == title and data.get("expectedHref") == expected)
                     elif op == "checkpoint":
                         _check(begun and self._visual and not attempted)
                     elif op == "arm":
@@ -344,6 +352,8 @@ class DraftSession:
                         answer = await handle.evaluate(_CALL, data)
                     if op == "begin":
                         begun = answer["ok"] is True
+                        if begun and expected:
+                            _check(answer["href"] == expected)
                         if begun and self._radio is not None:
                             previous_selection = answer["previousSelection"]
                             _check(_text(previous_selection) and answer["mapping"]["radioGroup"] == self._radio)
@@ -424,6 +434,7 @@ class DraftSession:
                                and sum(r["text"] == previous_selection for r in task["rows"]) == 1)
                     if self._relative:
                         _check(task["previousSelection"] == previous_selection)
+                    _check(data["mapping"].get("recordId") == record_id)
                     callback = self._verify if external else self._approve
                     answer = await consult(callback, task, goal, data["mapping"]) is True
                     if answer:
