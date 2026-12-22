@@ -4,13 +4,13 @@
 const {isPromise}=require('node:util/types');
 const {performance}=require('node:perf_hooks');
 const {createSheetReader}=require('./sheet-reader.cjs');
-const {createRowHabit}=require('./row-habit.cjs');
+const {createRowHabit,createRowLibrary}=require('./row-habit.cjs');
 const {textKey}=require('./switch-map.cjs');
 const need=(ok,code='invalid-screen-rows')=>{if(!ok)throw Object.assign(Error(code),{code});};
 const elapsed=start=>performance.now()-start;
 const failure=e=>typeof e?.code==='string'&&/^[a-z][a-z-]{1,48}$/.test(e.code)?e.code:'sheet-unavailable';
-function createScreenRows({pilot,revision,decide,approve,capture,recognize,columns,reuseCells=false,parallelViews=false}={}){
-  need(typeof parallelViews==='boolean'&&typeof pilot?.runPlanned==='function'&&typeof capture==='function');
+function createScreenRows({pilot,revision,decide,approve,capture,recognize,columns,reuseCells=false,parallelViews=false,retainChoices=false}={}){
+  need(typeof retainChoices==='boolean'&&typeof parallelViews==='boolean'&&typeof pilot?.runPlanned==='function'&&typeof capture==='function');
   const reader=createSheetReader({columns,recognize,reuseCells});
   let busy=false,closed=false,quarantined=false,lease,visit;
   const target={runPlanned(options){
@@ -21,7 +21,7 @@ function createScreenRows({pilot,revision,decide,approve,capture,recognize,colum
     return pilot.runPlanned({...options,checkSource,visitTicket:lease.ticket,earlyLayout:parallelViews,
       parallelReview:parallelViews,dispatchWithinMs:dispatch-spent,timeoutMs:timeout-spent});
   }};
-  const habit=createRowHabit({pilot:target,revision,decide,approve});
+  const habit=(retainChoices?createRowLibrary:createRowHabit)({pilot:target,revision,decide,approve});
   // The host calls this once after authorized navigation. No goal or
   // source is available to the destination observer. Do not await the
   // whole observation before submitting a request.

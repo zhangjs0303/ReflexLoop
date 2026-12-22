@@ -64,3 +64,30 @@ test('a ninth task cannot evict a learned rule or displace a frozen entry',async
   assert.equal(r.choice.retained,false);
   assert.equal((await x.run('first')).choice.source,'local');
 });
+test('a delayed screen read picks the typed memory only after the table is available',async()=>{
+  let version=0;
+  const lib=createRowLibrary({
+    revision:()=>version,approve:()=>true,
+    decide:task=>task.rows.find(r=>r.values.n===1)?.text,
+    pilot:{async runPlanned({decide}){
+      const chosen=await decide({signal:new AbortController().signal});
+      return {status:chosen?'already':'handoff',dispatched:false,timing:{delivered:!!chosen}};
+    }}
+  });
+  function run(nums){
+    return lib.run({task:{instruction:'smallest',on:true,revision:++version},reuseChoice:true,
+      async loadRows(){
+        if(!nums)throw Error('sheet failed');
+        return nums.map((n,i)=>({text:'abcd'[i],values:{n}}));
+      }});
+  }
+  for(const a of [[1,2,3,4],[4,3,2,1],[2,1,4,3],[4,3,1,2]])await run(a);
+  assert.equal((await run([3,2,1,4])).choice.localSinceAudit,1);
+  await assert.rejects(run(null),/sheet failed/);
+  const other=await run(['2026-01-01','2026-01-02','2026-01-03','2026-01-04']);
+  assert.equal(other.choice.source,'agent');
+  const again=await run([1,2,4,3]);
+  assert.equal(again.choice.source,'local');
+  assert.equal(again.choice.localSinceAudit,2);
+  lib.close();
+});

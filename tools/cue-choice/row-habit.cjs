@@ -126,11 +126,19 @@ function reduce(s,schema,e){
   }
 }
 function createRowHabit(options){return createRecordedRowHabit(options);}
-function createRecordedRowHabit({pilot,revision,decide,approve}={},journal){
+function createRecordedRowHabit(options,journal){return makeHabit(options,journal);}
+function makeHabit({pilot,revision,decide,approve}={},journal,library){
   need(typeof pilot?.runPlanned==='function'&&[revision,decide,approve].every(f=>typeof f==='function'&&!isProxy(f)),
     'invalid-row-host');
   let s=empty(),busy=false,closed=false;
   function bind(frame){
+    if(library){
+      // A screenshot reveals the typed schema only after OCR. Select the
+      // memory here, before any decision, never from headers alone.
+      s=library.get(frame.identity)??empty(frame.identity);
+      if(library.size<8)library.set(frame.identity,s);
+      return;
+    }
     if(s.identity===frame.identity)return;
     if(!journal){s=empty(frame.identity);return;}
     validHistory(!s.identity&&(!journal.identity||journal.identity===frame.identity));
@@ -149,7 +157,7 @@ function createRecordedRowHabit({pilot,revision,decide,approve}={},journal){
   }
   const counts=()=>freeze({rule:ruleSummary(),verified:s.seen,candidates:s.rules.length,shadows:s.checks,localSinceAudit:s.uses,
     stage:closed?'closed':s.frozen?'frozen':s.ready?'ready':s.rules.length===1?'shadow':s.seen?'ambiguous':'cold'});
-  function close(){need(!busy,'row-busy');closed=true;s=empty();}
+  function close(){need(!busy,'row-busy');closed=true;library?.clear();s=empty();}
   async function run({task:raw,loadRows,reuseChoice=false,allowLocal=false,timeoutMs,dispatchWithinMs,signal}={}){
     need(!closed&&!busy,'row-unavailable');
     need(typeof reuseChoice==='boolean'&&typeof allowLocal==='boolean');
@@ -160,6 +168,9 @@ function createRecordedRowHabit({pilot,revision,decide,approve}={},journal){
     const version=seed.revision;
     need(Number.isSafeInteger(version)&&version>=0);
     busy=true;
+    // A failure before the new frame is bound must not reset the previous
+    // instruction. Overflow requests always start from a fresh empty state.
+    if(library)s=empty();
     try{
       let local=false;
       let selected,approved=false,source='none',veto=false;
@@ -212,7 +223,8 @@ function createRecordedRowHabit({pilot,revision,decide,approve}={},journal){
       }else if(!s.frozen){
         update(frame,evidence(frame,selected.text));
       }
-      return freeze({...result,choice:freeze({source,veto,accepted,...counts()})});
+      return freeze({...result,choice:freeze({source,veto,accepted,...counts(),
+        ...(library?{retained:library.has(s.identity)}:{})})});
     }catch(e){update(frame,'reset');throw e;}
     finally{busy=false;}
   }
@@ -225,34 +237,5 @@ function describeRowSchema(task){
 }
 // One owner session, several exact instructions. Never evict a veto or
 // pending audit to make room. An overflow request receives no local rule.
-function createRowLibrary(options){
-  const states=new Map();
-  let busy=false,closed=false;
-  async function run({task,allowLocal=false,reuseChoice=false,timeoutMs,dispatchWithinMs,signal}={}){
-    need(!closed&&!busy,'row-unavailable');
-    need(typeof allowLocal==='boolean'&&typeof reuseChoice==='boolean');
-    const frame=snapshot(task);
-    let habit=states.get(frame.identity);
-    if(!habit){
-      habit=createRowHabit(options);
-      if(states.size<8)states.set(frame.identity,habit);
-    }
-    const retained=states.has(frame.identity);
-    busy=true;
-    try{
-      const result=await habit.run({task:frame.task,allowLocal,reuseChoice:retained&&reuseChoice,
-        timeoutMs,dispatchWithinMs,signal});
-      return freeze({...result,choice:freeze({...result.choice,retained})});
-    }finally{
-      busy=false;
-      if(!retained)habit.close();
-    }
-  }
-  function close(){
-    need(!busy,'row-busy');
-    for(const habit of states.values())habit.close();
-    states.clear();closed=true;
-  }
-  return freeze({run,close});
-}
+function createRowLibrary(options){return makeHabit(options,undefined,new Map());}
 module.exports={createRowHabit,createRecordedRowHabit,describeRowSchema,createRowLibrary};

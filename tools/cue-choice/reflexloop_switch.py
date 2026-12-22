@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-__all__ = ["SwitchSession", "PanelReservation", "RowSource"]
+__all__ = ["SwitchSession", "PanelReservation", "RowSource", "ScreenSource"]
 _LIMIT = 12 * 1024 * 1024
 _MAX_PNG = 8 * 1024 * 1024
 
@@ -48,7 +48,10 @@ class RowSource:
         self._snapshot, self._choose, self._approve = snapshot, choose, approve
 
     def _read(self):
-        task = self._snapshot()
+        return self._encode(self._snapshot())
+
+    @staticmethod
+    def _encode(task):
         _need(type(task) is dict and set(task) == {"revision", "instruction", "on", "rows"})
         _need(type(task["revision"]) is int and 0 <= task["revision"] < 2**53
               and type(task["instruction"]) is str and 0 < len(task["instruction"]) <= 256
@@ -66,6 +69,39 @@ class RowSource:
                       or type(v) is str and len(v) == 10)
         # Distinguish False from 0 and pin order, label, type, value and
         # intent. The shared Node core also validates dates and the schema.
+        return json.dumps(task, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+class ScreenSource(RowSource):
+    """One versioned source view, independent of the destination panel.
+
+    snapshot() returns only instruction, on and revision. capture() is an
+    async PNG reader. The host must guard both views through the commit.
+    """
+    __slots__ = ("_capture", "_recognize", "_options")
+
+    def __init__(self, *, snapshot, capture, columns, choose, approve,
+                 recognize=None, mac_ocr=None, reuse_cells=False, parallel_views=False):
+        super().__init__(snapshot=snapshot, choose=choose, approve=approve)
+        _need(callable(capture) and type(reuse_cells) is bool and type(parallel_views) is bool
+              and type(columns) in (list, tuple) and 2 <= len(columns) <= 9
+              and all(type(k) is str and k.strip() == k and 0 < len(k) <= 48 for k in columns)
+              and len({k.lower() for k in columns}) == len(columns))
+        if mac_ocr is None:
+            _need(callable(recognize))
+        else:
+            _need(sys.platform == "darwin" and type(mac_ocr) is str
+                  and mac_ocr in ("auto", "en-US") and recognize is None)
+        self._capture, self._recognize = capture, recognize
+        self._options = {"columns": list(columns), "macOCR": mac_ocr, "reuseCells": reuse_cells,
+                         "parallelViews": parallel_views}
+
+    def _read(self):
+        task = self._snapshot()
+        _need(type(task) is dict and set(task) == {"revision", "instruction", "on"}
+              and type(task["revision"]) is int and 0 <= task["revision"] < 2**53
+              and type(task["instruction"]) is str and 0 < len(task["instruction"]) <= 256
+              and type(task["on"]) is bool)
         return json.dumps(task, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -117,7 +153,7 @@ class SwitchSession:
             _need(sys.platform == "darwin" and type(mac_ocr) is str
                   and mac_ocr in ("auto", "en-US") and pixel_labels and recognize is None)
         _need(return_lease is None or callable(return_lease))
-        _need(row_source is None or type(row_source) is RowSource)
+        _need(row_source is None or type(row_source) in (RowSource, ScreenSource))
         self._rows = row_source
         self._row_revision = -1
         self._lease = return_lease
@@ -132,6 +168,9 @@ class SwitchSession:
                       "learnFromPeers": learn_from_peers, "pixelLabels": pixel_labels}
         if mac_ocr is not None:
             self._init["macOCR"] = mac_ocr
+        if type(row_source) is ScreenSource:
+            _need(not row_source._options["parallelViews"] or mac_ocr is not None)
+            self._init["sheet"] = row_source._options
         if memory is not None:
             _need(type(memory) is dict and memory.get("retainCrops") is True)
             self._init["memory"] = memory.copy()
@@ -193,7 +232,7 @@ class SwitchSession:
         if self._p is not None:
             proc, self._p = self._p, None
             proc.stdin.close()
-            if "macOCR" in self._init and proc.returncode is None:
+            if ("macOCR" in self._init or "sheet" in self._init) and proc.returncode is None:
                 # Let the private worker retire its Swift process on EOF.
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(proc.wait(), 1)
@@ -264,6 +303,7 @@ class SwitchSession:
         _need(operation in ("prepare", "set", "planned", "arrival", "rows"))
         arrival = operation == "arrival"
         choosing = operation == "rows"
+        screen = choosing and type(self._rows) is ScreenSource
         planning = operation == "planned" or arrival or choosing
         preparing = operation == "prepare"
         timeout_ms = payload["timeoutMs"]
@@ -275,9 +315,10 @@ class SwitchSession:
         self._busy = True
         arrived = None
         fired = attempted = retire = False
+        sheet_reads = 0
 
         async def process():
-            nonlocal fired, attempted, retire
+            nonlocal fired, attempted, retire, sheet_reads
             visit = submitted_visit if choosing else self._visit()
             _need(type(visit) is int and 0 <= visit < 2**53 and visit >= self._last_visit)
             if arrival and visit == self._last_visit:
@@ -291,6 +332,7 @@ class SwitchSession:
             decision = goal = None
             epoch = payload.get("epoch")
             teacher_label = None
+            sheet_png = None
             reviewed = False
             if choosing:
                 _need(self._authority() == self._owner)
@@ -298,7 +340,8 @@ class SwitchSession:
                 if task["revision"] <= self._row_revision:
                     return {"status": "handoff", "reason": "row-revision-reused", "route": "none"}
                 self._row_revision = task["revision"]
-                labels = {row["text"] for row in task["rows"]}
+                labels = {row["text"] for row in task.get("rows", [])}
+                selected_source = None if screen else source
 
             revoked = False
 
@@ -327,11 +370,20 @@ class SwitchSession:
                 if dispatch and (not arrival or arrived is not None):
                     _need((now - (arrived if arrival else start)) * 1000 < dispatch_ms)
 
+            async def read_sheet():
+                nonlocal sheet_reads
+                guard(not fired)
+                sheet_reads += 1
+                png = await self._rows._capture()
+                guard(not fired)
+                _need(type(png) is bytes and 45 <= len(png) <= _MAX_PNG)
+                return png
+
             async def choose_row(seq):
                 nonlocal teacher_label
                 try:
                     guard(True)
-                    reply = await self._rows._choose(json.loads(source))
+                    reply = await self._rows._choose(json.loads(selected_source))
                     if type(reply) is str and reply in labels:
                         teacher_label = reply
                 except (Exception, asyncio.CancelledError):
@@ -410,6 +462,32 @@ class SwitchSession:
                         _need(planning and not choosing and decision is None and data == {})
                         decision = asyncio.create_task(plan(self._serial))
                         continue
+                    if kind == "sheetCapture":
+                        _need(screen and data == {})
+                        png = await read_sheet()
+                        if sheet_png is None:
+                            sheet_png = png
+                        await self._send({"seq": self._serial, "answer": {
+                            "png": base64.b64encode(png).decode("ascii"), "version": task["revision"]}})
+                        continue
+                    if kind == "sheetOCR":
+                        _need(screen and sheet_png is not None and not reviewed
+                              and self._rows._recognize is not None)
+                        png = base64.b64decode(data["png"], validate=True)
+                        _need(45 <= len(png) <= _MAX_PNG)
+                        guard(True)
+                        scan = await self._rows._recognize(png)
+                        guard(True)
+                        await self._send({"seq": self._serial, "answer": scan})
+                        continue
+                    if screen and kind in ("rowChoose", "rowApprove"):
+                        _need(sheet_png is not None and sheet_reads >= 2 and type(data) is dict
+                              and set(data) == ({"rows"} if kind == "rowChoose" else {"rows", "goal"}))
+                        observed = RowSource._encode({**task, "rows": data["rows"]})
+                        _need(selected_source is None or selected_source == observed)
+                        selected_source = observed
+                        labels = {row["text"] for row in data["rows"]}
+                        data = data.get("goal", {})
                     if kind == "rowChoose":
                         _need(choosing and decision is None and not reviewed and data == {})
                         decision = asyncio.create_task(choose_row(self._serial))
@@ -421,7 +499,7 @@ class SwitchSession:
                               and data["on"] is task["on"]
                               and (decision is None or teacher_label == data["text"]))
                         reviewed = True
-                        ok = await self._rows._approve(json.loads(source), data.copy())
+                        ok = await self._rows._approve(json.loads(selected_source), data.copy())
                         guard(True)
                         if ok is True:
                             goal = data.copy()
@@ -456,6 +534,10 @@ class SwitchSession:
                         now = await self._capture()
                         _pack(now)
                         _need(now == current)
+                        # The source may have changed during the round trip
+                        # from Node's last recheck. Never dispatch from that gap.
+                        if screen:
+                            _need(sheet_png is not None and await read_sheet() == sheet_png)
                         guard(True)
                         attempted = True
                         in_act = True
@@ -505,6 +587,8 @@ class SwitchSession:
         finally:
             self._busy = False
         end = time.monotonic()
+        if screen:
+            result = {**result, "sourceCaptures": sheet_reads}
         if arrival and arrived is not None:
             result = {**result, "arrivalMs": (arrived - start) * 1000,
                       "afterArrivalMs": (end - arrived) * 1000}

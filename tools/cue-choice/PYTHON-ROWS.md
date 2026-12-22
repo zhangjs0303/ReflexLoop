@@ -2,6 +2,8 @@
 
 [English](#english) · [完整示例](row_practice.py) · [开关接口](PYTHON-SWITCH.md) · [规则如何筛选](ROWS.md)
 
+[来源表只有截图时 / Use a Canvas screenshot](PYTHON-SCREEN-ROWS.md)
+
 任务是为最早到期的服务开启预览。今天排在第一行的是 API，下一次可能是 VPN。换到通知面板，所有标签和位置都变了。一条经验负责从当前表格中选择名称，另一条经验负责根据当前画面决定要不要点、在哪里点。两条经验独立审核。
 
 ## 亲自跑十步

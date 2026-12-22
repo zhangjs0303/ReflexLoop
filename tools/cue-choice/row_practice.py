@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 from playwright.async_api import async_playwright
-from reflexloop_switch import RowSource, SwitchSession
+from reflexloop_switch import RowSource, ScreenSource, SwitchSession
 
 FIRST = "Enable the preview with the earliest scheduled date"
 LAST = "Enable the preview with the latest scheduled date"
@@ -32,7 +32,7 @@ class Preview:
         self.page = page
         self.view = view
         self.visit = 1
-        self.task = None
+        self.task = self.observed = None
         self.choices = self.approvals = self.reads = 0
         self.approved = None
 
@@ -56,14 +56,15 @@ class Preview:
 
     async def choose(self, task):
         self.choices += 1
-        ordered = sorted(task["rows"], key=lambda r: r["values"]["date"])
+        ordered = sorted(task["rows"], key=lambda r: next(iter(r["values"].values())))
         return ordered[0 if task["instruction"] == FIRST else -1]["text"]
 
     async def approve(self, task, goal):
         # Authorization checks availability, not the answer to the date task.
         self.approvals += 1
         self.approved = goal["text"]
-        return task == self.task and goal["on"] and any(
+        self.observed = task["rows"]
+        return all(task[k] == self.task[k] for k in ("instruction", "revision", "on")) and goal["on"] and any(
             row["available"] and row["text"] == goal["text"] for row in (await self.read())["rows"])
 
     async def read_state(self, _png, text):
@@ -95,18 +96,26 @@ class Preview:
         await self.page.mouse.click(*point)
         return await self.capture()
 
-    def session(self, pixels):
+    def session(self, pixels, sheet=None, reuse_cells=True):
+        callbacks = dict(snapshot=lambda: self.task, choose=self.choose, approve=self.approve)
+        if sheet is None:
+            source = RowSource(**callbacks)
+        else:
+            async def capture_sheet():
+                return await sheet.screenshot(type="png", scale="css", caret="initial")
+            source = ScreenSource(**callbacks, capture=capture_sheet, columns=["Service", "Date"],
+                                  mac_ocr="en-US", reuse_cells=reuse_cells, parallel_views=True)
         return SwitchSession(authority=lambda: "isolated-offline-preview", visit=lambda: self.visit,
                              capture=self.capture, act=self.act, permit=self.permit,
                              exclusive_reversible=True, learn_from_peers=True, edge_tolerance=True,
                              read_state=self.read_state, pixel_labels=pixels,
                              mac_ocr="en-US" if pixels else None,
                              recognize=None if pixels else self.recognize,
-                             row_source=RowSource(snapshot=lambda: self.task, choose=self.choose,
-                                                  approve=self.approve))
+                             row_source=source)
 
 
-async def practice(pixels=False, log=None):
+async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True):
+    pixels = pixels or screen
     fixture = Path(__file__).with_name("settings-view.cjs")
     assets = json.loads(subprocess.check_output(["node", str(fixture)]))
     reports = []
@@ -119,7 +128,14 @@ async def practice(pixels=False, log=None):
             await page.set_content(assets["markup"])
             view = await page.evaluate_handle(assets["mount"], assets["defaults"])
             owner = Preview(page, view)
-            async with owner.session(pixels) as session:
+            sheet = None
+            if screen:
+                canvas = json.loads(subprocess.check_output(["node", str(fixture.with_name("row-sheet.cjs"))]))
+                sheet = await browser.new_page(offline=True, service_workers="block",
+                                               viewport={"width": 840, "height": 520}, device_scale_factor=1)
+                await sheet.route("**/*", lambda r: r.abort())
+                await sheet.set_content(canvas["markup"])
+            async with owner.session(pixels, sheet, reuse_cells) as session:
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
                     if (await owner.read())["index"] != index:
                         owner.visit += 1
@@ -127,10 +143,13 @@ async def practice(pixels=False, log=None):
                     await page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}")
                     before = await owner.read()
                     names = [pair[0] for pair in assets["defaults"][index]]
-                    owner.task = dict(instruction=instruction, revision=revision, on=True,
-                                      rows=[dict(text=k, values={"date": f"2026-01-{v:02d}"})
-                                            for k, v in zip(names, days)])
-                    owner.approved = None
+                    owner.task = dict(instruction=instruction, revision=revision, on=True)
+                    cells = [[k, f"2026-01-{v:02d}"] for k, v in zip(names, days)]
+                    if screen:
+                        await sheet.evaluate(canvas["draw"], [["Service", "Date"], *cells])
+                    else:
+                        owner.task["rows"] = [dict(text=k, values={"date": v}) for k, v in cells]
+                    owner.approved = owner.observed = None
                     reads, choices, approvals = owner.reads, owner.choices, owner.approvals
                     result = await session.run_rows(reuse_choice=True, allow_local=True)
                     after = await owner.read()
@@ -138,14 +157,15 @@ async def practice(pixels=False, log=None):
                     # Score only after the controller returns, including untouched controls.
                     target = days.index((min if instruction == FIRST else max)(days))
                     changed = not before["rows"][target]["on"]
-                    passed = (result["status"] == ("changed" if changed else "already")
+                    decoded = [[r["text"], *r["values"].values()] for r in (owner.observed or [])]
+                    passed = (decoded == cells and result["status"] == ("changed" if changed else "already")
                               and owner.approved == names[target] and owner.approvals == approvals+1
                               and len(events) == int(changed)
                               and all(e["trusted"] and e["text"] == names[target] for e in events)
                               and all(r["on"] == (i == target or before["rows"][i]["on"])
                                       for i, r in enumerate(after["rows"])))
                     record = dict(step=revision, panel="ABC"[index], days=days, instruction=instruction,
-                                  label=owner.approved, events=events, passed=passed, result=result,
+                                  label=owner.approved, observed=decoded, events=events, passed=passed, result=result,
                                   teacherChoices=owner.choices-choices, stateReads=owner.reads-reads)
                     reports.append(record)
                     if log:
@@ -159,8 +179,12 @@ async def practice(pixels=False, log=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pixels", action="store_true", help="Apple Vision label reader on macOS")
+    parser.add_argument("--screen", action="store_true", help="read a separate Canvas and switch labels with Apple Vision")
+    parser.add_argument("--fresh-cells", action="store_true", help="always OCR the Canvas in --screen mode")
     parser.add_argument("--trace", action="store_true", help="JSON lines")
     args = parser.parse_args()
+    if args.fresh_cells and not args.screen:
+        parser.error("--fresh-cells requires --screen")
 
     def show(item):
         if args.trace:
@@ -168,11 +192,19 @@ if __name__ == "__main__":
         else:
             result = item["result"]
             choice = result.get("choice", {})
+            extra = ""
+            if args.screen:
+                sheet = result.get("sheet", {})
+                matches = f'{sheet.get("hits", "-")}/{sheet.get("cells", "-")}'
+                calls = result.get("macOCR", {}).get("completed", "-")
+                scan = {True: "yes", False: "no", None: "-"}.get(sheet.get("ocr"))
+                extra = f'      {matches:>5} {scan:>6} {calls:>6} {result.get("sourceCaptures", "-"):>6}'
             print(f'{item["step"]:2} {item["panel"]} {item["label"] or "-":<5} '
                   f'{choice.get("source","-"):6} {result.get("route","-"):6} '
-                  f'{result["status"]:8} {choice.get("stage","-"):10} {len(item["events"])}')
+                  f'{result["status"]:8} {choice.get("stage","-"):10} {len(item["events"])}{extra}')
 
     if not args.trace:
         print("Offline Chromium | scripted choice and state teachers")
-        print(" # UI label choice switch effect   rule       clicks")
-    asyncio.run(practice(args.pixels, show))
+        print(" # UI label choice switch effect   rule       clicks" +
+              ("  hits srcOCR dstOCR srcPNG" if args.screen else ""))
+    asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells))

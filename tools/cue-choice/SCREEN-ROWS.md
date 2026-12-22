@@ -2,6 +2,8 @@
 
 [English](#english) · [选择器 / Selector](ROWS.md) · [接入开关 / Switch pilot](MUSCLE.md)
 
+[Python 双屏十步操作 / Python integration](PYTHON-SCREEN-ROWS.md)
+
 ## 先看八次离线操作
 
 在仓库根目录完成 [Playwright 与 Chromium 安装](MUSCLE.md#先自己试)。macOS 上还需要 Swift 和 Apple Vision。两张页面都在后台的隔离浏览器里，系统鼠标保持原位。

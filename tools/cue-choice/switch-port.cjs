@@ -90,7 +90,7 @@ async function main(resources){
     }catch{failPipe();}
     finally{reading=false;}
   }
-  const planning=kind=>['goal','rowChoose','rowApprove'].includes(kind);
+  const planning=kind=>['goal','rowChoose','rowApprove','sheetCapture','sheetOCR'].includes(kind);
   async function ask(kind,data){
     need(!failed&&waiting.size<2&&(!waiting.size||[...waiting.values()].every(
       item=>planning(kind)!==planning(item.kind))));
@@ -102,6 +102,11 @@ async function main(resources){
   }
   const {value:c}=await input.next();
   const keys=['op','edgeTolerance','learnFromPeers','pixelLabels'];
+  if(Object.hasOwn(c,'sheet')){
+    need(shape(c.sheet,['columns','macOCR','reuseCells','parallelViews'])&&[null,'en-US','auto'].includes(c.sheet.macOCR));
+    need(!c.sheet.parallelViews||c.macOCR);
+    keys.push('sheet');
+  }
   if(Object.hasOwn(c,'macOCR')){
     need(c.pixelLabels===true&&['auto','en-US'].includes(c.macOCR));
     keys.push('macOCR');
@@ -139,8 +144,26 @@ async function main(resources){
   // Python owns the authoritative, revisioned source. Its callbacks see
   // only the table and the proposed goal, never the learner's rule or route.
   let generation;
-  const rows=require('./row-habit.cjs').createRowLibrary({pilot,revision:()=>generation,
-    decide:()=>ask('rowChoose',{}),approve:(_,goal)=>ask('rowApprove',goal)});
+  const callbacks={pilot,revision:()=>generation,
+    decide:task=>ask('rowChoose',c.sheet?{rows:task.rows}:{}),
+    approve:(task,goal)=>ask('rowApprove',c.sheet?{rows:task.rows,goal}:goal)};
+  let rows;
+  if(c.sheet){
+    if(c.sheet.macOCR){
+      resources.sheet=require('./macos/ocr-worker.cjs').createMacOCRWorker(
+        c.sheet.macOCR==='en-US'?{language:'en-US'}:{});
+      process.stdin.once('end',()=>{void resources.sheet.close();});
+    }
+    rows=require('./screen-rows.cjs').createScreenRows({...callbacks,
+      columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,retainChoices:true,
+      parallelViews:c.sheet.parallelViews,
+      capture:async()=>{
+        const shot=frame(await ask('sheetCapture',{}));
+        need(shot.version===generation);
+        return shot.png;
+      },
+      recognize:resources.sheet??(png=>ask('sheetOCR',{png:png.toString('base64')}))});
+  }else rows=require('./row-habit.cjs').createRowLibrary(callbacks);
   await send({ready:true});
   while(true){
     const {value:m,done}=await input.next();
@@ -160,8 +183,12 @@ async function main(resources){
     let r;
     if(m.op==='rows'){
       need(shape(m.request,['task','reuseChoice','allowLocal','timeoutMs','dispatchWithinMs']));
-      generation=m.request.task.revision;
-      r=await rows.run(m.request);
+      const {task,...options}=m.request;
+      generation=task.revision;
+      if(c.sheet){
+        need(shape(task,['instruction','revision','on']));
+        r=await rows.run({...options,instruction:task.instruction,on:task.on});
+      }else r=await rows.run(m.request);
       generation=undefined;
     }else if(m.op==='arrival'){
       need(shape(m.request,['maxFrames','earlyLayout','allowLocal','timeoutMs','dispatchWithinMs']));
@@ -193,6 +220,6 @@ if(require.main===module){
   const resources={};
   main(resources).catch(()=>{process.exitCode=1;}).finally(async()=>{
     process.stdin.destroy();
-    await resources.ocr?.close();
+    await Promise.all([resources.ocr?.close(),resources.sheet?.close()]);
   });
 }
