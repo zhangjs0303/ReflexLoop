@@ -107,6 +107,11 @@ async function main(resources){
     need(!c.sheet.parallelViews||c.macOCR);
     keys.push('sheet');
   }
+  if(Object.hasOwn(c,'choiceMemory')){
+    need(!c.alwaysAsk&&shape(c.choiceMemory,['storage','owner'])&&
+      typeof c.choiceMemory.owner==='string'&&/^[0-9a-f]{64}$/.test(c.choiceMemory.owner));
+    keys.push('choiceMemory');
+  }
   if(Object.hasOwn(c,'alwaysAsk')){
     need(c.alwaysAsk===true&&c.sheet);
     keys.push('alwaysAsk');
@@ -121,6 +126,9 @@ async function main(resources){
   }
   need((shape(c,keys)||shape(c,[...keys,'memory']))&&
     typeof c.pixelLabels==='boolean'&&c.op==='open');
+  const choiceStore=c.choiceMemory&&require('./choice-store.cjs').checkout(c.choiceMemory.storage,
+    [c.choiceMemory.owner,c.sheet??null,!!c.deepseek,c.macOCR??null,c.pixelLabels,c.edgeTolerance,c.learnFromPeers]);
+  let clean=true,verified=0;
   let teacher;
   if(c.deepseek){
     const {createScreenTeacher}=require('./screen-teacher.cjs');
@@ -171,7 +179,7 @@ async function main(resources){
       process.stdin.once('end',()=>{void resources.sheet.close();});
     }
     rows=require('./screen-rows.cjs').createScreenRows({...callbacks,
-      columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,reuseParts:c.sheet.reuseParts,retainChoices:true,
+      columns:c.sheet.columns,reuseCells:c.sheet.reuseCells,reuseParts:c.sheet.reuseParts,retainChoices:true,choiceStore,
       parallelViews:c.sheet.parallelViews,
       capture:async()=>{
         const answer=await ask('sheetCapture',{});
@@ -185,19 +193,22 @@ async function main(resources){
         return shot.png;
       },
       recognize:resources.sheet??(png=>ask('sheetOCR',{png:png.toString('base64')}))});
-  }else rows=require('./row-habit.cjs').createRowLibrary(callbacks);
+  }else rows=require('./row-habit.cjs').createRowLibrary(callbacks,choiceStore);
   await send({ready:true});
   while(true){
     const {value:m,done}=await input.next();
     if(done||m.op==='close')break;
     if(m.op==='remember'){
-      need(shape(m,['op','visit'])&&m.visit===visit&&c.memory!==undefined);
-      const result=pilot.saveAndClose();
+      need(shape(m,['op','visit'])&&m.visit===visit&&(c.memory!==undefined||choiceStore));
+      if(choiceStore)need(clean&&verified>0);
+      const result=c.memory!==undefined?pilot.saveAndClose():{saved:true};
+      if(choiceStore)choiceStore.save();
       await send(result);
       return;
     }
     need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival','rows','sheetArrival'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
     need(!m.reserved||(m.visit>visit&&['set','planned','rows'].includes(m.op)&&(m.request.allowLocal===true||c.alwaysAsk)));
+    if(choiceStore)need(['rows','sheetArrival'].includes(m.op));
     if(c.alwaysAsk)need(['rows','sheetArrival'].includes(m.op)&&
       m.request.reuseChoice===false&&m.request.allowLocal===false);
     if(teacher){
@@ -269,6 +280,10 @@ async function main(resources){
     }
     if(teacher)info.harness=teacher.trace();
     const retire=failed||waiting.size>0||r.pendingHost||r.status==='inspect';
+    if(choiceStore){
+      if(!retire&&r.choice?.accepted&&r.choice.retained)verified++;
+      else clean=false;
+    }
     await send({result:info,proposed:dispatched,retire});
     if(retire)return;
   }

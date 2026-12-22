@@ -1,6 +1,6 @@
 # 该选谁，怎样操作 / Choosing a row and operating its switch
 
-[English](#english) · [完整示例](row_practice.py) · [开关接口](PYTHON-SWITCH.md) · [规则如何筛选](ROWS.md)
+[English](#english) · [重启后复用 / Restart](CHOICE-RESTART.md) · [完整示例](row_practice.py) · [开关接口](PYTHON-SWITCH.md) · [规则如何筛选](ROWS.md)
 
 [来源表只有截图时 / Use a Canvas screenshot](PYTHON-SCREEN-ROWS.md)
 

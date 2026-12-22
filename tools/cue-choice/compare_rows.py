@@ -23,6 +23,14 @@ def inspect(rows, direct):
         result, frames = row["result"], row["frames"]
         require(row["settings"]==config and row["step"]==step and row["alwaysAsk"] is direct,
                 f"step {step} configuration or order")
+        if "restartAfter" in config:
+            require(config["restartAfter"]==5 and row["delivery"]["phase"]==("learn" if step<=5 else "resume"),
+                    f"step {step} restart phase")
+            if step==6:
+                require(result["route"]=="agent" and result["choice"]["source"]=="agent"
+                        and (direct or result["choice"]["rechecking"] is True), "missing restart review")
+        else:
+            require("phase" not in row["delivery"], f"step {step} unexpected restart")
         require(row["passed"] is True and result["status"] in ("changed","already")
                 and not result["closed"] and not result.get("pendingHost"), f"step {step} unfinished")
         # Cross-arm agreement alone misses a shared wrong choice. Rescore

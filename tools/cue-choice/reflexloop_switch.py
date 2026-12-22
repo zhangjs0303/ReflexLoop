@@ -6,6 +6,7 @@ No background mouse hook, screenshot API or online service is installed.
 import asyncio
 import base64
 import contextlib
+import hashlib
 import json
 import os
 import sys
@@ -165,6 +166,8 @@ class SwitchSession:
     run_rows and run_rows_on_arrival can use that explicit image teacher.
     always_ask=True shares layout transfer but requires teacher choices and
     state reads on every sheet request. Keep both local flags off.
+    choice_memory opts into local vote retention. Restored rules need
+    a new teacher agreement. Use a dedicated directory and domain.
     permit(request_dict) -> a grant or denial
     act(before, point, commit) -> (new_png_bytes, new_version)
     act must call commit() synchronously exactly once, after a final
@@ -173,7 +176,7 @@ class SwitchSession:
 
     def __init__(self, *, authority, visit, capture, recognize=None, mac_ocr=None, read_state=None, deepseek=None,
                  permit, act, exclusive_reversible=False, edge_tolerance=False, return_lease=None,
-                 learn_from_peers=False, pixel_labels=False, memory=None, row_source=None, node="node", always_ask=False):
+                 learn_from_peers=False, pixel_labels=False, memory=None, row_source=None, node="node", always_ask=False, choice_memory=None):
         _need(exclusive_reversible is True and type(edge_tolerance) is bool
               and type(learn_from_peers) is bool and type(pixel_labels) is bool)
         if mac_ocr is None:
@@ -215,6 +218,10 @@ class SwitchSession:
         if memory is not None:
             _need(type(memory) is dict and memory.get("retainCrops") is True)
             self._init["memory"] = memory.copy()
+        if choice_memory is not None:
+            _need(type(choice_memory) is dict and choice_memory.get("retainEvidence") is True
+                  and row_source is not None and not always_ask)
+            self._init["choiceMemory"] = {"storage": choice_memory.copy()}
         self._node = node
         self._p = self._owner = None
         self._busy = self._dead = False
@@ -239,6 +246,8 @@ class SwitchSession:
         _need(self._p is None and not self._dead)
         self._owner = self._authority()
         _need(type(self._owner) is str and bool(self._owner.strip()))
+        if "choiceMemory" in self._init:
+            self._init["choiceMemory"]["owner"] = hashlib.sha256(self._owner.encode()).hexdigest()
         env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "TEMP",
                "TMP", "SystemRoot", "LANG", "LC_ALL") if k in os.environ}
         port = Path(__file__).resolve().with_name("switch-port.cjs")
@@ -255,8 +264,9 @@ class SwitchSession:
         return self
 
     async def save_and_close(self):
-        """Explicitly retain a promoted visual template. Ordinary close never saves."""
-        _need(not self._busy and not self._dead and self._p is not None and "memory" in self._init)
+        """Save opted-in row evidence and/or indicator crops. Ordinary close never saves."""
+        _need(not self._busy and not self._dead and self._p is not None
+              and ("memory" in self._init or "choiceMemory" in self._init))
         self._busy = True
         try:
             _need(self._authority() == self._owner and self._visit() == self._last_visit)
@@ -372,6 +382,8 @@ class SwitchSession:
         _need(self._p is not None and not self._busy and not self._dead)
         _need(type(timeout_ms) is int and type(dispatch_ms) is int
               and 1 <= dispatch_ms <= timeout_ms <= 1800000)
+        if "choiceMemory" in self._init:
+            _need(choosing)
         if self._always_ask:
             _need(screen and payload["reuseChoice"] is False and payload["allowLocal"] is False)
         teacher = self._teacher

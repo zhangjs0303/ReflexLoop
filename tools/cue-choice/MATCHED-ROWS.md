@@ -1,6 +1,6 @@
 # 同屏逐步核对 / Matched two-view traces
 
-[English](#english) · [双屏操作](PYTHON-SCREEN-ROWS.md) · [教师接入](SCREEN-HARNESS.md) · [检查器](compare_rows.py)
+[English](#english) · [重启后复用 / Restart](CHOICE-RESTART.md) · [双屏操作](PYTHON-SCREEN-ROWS.md) · [教师接入](SCREEN-HARNESS.md) · [检查器](compare_rows.py)
 
 比较两个使用相同视觉定位器的决策流程。两边从空会话开始，用同一套画面和输入检查。直通模式每步让教师选一行，再读两次开关。复用模式让已核对过的本地规则承担其中一部分判断。两边都可以校准图案、识别新布局、拒绝不一致的结果。
 

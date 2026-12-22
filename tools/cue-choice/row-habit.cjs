@@ -127,7 +127,7 @@ function reduce(s,schema,e){
 }
 function createRowHabit(options){return createRecordedRowHabit(options);}
 function createRecordedRowHabit(options,journal){return makeHabit(options,journal);}
-function makeHabit({pilot,revision,decide,approve}={},journal,library){
+function makeHabit({pilot,revision,decide,approve}={},journal,library,store){
   need(typeof pilot?.runPlanned==='function'&&[revision,decide,approve].every(f=>typeof f==='function'&&!isProxy(f)),
     'invalid-row-host');
   let s=empty(),busy=false,closed=false;
@@ -135,6 +135,23 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library){
     if(library){
       // A screenshot reveals the typed schema only after OCR. Select the
       // memory here, before any decision, never from headers alone.
+      if(store){
+        store.current();
+        let events=store.entries.get(frame.identity);
+        if(!events&&store.entries.size<8){
+          events=[];store.entries.set(frame.identity,events);
+        }
+        s=library.get(frame.identity)??empty(frame.identity);
+        if(!events)return;
+        if(!library.has(frame.identity)){
+          for(const event of events)reduce(s,frame.schema,event);
+          s.recheck=s.ready;
+          library.set(frame.identity,s);
+        }
+        need(events.length<256,'choice-history-full');
+        s.log=events;
+        return;
+      }
       s=library.get(frame.identity)??empty(frame.identity);
       if(library.size<8)library.set(frame.identity,s);
       return;
@@ -149,6 +166,8 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library){
   function update(frame,event){
     reduce(s,frame?.schema,event);
     if(journal&&s.identity)journal.events.push(event);
+    if(s.log&&s.log.length<256)s.log.push(event);
+    if(!s.ready)s.recheck=false;
   }
   function ruleSummary(){
     if(s.rules.length!==1||s.frozen)return;
@@ -156,7 +175,7 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library){
     return freeze({op,...(key?{key}:{}),...(where?{where:freeze({...where})}:{})});
   }
   const counts=()=>freeze({rule:ruleSummary(),verified:s.seen,candidates:s.rules.length,shadows:s.checks,localSinceAudit:s.uses,
-    stage:closed?'closed':s.frozen?'frozen':s.ready?'ready':s.rules.length===1?'shadow':s.seen?'ambiguous':'cold'});
+    stage:closed?'closed':s.frozen?'frozen':s.recheck?'recheck':s.ready?'ready':s.rules.length===1?'shadow':s.seen?'ambiguous':'cold'});
   function close(){need(!busy,'row-busy');closed=true;library?.clear();s=empty();}
   async function run({task:raw,loadRows,reuseChoice=false,allowLocal=false,timeoutMs,dispatchWithinMs,signal}={}){
     need(!closed&&!busy,'row-unavailable');
@@ -172,7 +191,7 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library){
     // instruction. Overflow requests always start from a fresh empty state.
     if(library)s=empty();
     try{
-      let local=false;
+      let local=false,rechecking=false,confirmed=false,conflict=false;
       let selected,approved=false,source='none',veto=false;
       // Pin the caller's revision before any observation. Once changed,
       // even a brief mismatch cannot be repaired by changing it back.
@@ -196,15 +215,22 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library){
         bind(frame);
         const rule=s.ready?s.rules[0]:undefined;
         const predicted=rule&&select(rule,task.rows);
-        local=!!(reuseChoice&&predicted&&s.uses<5);
+        rechecking=!!s.recheck;
+        local=!!(reuseChoice&&predicted&&s.uses<5&&!rechecking);
         source=local?'local':'agent';
         const text=local?predicted:await decide(task,{signal});
         if(signal.aborted||current()!==version||typeof text!=='string'||!task.rows.some(r=>r.text===text))return;
+        // On restart or mandatory audit a promoted rule is a prediction.
+        // Do not send a disputed row to approval or the input adapter.
+        if(store&&!local&&predicted&&predicted!==text){conflict=veto=true;return;}
+        confirmed=!!(rechecking&&predicted===text&&!s.examples.has(frame.input));
+        store?.current();
         selected=freeze({text,on:task.on});
         // The independent host check sees no teacher route or winning rule.
         const ok=await approve(task,selected,{signal});
         if(signal.aborted||current()!==version)return;
         if(ok!==true){veto=true;return;}
+        store?.current();
         approved=true;
         return selected;
       };
@@ -222,8 +248,10 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library){
         update(frame,'local');
       }else if(!s.frozen){
         update(frame,evidence(frame,selected.text));
+        if(confirmed)s.recheck=false;
       }
       return freeze({...result,choice:freeze({source,veto,accepted,...counts(),
+        ...(store?{rechecking,conflict}:{}),
         ...(library?{retained:library.has(s.identity)}:{})})});
     }catch(e){update(frame,'reset');throw e;}
     finally{busy=false;}
@@ -237,5 +265,5 @@ function describeRowSchema(task){
 }
 // One owner session, several exact instructions. Never evict a veto or
 // pending audit to make room. An overflow request receives no local rule.
-function createRowLibrary(options){return makeHabit(options,undefined,new Map());}
+function createRowLibrary(options,store){return makeHabit(options,undefined,new Map(),store);}
 module.exports={createRowHabit,createRecordedRowHabit,describeRowSchema,createRowLibrary};

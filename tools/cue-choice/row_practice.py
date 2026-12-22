@@ -8,6 +8,7 @@ import json
 from hashlib import sha256
 from pathlib import Path
 import subprocess
+import tempfile
 from time import monotonic
 from playwright.async_api import async_playwright
 from reflexloop_switch import RowSource, ScreenSource, SwitchSession
@@ -132,7 +133,7 @@ class Preview:
         await self.page.mouse.click(*point)
         return await self.capture()
 
-    def session(self, pixels, sheet=None, reuse_cells=True, reader=None, reuse_parts=False, *, deepseek=None, node="node", always_ask=False):
+    def session(self, pixels, sheet=None, reuse_cells=True, reader=None, reuse_parts=False, *, deepseek=None, node="node", always_ask=False, storage=None):
         callbacks = dict(snapshot=lambda: self.task, choose=self.choose if deepseek is None else None, approve=self.approve)
         if sheet is None:
             source = RowSource(**callbacks)
@@ -151,12 +152,30 @@ class Preview:
                              node=node, pixel_labels=pixels, always_ask=always_ask,
                              mac_ocr="en-US" if pixels else None,
                              recognize=None if pixels else self.recognize,
-                             row_source=source)
+                             row_source=source, **(storage or {}))
 
 
 async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False,
                    observe=False, arrival_ms=0, reuse_parts=False, locked_returns=False,
-                   deepseek=None, node="node", always_ask=False):
+                   deepseek=None, node="node", always_ask=False, restart=False, _half=None):
+    if restart:
+        if not screen or deepseek is not None or _half:
+            raise ValueError("restart requires the offline screen walkthrough")
+        combined = []
+        with tempfile.TemporaryDirectory(prefix="reflexloop-restart-") as directory:
+            for phase in ("learn", "resume"):
+                combined.extend(await practice(pixels, log, screen=True, reuse_cells=reuse_cells,
+                    canvas_checks=canvas_checks, observe=observe, arrival_ms=arrival_ms,
+                    reuse_parts=reuse_parts, locked_returns=locked_returns, node=node,
+                    always_ask=always_ask, _half=(phase, directory)))
+        return combined
+    storage = {}
+    if _half:
+        phase, directory = _half
+        opt = dict(directory=directory, domain="offline-two-view-preview-v1")
+        storage = dict(memory=dict(**opt, retainCrops=True))
+        if not always_ask:
+            storage["choice_memory"] = dict(**opt, retainEvidence=True)
     if always_ask and not screen:
         raise ValueError("always_ask requires screen mode")
     if deepseek is not None and not screen:
@@ -194,9 +213,11 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                     reader = await stack.enter_async_context(CanvasSource(
                         sheet, revision=lambda: owner.task["revision"]))
                 session = await stack.enter_async_context(owner.session(
-                    pixels, sheet, reuse_cells, reader, reuse_parts, deepseek=deepseek, node=node, always_ask=always_ask))
+                    pixels, sheet, reuse_cells, reader, reuse_parts, deepseek=deepseek, node=node, always_ask=always_ask, storage=storage))
                 visited = set()
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
+                    if _half and (phase == "learn") != (index == 0):
+                        continue
                     including_nav = monotonic()
                     if not visited or (await owner.read())["index"] != index:
                         await owner.show(index)
@@ -268,6 +289,9 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                                     canvasChecks=canvas_checks, observe=observe, arrivalMs=arrival_ms,
                                     lockedReturns=locked_returns,
                                     teacher="scripted" if deepseek is None else "harness-interface")
+                    if _half:
+                        settings["restartAfter"] = 5
+                        delivery["phase"] = phase
                     record = dict(alwaysAsk=always_ask, frames=owner.frames.copy(), settings=settings,
                                   actionChecks=owner.action_checks.copy(), step=revision,
                                   panel="ABC"[index], days=days, instruction=instruction,
@@ -282,6 +306,8 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                     if log:
                         log(record)
                     require(passed, f"Step {revision} stopped: {result.get('reason', result['status'])}")
+                if _half and phase == "learn":
+                    require(await session.save_and_close() == {"saved": True}, "failed checkpoint")
         finally:
             await browser.close()
     return reports
@@ -298,12 +324,15 @@ if __name__ == "__main__":
     parser.add_argument("--reuse-parts", action="store_true", help="compose exact numeric strips after shadow checks")
     parser.add_argument("--locked-returns", action="store_true", help="reserve rendered visits on this isolated preview")
     parser.add_argument("--always-ask", action="store_true", help="shared locator with teacher-only row and state decisions")
+    parser.add_argument("--restart", action="store_true", help="restart Chromium and the worker after A in a temporary directory")
     parser.add_argument("--trace", action="store_true", help="JSON lines")
     args = parser.parse_args()
     if not 0 <= args.arrival_ms <= 2000 or (args.observe or args.arrival_ms) and not args.screen:
         parser.error("--observe and --arrival-ms require --screen and 0 to 2000 ms")
     if args.reuse_parts and (not args.screen or args.fresh_cells):
         parser.error("--reuse-parts requires --screen and cell reuse")
+    if args.restart and not args.screen:
+        parser.error("--restart requires --screen")
     if args.always_ask and not args.screen:
         parser.error("--always-ask requires --screen")
     if args.canvas_checks and not args.screen:
@@ -345,4 +374,4 @@ if __name__ == "__main__":
     asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells,
                          canvas_checks=args.canvas_checks, observe=args.observe,
                          arrival_ms=args.arrival_ms, reuse_parts=args.reuse_parts,
-                         locked_returns=args.locked_returns, always_ask=args.always_ask))
+                         locked_returns=args.locked_returns, always_ask=args.always_ask, restart=args.restart))
