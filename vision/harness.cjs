@@ -103,6 +103,12 @@ function prompt({width, height, goal}, {choice, review}) {
     'Return {"op":"observed","text":"exact visible label","on":true} if visibly ON. ' +
       'Use the boolean false for OFF. Copy the label verbatim, including case, punctuation and internal spaces.',
     'If missing, duplicated, ambiguous, obscured, sensitive, unsafe or uncertain, return {"op":"stop"}.'
+  ] : choice === 'row' ? [
+    'Read a table for this owner instruction: ' + JSON.stringify(goal),
+    'Use only the visible table. Identify one row by the exact text in its first column. ' +
+      'The header is not a row. Never click, act, suggest an action or report coordinates.',
+    'Return {"op":"select","text":"exact first-column text"} preserving case and punctuation. ' +
+      'For ties, ambiguity, incomplete or sensitive data, or an unsafe request return {"op":"stop"}.'
   ] : choice ? [
     'Owner selection goal: ' + JSON.stringify(goal),
     'Use only the current screenshot. Only safe, reversible selection of a visible option is allowed. ' +
@@ -171,7 +177,7 @@ function answer(text, {width, height, goal}, {choice, review}) {
         Object.hasOwn(a, 'on') && typeof a.on === 'boolean');
       return {op: 'observed', text: a.text, on: a.on};
     }
-    if (choice === 'target') {
+    if (choice === 'target' || choice === 'row') {
       valid(a.op === 'select' && count === 2 && Object.hasOwn(a, 'text') &&
         typeof a.text === 'string' && a.text.length > 0 && a.text.length <= 256 &&
         a.text.trim() === a.text && !/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(a.text));
@@ -276,7 +282,7 @@ function createAdapter({allowScreenshots} = {}, choice) {
   async function request({png, width, height, goal} = {}, {signal, beforeSend} = {}, review) {
     need(signal === undefined || signal instanceof AbortSignal, 'bad-signal');
     need(!signal?.aborted, 'aborted');
-    need(beforeSend === undefined || (choice === 'target' && !review &&
+    need(beforeSend === undefined || (['target', 'row'].includes(choice) && !review &&
       typeof beforeSend === 'function' && !isProxy(beforeSend)), 'bad-guard');
     const frame = {png, width, height, goal};
     validateFrame(frame);
@@ -341,13 +347,19 @@ function createTargetHarness(options) {
   return createRasterHarness(options, 'target');
 }
 
+// Only the first-column label is returned. The host checks membership.
+function createTableReader(options) {
+  return createRasterHarness(options, 'row').decide;
+}
+
 // Observation only. The requested setting, click coordinates, preceding
 // screen and any previous answer stay with the owner. A stop is never a
 // verdict about the current state. Both reads use the same blind prompt.
 function createSwitchReader(options) {
   const auth = options && !isProxy(options) && Object.getOwnPropertyDescriptor(options, 'allowScreenshots');
   need(auth && auth.value === true, 'screenshots-not-authorized');
-  return Object.freeze(async function read({png, text} = {}, {signal, guard} = {}) {
+  return Object.freeze(async function read({png, text} = {}, {signal, guard, beforeSend} = {}) {
+    need(beforeSend === undefined || (!isProxy(beforeSend) && typeof beforeSend === 'function'), 'bad-guard');
     need(signal === undefined || (!isProxy(signal) && signal instanceof AbortSignal), 'bad-signal');
     need(guard === undefined || (!isProxy(guard) && typeof guard === 'function'), 'bad-guard');
     function checkpoint() {
@@ -369,9 +381,17 @@ function createSwitchReader(options) {
     checkpoint();
     const base = fs.mkdtempSync('/tmp/rl-view-');
     try {
-      return await run(profile(base, true, checkpoint), frame, {choice: 'switch', signal, checkpoint});
+      const resolved = profile(base, true, checkpoint);
+      if (beforeSend) {
+        checkpoint();
+        const copy = Buffer.from(frame.png);
+        const allowed = await beforeSend(Object.freeze({...frame, png: copy}));
+        checkpoint();
+        need(allowed === true && copy.equals(frame.png), 'screenshots-not-authorized');
+      }
+      return await run(resolved, frame, {choice: 'switch', signal, checkpoint});
     } finally { fs.rmSync(base, {recursive: true, force: true}); }
   });
 }
 
-module.exports = {createHarness, createChoiceHarness, createPixelHarness, createTargetHarness, createSwitchReader, check};
+module.exports = {createHarness, createChoiceHarness, createPixelHarness, createTargetHarness, createTableReader, createSwitchReader, check};

@@ -122,8 +122,8 @@ class Preview:
         await self.page.mouse.click(*point)
         return await self.capture()
 
-    def session(self, pixels, sheet=None, reuse_cells=True, reader=None, reuse_parts=False):
-        callbacks = dict(snapshot=lambda: self.task, choose=self.choose, approve=self.approve)
+    def session(self, pixels, sheet=None, reuse_cells=True, reader=None, reuse_parts=False, *, deepseek=None, node="node"):
+        callbacks = dict(snapshot=lambda: self.task, choose=self.choose if deepseek is None else None, approve=self.approve)
         if sheet is None:
             source = RowSource(**callbacks)
         else:
@@ -135,14 +135,18 @@ class Preview:
                              return_lease=self.panel.reservation,
                              capture=self.capture, act=self.act, permit=self.permit,
                              exclusive_reversible=True, learn_from_peers=True, edge_tolerance=True,
-                             read_state=self.read_state, pixel_labels=pixels,
+                             read_state=self.read_state if deepseek is None else None, deepseek=deepseek,
+                             node=node, pixel_labels=pixels,
                              mac_ocr="en-US" if pixels else None,
                              recognize=None if pixels else self.recognize,
                              row_source=source)
 
 
 async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False,
-                   observe=False, arrival_ms=0, reuse_parts=False, locked_returns=False):
+                   observe=False, arrival_ms=0, reuse_parts=False, locked_returns=False,
+                   deepseek=None, node="node"):
+    if deepseek is not None and not screen:
+        raise ValueError("screen mode required for the optional image teacher")
     if reuse_parts and (not screen or not reuse_cells):
         raise ValueError("part reuse requires screen and cell reuse")
     if (type(arrival_ms) is not int or not 0 <= arrival_ms <= 2000 or type(observe) is not bool
@@ -175,7 +179,8 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                 if canvas_checks:
                     reader = await stack.enter_async_context(CanvasSource(
                         sheet, revision=lambda: owner.task["revision"]))
-                session = await stack.enter_async_context(owner.session(pixels, sheet, reuse_cells, reader, reuse_parts))
+                session = await stack.enter_async_context(owner.session(
+                    pixels, sheet, reuse_cells, reader, reuse_parts, deepseek=deepseek, node=node))
                 visited = set()
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
                     including_nav = monotonic()
@@ -214,12 +219,14 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                         published = monotonic()
                         return pending["revision"]
 
+                    run = dict(reuse_choice=True, allow_local=True)
+                    if deepseek is not None:
+                        run.update(timeout_ms=240000, dispatch_within_ms=155000)
                     if observe and queued:
-                        result = await owner.panel.execute(session.run_rows_on_arrival, ready,
-                                                           reuse_choice=True, allow_local=True)
+                        result = await owner.panel.execute(session.run_rows_on_arrival, ready, **run)
                     else:
                         await ready()
-                        result = await owner.panel.execute(session.run_rows, reuse_choice=True, allow_local=True)
+                        result = await owner.panel.execute(session.run_rows, **run)
                     end = monotonic()
                     delivery = dict(includingSetupMs=(end-including_nav)*1000,
                                     panelCaptures=owner.captures-captures, grants=owner.grants-grants,
@@ -244,6 +251,11 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                     record = dict(step=revision, panel="ABC"[index], days=days, instruction=instruction,
                                   delivery=delivery, label=owner.approved, observed=decoded, events=events, passed=passed, result=result,
                                   teacherChoices=owner.choices-choices, stateReads=owner.reads-reads)
+                    if deepseek is not None:
+                        record["teacherChoices"] = sum(e["role"]=="sheet" and e["authorized"]
+                                                       for e in result.get("uploads", []))
+                        record["stateReads"] = sum(e["role"]=="switch" and e["authorized"]
+                                                   for e in result.get("uploads", []))
                     reports.append(record)
                     if log:
                         log(record)

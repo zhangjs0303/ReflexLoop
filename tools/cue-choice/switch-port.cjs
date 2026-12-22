@@ -90,7 +90,7 @@ async function main(resources){
     }catch{failPipe();}
     finally{reading=false;}
   }
-  const planning=kind=>['goal','sheetReady','rowChoose','rowApprove','sheetCapture','sheetOCR'].includes(kind);
+  const planning=kind=>['goal','sheetReady','sheetUpload','rowChoose','rowApprove','sheetCapture','sheetOCR'].includes(kind);
   async function ask(kind,data){
     need(!failed&&waiting.size<2&&(!waiting.size||[...waiting.values()].every(
       item=>planning(kind)!==planning(item.kind))));
@@ -107,12 +107,23 @@ async function main(resources){
     need(!c.sheet.parallelViews||c.macOCR);
     keys.push('sheet');
   }
+  if(Object.hasOwn(c,'deepseek')){
+    need(c.deepseek===true&&c.allowUpload===true&&c.sheet);
+    keys.push('deepseek','allowUpload');
+  }
   if(Object.hasOwn(c,'macOCR')){
     need(c.pixelLabels===true&&['auto','en-US'].includes(c.macOCR));
     keys.push('macOCR');
   }
   need((shape(c,keys)||shape(c,[...keys,'memory']))&&
     typeof c.pixelLabels==='boolean'&&c.op==='open');
+  let teacher;
+  if(c.deepseek){
+    const {createScreenTeacher}=require('./screen-teacher.cjs');
+    teacher=resources.teacher=createScreenTeacher(ask);
+    process.on('SIGTERM',teacher.cancel);
+    process.stdin.once('end',teacher.cancel);
+  }
   const host={
     context:'private-worker',sessionKey:'one-process',guardedInput:true,reversibleSurface:true,
     capture:async()=>frame(await ask('capture',{})),
@@ -139,13 +150,14 @@ async function main(resources){
   const pilot=createSwitchPilot({host,pairedMarks:true,watchVisit:()=>visit,returnLease:()=>reservation,
     edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,memory:c.memory,
     recognize,
-    readState:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
+    readState:teacher?teacher.state:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
     permit:data=>ask('permit',data)});
   // Python owns the authoritative, revisioned source. Its callbacks see
   // only the table and the proposed goal, never the learner's rule or route.
   let generation,firstFrame;
   const callbacks={pilot,revision:()=>generation,
-    decide:task=>ask('rowChoose',c.sheet?{rows:task.rows}:{}),
+    decide:teacher?(task,opts)=>teacher.choose(firstFrame,task.instruction,opts):
+      task=>ask('rowChoose',c.sheet?{rows:task.rows}:{}),
     approve:(task,goal)=>ask('rowApprove',c.sheet?{rows:task.rows,goal}:goal)};
   let rows;
   if(c.sheet){
@@ -182,6 +194,10 @@ async function main(resources){
     }
     need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival','rows','sheetArrival'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
     need(!m.reserved||(m.visit>visit&&['set','planned','rows'].includes(m.op)&&m.request.allowLocal===true));
+    if(teacher){
+      need(['rows','sheetArrival'].includes(m.op));
+      teacher.reset();
+    }
     visit=m.visit;
     const control=m.reserved?new AbortController():undefined;
     reservation=control&&{visit,signal:control.signal};
@@ -241,6 +257,7 @@ async function main(resources){
       const now=resources.ocr.stats();
       info.macOCR={completed:now.completed-prior.completed,starts:now.starts-prior.starts};
     }
+    if(teacher)info.harness=teacher.trace();
     const retire=failed||waiting.size>0||r.pendingHost||r.status==='inspect';
     await send({result:info,proposed:dispatched,retire});
     if(retire)return;
@@ -250,6 +267,7 @@ async function main(resources){
 if(require.main===module){
   const resources={};
   main(resources).catch(()=>{process.exitCode=1;}).finally(async()=>{
+    resources.teacher?.cancel();
     process.stdin.destroy();
     await Promise.all([resources.ocr?.close(),resources.sheet?.close()]);
   });
