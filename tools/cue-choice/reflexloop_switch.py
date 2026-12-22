@@ -8,6 +8,7 @@ import base64
 import contextlib
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -40,6 +41,7 @@ class SwitchSession:
     recognize(png_bytes) -> {width, height, lines}
     pixel_labels=True calls recognize on masked pixels or a cropped word.
     Coordinates must describe the supplied image. No implicit OCR fallback.
+    mac_ocr="auto" or "en-US" replaces recognize on macOS in pixel mode.
     read_state(png_bytes, text) -> {op, text, on} or {op: "stop"}
     permit(request_dict) -> a grant or denial
     act(before, point, commit) -> (new_png_bytes, new_version)
@@ -47,11 +49,16 @@ class SwitchSession:
     host-local identity check and immediately before the input event.
     """
 
-    def __init__(self, *, authority, visit, capture, recognize, read_state,
+    def __init__(self, *, authority, visit, capture, recognize=None, mac_ocr=None, read_state,
                  permit, act, exclusive_reversible=False, edge_tolerance=False,
                  learn_from_peers=False, pixel_labels=False, memory=None, node="node"):
         _need(exclusive_reversible is True and type(edge_tolerance) is bool
               and type(learn_from_peers) is bool and type(pixel_labels) is bool)
+        if mac_ocr is None:
+            _need(callable(recognize))
+        else:
+            _need(sys.platform == "darwin" and type(mac_ocr) is str
+                  and mac_ocr in ("auto", "en-US") and pixel_labels and recognize is None)
         self._authority = authority
         self._visit = visit
         self._capture = capture
@@ -61,6 +68,8 @@ class SwitchSession:
         self._act = act
         self._init = {"op": "open", "edgeTolerance": edge_tolerance,
                       "learnFromPeers": learn_from_peers, "pixelLabels": pixel_labels}
+        if mac_ocr is not None:
+            self._init["macOCR"] = mac_ocr
         if memory is not None:
             _need(type(memory) is dict and memory.get("retainCrops") is True)
             self._init["memory"] = memory.copy()
@@ -122,6 +131,10 @@ class SwitchSession:
         if self._p is not None:
             proc, self._p = self._p, None
             proc.stdin.close()
+            if "macOCR" in self._init and proc.returncode is None:
+                # Let the private worker retire its Swift process on EOF.
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(proc.wait(), 1)
             if proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     proc.kill()
@@ -144,15 +157,18 @@ class SwitchSession:
         _need(type(max_age_ms) is int and 1 <= max_age_ms <= 10000)
         return await self._request("prepare", {"maxAgeMs": max_age_ms, "timeoutMs": timeout_ms})
 
-    async def run_planned(self, decide, *, revision, allow_local=False, overlap=True,
+    async def run_planned(self, decide, *, revision, allow_local=False, overlap=True, early_layout=False,
                           timeout_ms=30000, dispatch_within_ms=None):
         """One asynchronous goal, independent of the GUI, under one dispatch deadline."""
         dispatch_ms = timeout_ms if dispatch_within_ms is None else dispatch_within_ms
         _need(callable(decide) and callable(revision) and type(overlap) is bool
               and type(allow_local) is bool)
+        _need(type(early_layout) is bool and (not early_layout or
+              ("macOCR" in self._init and overlap and allow_local)))
         epoch = revision()
         _need(type(epoch) is int and 0 <= epoch < 2**53)
         return await self._request("planned", {"epoch": epoch, "overlap": overlap,
+                                   "earlyLayout": early_layout,
                                    "allowLocal": allow_local, "timeoutMs": timeout_ms,
                                    "dispatchWithinMs": dispatch_ms}, decide, revision)
 
@@ -244,6 +260,7 @@ class SwitchSession:
                         png = base64.b64decode(data["png"], validate=True)
                         _need(45 <= len(png) <= _MAX_PNG)
                         if kind == "recognize":
+                            _need("macOCR" not in self._init)
                             answer = await self._recognize(png)
                         else:
                             _need(data["text"] == (goal if planning else payload)["text"])

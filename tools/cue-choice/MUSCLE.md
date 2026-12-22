@@ -193,6 +193,8 @@ async function handle(pilot, text, on, signal) {
 
 ## Python
 
+[macOS 自带 OCR 与十步回放 / Use Apple Vision from Python](PYTHON-SWITCH.md)
+
 Python 3.10+ 标准库通过本地标准输入输出连接 Node 子进程。保留相邻文件。可从 [可执行宿主样例](test/test_switch_bridge.py) 开始。提供自有的截图、文字框、教师、权限与输入回调。没有全局键盘鼠标钩子。
 
 ```python

@@ -36,6 +36,14 @@ function near(a,b){
 function createPanelWatch(){
   const history=createLiveHistory(),references=new Map(),approved=new Map(),departures=new Map();
   let last=null;
+  // A near copy can never become a fresh panel. Suppress speculative OCR
+  // only. The normal history, detail and exact-frame checks still run.
+  function canAdd(view){
+    return references.size<4&&![...references.values()].some(other=>near(other.rgba,view.rgba));
+  }
+  function mayPreview(png){
+    return !approved.has(stamp(png))&&canAdd(raster(png));
+  }
   function clear(){
     for(const {rgba,detail} of references.values()){rgba.fill(0);detail.fill(0);}
     last?.view.detail.fill(0);last?.view.rgba.fill(0);
@@ -122,7 +130,7 @@ function createPanelWatch(){
       if(atMs-previous>250){first=atMs;held=0;}
       previous=atMs;held++;samples++;
       result=history.observe({atMs,...view});
-      if(samples===1&&!known&&!resume&&last&&visit>last.visit&&result.status==='moving')onNovel?.(use);
+      if(samples===1&&!known&&!resume&&last&&visit>last.visit&&result.status==='moving'&&onNovel&&canAdd(view))onNovel(use);
       if(result.status==='stable'||result.status==='uncertain')break;
     }
     const {id,alert}=result;
@@ -136,7 +144,7 @@ function createPanelWatch(){
     if(last&&last.visit===visit)need(last.id===id,'watch-unexpected-panel');
     if(!references.has(id)){
       need(references.size<4,'watch-panel-limit');
-      for(const other of references.values())need(!near(other.rgba,view.rgba),'watch-near-duplicate');
+      need(canAdd(view),'watch-near-duplicate');
       references.set(id,view);
     }else{
       // Even a one-bit difference invisible to both Watch resolutions
@@ -156,6 +164,6 @@ function createPanelWatch(){
     last?.view.detail.fill(0);last?.view.rgba.fill(0);
     last={visit,key:final,id,version:after.version,view:raster(after.clean),atMs:Math.floor(performance.now())};
   }
-  return Object.freeze({route,accept,clear,known:png=>approved.has(stamp(png))});
+  return Object.freeze({route,accept,clear,mayPreview,known:png=>approved.has(stamp(png))});
 }
 module.exports={createPanelWatch};

@@ -31,7 +31,7 @@ function frame(m){
   need(png.length<=MAX&&png.toString('base64')===m.png);
   return {png,version:m.version};
 }
-async function main(){
+async function main(resources){
   const input=messages();let serial=0,visit=0;
   async function send(data){
     const line=JSON.stringify(data)+'\n';need(Buffer.byteLength(line)<=LIMIT);
@@ -70,6 +70,10 @@ async function main(){
   }
   const {value:c}=await input.next();
   const keys=['op','edgeTolerance','learnFromPeers','pixelLabels'];
+  if(Object.hasOwn(c,'macOCR')){
+    need(c.pixelLabels===true&&['auto','en-US'].includes(c.macOCR));
+    keys.push('macOCR');
+  }
   need((shape(c,keys)||shape(c,[...keys,'memory']))&&
     typeof c.pixelLabels==='boolean'&&c.op==='open');
   const host={
@@ -83,7 +87,14 @@ async function main(){
       return frame(await ask('propose',{action,version:before.version}));
     }
   };
-  const scan=png=>ask('recognize',{png:png.toString('base64')});
+  // Native OCR has an independent private pipe. Only in that mode can a
+  // screenshot and a layout read overlap without racing Python callbacks.
+  if(c.macOCR){
+    resources.ocr=require('./macos/ocr-worker.cjs').createMacOCRWorker(
+      c.macOCR==='en-US'?{language:'en-US'}:{});
+    process.stdin.once('end',()=>{void resources.ocr.close();});
+  }
+  const scan=resources.ocr??(png=>ask('recognize',{png:png.toString('base64')}));
   const recognize=c.pixelLabels?require('./pixel-labels.cjs').createPixelLabels({recognize:scan}):scan;
   const pilot=createSwitchPilot({host,pairedMarks:true,watchVisit:()=>visit,
     edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,memory:c.memory,
@@ -102,22 +113,32 @@ async function main(){
     }
     need(shape(m,['op','visit','request'])&&['set','prepare','planned'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
     visit=m.visit;
+    const prior=resources.ocr?.stats();
     let r;
     if(m.op==='planned'){
       const {epoch,...request}=m.request;
       need(Number.isSafeInteger(epoch)&&epoch>=0);
+      need(!request.earlyLayout||resources.ocr&&request.allowLocal===true&&request.overlap===true);
       // The Python owner checks this epoch live on each callback and
       // synchronously at commit. No task details cross the pipe.
       r=await pilot.runPlanned({...request,decide:()=>ask('goal',{}),revision:()=>epoch});
     }else r=m.op==='prepare'?await pilot.prepare(m.request):await pilot.run(m.request);
     // Distinguish pipe authorization from an actual input attempt.
     const {dispatch,dispatched,attempted,...info}=r;
+    if(prior){
+      const now=resources.ocr.stats();
+      info.macOCR={completed:now.completed-prior.completed,starts:now.starts-prior.starts};
+    }
     const retire=failed||waiting.size>0||r.pendingHost||r.status==='inspect';
     await send({result:info,proposed:dispatched,retire});
     if(retire)return;
   }
   pilot.close();
 }
-if(require.main===module)main().then(()=>{process.stdin.destroy();},()=>{
-  process.exitCode=1;process.stdin.destroy();
-});
+if(require.main===module){
+  const resources={};
+  main(resources).catch(()=>{process.exitCode=1;}).finally(async()=>{
+    process.stdin.destroy();
+    await resources.ocr?.close();
+  });
+}

@@ -142,3 +142,30 @@ for(const invalid of ['still-open','changed','stale','rollback','visit','authori
     assert.equal(pilot.counts().reader,undefined);
   });
 }
+
+test('both speculative paths skip a near copy, without bypassing the final veto',async t=>{
+  const {s,teach,show,run,pilot}=setup(t,{build(options,s){
+    s.visit=1;
+    delete options.surfaceKey;
+    const recognize=require('../pixel-labels.cjs').createPixelLabels({recognize:options.recognize});
+    return createSwitchPilot({...options,recognize,watchVisit:()=>s.visit});
+  }});
+  await teach();
+  for(const i of [3,5,7,8]){
+    s.visit++;show(i);
+    assert.equal((await run(i)).status,'changed');
+  }
+  const {scans,grants}=s;
+  s.visit++;show(9);
+  const seen=await pilot.observeVisit({until:new AbortController().signal,readLayout:true,maxFrames:2});
+  assert.equal(seen.status,'observed');
+  assert.equal(seen.layoutMs,0);
+  const result=await pilot.runPlanned({decide:()=>({text:'GOLD',on:true}),revision:()=>1,
+    visitTicket:seen.ticket,allowLocal:true,earlyLayout:true});
+  assert.equal(result.reason,'watch-near-duplicate');
+  assert.equal(result.status,'handoff');
+  assert.equal(result.timing.speculativeMs,0);
+  assert.equal(s.scans,scans);
+  assert.equal(s.grants,grants);
+  assert.equal(result.dispatched,false);
+});

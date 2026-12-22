@@ -260,6 +260,83 @@ class TestSwitch(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(host.clicks)
                     self.assertFalse(out["dispatched"])
 
+    async def test_early_layout_requires_isolated_local_ocr(self):
+        host = Host()
+        with self.assertRaises(ValueError):
+            host.session(mac_ocr="auto", pixel_labels=True)  # two readers
+        async with host.session(pixel_labels=True) as session:
+            with self.assertRaises(ValueError):
+                await session.run_planned(lambda: None, revision=lambda: 1,
+                                          allow_local=True, early_layout=True)
+        host.recognize = None
+        for config in [dict(mac_ocr="auto"), dict(mac_ocr="xx", pixel_labels=True),
+                       dict(pixel_labels=True)]:
+            with self.assertRaises(ValueError):
+                host.session(**config)
+        self.assertEqual((host.scans, host.reads, host.clicks), (0, 0, []))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Apple Vision")
+    async def test_mac_ocr_revisits(self):
+        host = Host()
+        host.recognize = None
+        async with host.session(pixel_labels=True, mac_ocr="en-US") as session:
+            for i, entry in enumerate(data["steps"]):
+                host.show(i)
+
+                async def decide():
+                    return {k: entry[k] for k in ("text", "on")}
+
+                out = await session.run_planned(decide, revision=lambda: i, allow_local=True,
+                                                early_layout=True)
+                self.assertEqual((out["status"], out.get("route")), (entry["status"], entry["route"]), out)
+                self.assertEqual(out["dispatched"], bool(entry["click"]))
+                self.assertEqual(host.png, images[entry["after"]])
+                self.assertEqual(out["macOCR"]["starts"], int(i == 0))
+                if i in (0, 3, 5):
+                    self.assertGreaterEqual(out["macOCR"]["completed"], 1)
+                else:
+                    self.assertEqual(out["macOCR"]["completed"], 0)
+                self.assertEqual(out["timing"]["layoutOverlapMs"] > 0, i in (3, 5))
+                if i in (7, 8):
+                    self.assertEqual(out["watch"]["mode"], "revisit")
+                    self.assertGreaterEqual(out["watch"]["samples"], 4)
+                    self.assertGreaterEqual(out["watch"]["spanMs"], 300)
+            self.assertEqual(out["reason"], "watch-near-duplicate")
+            self.assertEqual((host.scans, host.reads, len(host.clicks)), (0, 6, 8))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Apple Vision")
+    async def test_mac_ocr_stale_visit_during_preview(self):
+        host = Host()
+        host.recognize = None
+        capture = host.capture
+        samples = 0
+
+        async def sample():
+            nonlocal samples
+            if host.panel == 1:
+                samples += 1
+                if samples == 2:
+                    host.visit += 1
+            return await capture()
+
+        host.capture = sample
+        async with host.session(pixel_labels=True, mac_ocr="en-US") as session:
+            for i, entry in enumerate(data["steps"][:3]):
+                host.show(i)
+                r = await session.set(entry["text"], entry["on"], allow_local=True)
+                self.assertEqual(r["status"], "changed", r)
+            host.show(3)
+
+            async def goal():
+                return {"text": "MUTE", "on": True}
+
+            for opts in [dict(overlap=False, allow_local=True), dict(allow_local=False)]:
+                with self.assertRaises(ValueError):
+                    await session.run_planned(goal, revision=lambda: 0, early_layout=True, **opts)
+            r = await session.run_planned(goal, revision=lambda: 0, early_layout=True, allow_local=True)
+            self.assertEqual((r["status"], r["closed"], r["dispatched"]), ("handoff", True, False))
+            self.assertEqual((samples, len(host.clicks), host.reads), (2, 3, 6))
+
     async def test_invalid_mode(self):
         with self.assertRaises(ValueError):
             Host().session(pixel_labels="false")

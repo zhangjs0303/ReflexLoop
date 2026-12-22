@@ -179,7 +179,7 @@ function createSwitchPilot(options){
             captureMs+=performance.now()-start;count++;
             // Start only after two matching samples and only with a local
             // pixel reader. No target, grant or destination ID is available.
-            if(count===2&&times.length===2&&readLayout&&active&&!until.aborted&&!panels.known(sample.clean)){
+            if(count===2&&times.length===2&&readLayout&&active&&!until.aborted&&panels.mayPreview(sample.clean)){
               const from=performance.now();
               try{
                 bind=await job.io(()=>model.preview(sample.clean,{guard:check,signal:job.signal,recognize}));
@@ -348,7 +348,7 @@ function createSwitchPilot(options){
             };
             try{
               receipt=await panels.route({before,acquired,visit,locked:!!lease,guard,signal:job.signal,resume:suspended,
-                lead,onNovel:launch,waited:ms=>{waitMs+=ms;},
+                lead,onNovel:plan?.earlyLayout&&active&&allowLocal?launch:undefined,waited:ms=>{waitMs+=ms;},
                 read:async()=>{const frame=await capture();guard();same(frame,before);},
                 diagnose:info=>{watch=Object.freeze(info);}});
               guard();
