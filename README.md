@@ -38,6 +38,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 [Python 跨进程练习 / Restart Python between requests](tools/cue-choice/PYTHON-DRAFT.md#python-进程重启后接着练) · `python3 tools/cue-choice/draft_practice.py --restart`
 
+[自动识别跨页入口和摘要 / Discover links and receipts](tools/cue-choice/DISCOVER-PAGES.md) · `python3 tools/cue-choice/journey_agent.py --opaque --discover`
+
 [跨页处理与摘要核验 / Learn a routine across pages](tools/cue-choice/DRAFT-JOURNEY.md) · `python3 tools/cue-choice/journey_agent.py`
 
 [多步草稿操作 / Learn step order and row choices](tools/cue-choice/DRAFT-ROUTINE.md) · `python3 tools/cue-choice/routine_agent.py --stepwise`

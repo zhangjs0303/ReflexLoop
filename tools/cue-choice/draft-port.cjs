@@ -46,6 +46,11 @@ async function main(){
   need(init.deepseek===undefined||(init.deepseek===true&&init.visual&&init.allowUpload===true));
   need(init.watchAgent===undefined||init.watchAgent===true&&!init.visual&&!init.deepseek);
   let segments;
+  const inferred=init.discoverPages===true;
+  if(inferred){
+    need(init.recordSegments===undefined&&!init.storage&&typeof init.recordRoute==='string');
+    segments=new Map();
+  }
   if(init.recordSegments!==undefined){
     need(typeof init.recordRoute==='string'&&Array.isArray(init.recordSegments)&&!init.storage&&
       init.recordSegments.length>=2&&init.recordSegments.length<=8);
@@ -132,6 +137,14 @@ async function main(){
       // marker rather than a prior choice that might have taken effect.
       memory=init.storage?openDraftMemory(init.storage):temporary;
       needAvailable(memory);
+      if(inferred){
+        need(typeof m.segment==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(m.segment));
+        if(!segments.has(m.caption)){
+          need(segments.size<8&&![...segments.values()].includes(m.segment));
+          segments.set(m.caption,m.segment);
+        }
+        need(segments.get(m.caption)===m.segment);
+      }else need(m.segment===undefined);
       if(segments)need(segments.has(m.caption));
       const recordRoute=segments?init.recordRoute+'/'+segments.get(m.caption):init.recordRoute;
       const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,

@@ -105,6 +105,7 @@ class DraftSession:
                                        and record_route.count("{id}") == 1))
         self._route = record_route
         self._segments = None
+        self._infer_pages = False
         _check(radio_group is None or _text(radio_group))
         _check(type(relative_choice) is bool and (not relative_choice or radio_group is not None))
         self._relative = relative_choice
@@ -172,7 +173,9 @@ class DraftSession:
             init = {"op": "open", "scope": self._scope, "visual": self._visual}
             if self._route is not None:
                 init["recordRoute"] = self._route
-                if self._segments is not None:
+                if self._infer_pages:
+                    init["discoverPages"] = True
+                elif self._segments is not None:
                     init["recordSegments"] = list(self._segments.items())
             if self._radio is not None:
                 init["radioGroup"] = self._radio
@@ -317,6 +320,7 @@ class DraftSession:
                 raise asyncio.TimeoutError
             await self._send({"op": "visit", "instruction": instruction, "caption": title,
                               **({"recordId": record_id} if expected else {}),
+                              **({"segment": self._segments[title]} if self._infer_pages else {}),
                               "available": self._deepseek is not None and self._deepseek.remaining > 0,
                               "on": on, "reuseChoice": reuse_choice, "dispatchWithinMs": remaining})
             while True:

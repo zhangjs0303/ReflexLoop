@@ -28,7 +28,7 @@ class DraftRoutine:
 
     def __init__(self, *, goal, steps, plan=None, next_step=None, permit_step, verify_complete,
                  exact_url=None, record_route=None, pages=None, review_link=None,
-                 permit_navigation=None, **session):
+                 permit_navigation=None, discover_pages=False, **session):
         _check(_text(goal) and type(steps) is dict and 2 <= len(steps) <= 8)
         _check(all(_text(k) and type(v) is tuple and len(v) == 2
                    and _text(v[0]) and type(v[1]) is bool for k, v in steps.items()))
@@ -40,12 +40,19 @@ class DraftRoutine:
         _check(exact_url is None or _text(exact_url))
         _check(session.get("radio_group") is None and session.get("storage") is None)
         self._session = DraftSession(record_route=record_route, **session)
-        self._pages = None
-        if pages is not None:
-            _check(record_route is not None and type(pages) is dict and pages.keys() == steps.keys()
-                   and _text(review_link) and review_link not in steps and callable(permit_navigation))
+        self._pages, self._discovered = None, None
+        _check(type(discover_pages) is bool)
+        self._session._infer_pages = discover_pages
+        if pages is not None or discover_pages:
+            _check(record_route is not None and callable(permit_navigation))
             _check(re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9_-]+)+/\{id\}(?:/[a-zA-Z0-9_-]+)*",
                                 record_route))
+        if discover_pages:
+            _check(pages is None and review_link is None and all(spec[1] for spec in steps.values()))
+            self._pages = MappingProxyType({})
+        elif pages is not None:
+            _check(type(pages) is dict and pages.keys() == steps.keys()
+                   and _text(review_link) and review_link not in steps)
             for title, spec in pages.items():
                 _check(steps[title][1] and type(spec) is tuple and len(spec) == 2
                        and _text(spec[0]) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", spec[0])
@@ -102,7 +109,12 @@ class DraftRoutine:
         handle = None
         history, done = [], []
         route, receipts, saved, base = [], {}, [], 0
-        pages = self._pages
+        infer = s._infer_pages
+        pages = {} if infer else self._pages
+        # Per-ticket proposals remain tentative until the final review succeeds.
+        bound = dict(self._discovered or {}) if infer else {}
+        review = self._review
+        confirmed_fields = set()
         schema, digests = {}, {}
         budget_at_entry = 0
         current, source, reason = None, None, None
@@ -143,7 +155,7 @@ class DraftRoutine:
             return reply
 
         async def arrive(title=None):
-            nonlocal handle, base, budget_at_entry
+            nonlocal handle, base, budget_at_entry, review
             budget_at_entry = remaining()
             titles = list(self._titles) if pages is None else ([] if title is None else [title])
             expected = href if title is None else href + "/" + pages[title][0]
@@ -151,9 +163,34 @@ class DraftRoutine:
                 raise _Stop("draft-record-mismatch")
             handle = await page.evaluate_handle(s._source, {"discover": True, "visual": s._visual})
             options = {}
-            if pages is not None:
+            if infer:
+                options["inferPages"] = dict(root=href, names=list(self._titles),
+                                              selected=[receipts.get(k) for k in self._titles])
+            elif pages is not None:
                 options["receipts"] = [[pages[k][1], receipts.get(k)] for k in self._titles]
             frame = await check("bundle", expectedHref=expected, titles=titles, **options)
+            if infer:
+                proposal = frame["bindings"]
+
+                def pin(field, value):
+                    if field in bound and bound[field] != value:
+                        raise _Stop("draft-binding-changed")
+                    bound[field] = value
+
+                if title is None:
+                    for name, slug in zip(self._titles, proposal["segments"], strict=True):
+                        if len(s._route) + len(slug) >= 512:
+                            raise _Stop("draft-record-invalid")
+                        pin(("route", name), slug)
+                        pages[name] = (slug, None)
+                    s._segments = {k: v[0] for k, v in pages.items()}
+                else:
+                    review = proposal["review"]
+                    pin(("return", None), review)
+                for name, key in zip(self._titles, proposal["keys"], strict=True):
+                    if key is not None:
+                        pin(("receipt", name), key)
+                        confirmed_fields.add(name)
             base = len(done)
             if pages is not None:
                 saved[:] = done
@@ -173,10 +210,11 @@ class DraftRoutine:
                 if not _text(selected):
                     raise _Stop("missing-selection")
                 receipts[done[-1]] = selected
-            if await consult(self._navigate, tuple(done), target, record_id) is not True:
-                raise _Stop("navigation-denied")
             dest = href if target is None else href + "/" + pages[target][0]
-            label = self._review if target is None else target
+            label = review if target is None else target
+            info = (MappingProxyType(dict(url=dest, label=label)),) if infer else ()
+            if await consult(self._navigate, tuple(done), target, record_id, *info) is not True:
+                raise _Stop("navigation-denied")
             visited = []
             moved = asyncio.Event()
 
@@ -271,6 +309,10 @@ class DraftRoutine:
             if await consult(self._verify, order, record_id) is not True:
                 raise _Stop("completion-denied")
             await check()
+            if infer:
+                if confirmed_fields != set(self._titles):
+                    raise _Stop("draft-receipt-mismatch")
+                self._discovered = bound
             self._columns = schema
             signatures = tuple(digests[k] for k in self._titles)
             # No-op checks cannot promote an untested sequence of clicks.
@@ -308,4 +350,6 @@ class DraftRoutine:
         return dict(status=status, reason=reason, stopped_at=current, completed=done, steps=history,
                     order_source=source, order_examples=len(self._samples),
                     **(dict(visited=route, witnessed=saved) if pages is not None else {}),
+                    **(dict(discovery={"destinations": len(pages), "receipts": len(confirmed_fields),
+                                       "accepted": status=="done"}) if infer else {}),
                     retired=s._closed, elapsed_ms=(time.monotonic()-start)*1000)

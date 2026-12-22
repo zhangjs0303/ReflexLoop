@@ -1,6 +1,6 @@
 # 翻到下一页，上一页的选择还在吗？ / Learn a routine across documents
 
-[English](#english) · [完整演示](journey_agent.py) · [接入接口](reflexloop_routine.py) · [测试](test/test_draft_journey.py) · [同页操作](DRAFT-ROUTINE.md) · [工单绑定](DRAFT-RECORDS.md)
+[English](#english) · [自动发现 / Discover pages](DISCOVER-PAGES.md) · [完整演示](journey_agent.py) · [接入接口](reflexloop_routine.py) · [测试](test/test_draft_journey.py) · [同页操作](DRAFT-ROUTINE.md) · [工单绑定](DRAFT-RECORDS.md)
 
 一张工单从汇总页出发，分别打开路线、承运商和包装三个页面，选好后回到汇总页。每一页是新文档。代理开始时逐步决定接下来去哪。系统保留已核验的处理顺序，各张表分别学习选行条件。每次换页后，先用新页面上的可见摘要核对之前的选择，再决定能否继续。
 

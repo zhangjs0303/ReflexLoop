@@ -219,19 +219,69 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       !document.querySelector('dialog[open],[aria-modal=true i],:popover-open'),'draft-workflow-changed');
     receiptState(receipts);
   }
-  function follow(cmd){
+  function uniqueLink(label,to){
     const code='draft-link-mismatch';
-    check(bundle?.receipts&&!active,code);
-    checkBundle();
-    const links=Array.from(document.querySelectorAll('a[href]')).filter(a=>
-      a.href===cmd.to||a.textContent.trim()===cmd.label||a.innerText.trim()===cmd.label);
-    check(links.length===1,code);
-    const a=links[0];
-    check(a instanceof HTMLAnchorElement&&a.href===cmd.to&&text(a)===cmd.label&&
+    const all=Array.from(document.querySelectorAll('a[href]'));
+    const byText=value=>all.filter(a=>a.textContent.trim()===value||a.innerText.trim()===value);
+    const byURL=value=>all.filter(a=>a.href===value);
+    const matches=label===null?byURL(to):byText(label);
+    check(matches.length===1,code);
+    const a=matches[0];
+    check(a instanceof HTMLAnchorElement,code);
+    const name=text(a);
+    check((to===null||a.href===to)&&(label===null||name===label)&&
+      byURL(a.href).length===1&&byText(name).length===1&&
       new URL(a.href).origin===location.origin&&a.href!==location.href&&
       !document.querySelector('base')&&!a.matches('[target],[download],[ping],[onclick],[role],[attributionsrc]')&&
       !a.parentElement.closest('a,button,form,dialog,[contenteditable]'),code);
     visible(a,true);
+    return a;
+  }
+  // The host names the permitted tasks. Only propose unambiguous, plain
+  // same-record links. Never infer navigation permission from these labels.
+  function discoverBindings({root,names,selected},overview){
+    const code='draft-discovery-ambiguous';
+    check(Array.isArray(names)&&names.length>=2&&names.length<=8&&
+      Array.isArray(selected)&&selected.length===names.length,code);
+    let segments=null,review=null;
+    if(overview){
+      check(location.href===root,'draft-record-mismatch');
+      segments=names.map(name=>{
+        const a=uniqueLink(name,null);
+        const slug=a.href.slice(root.length+1);
+        check(a.href===root+'/'+slug&&/^[a-zA-Z0-9_-]{1,64}$/.test(slug),'draft-link-mismatch');
+        return slug;
+      });
+    }else{
+      review=text(uniqueLink(null,root));
+      check(!names.includes(review),code);
+    }
+    const nodes=Array.from(document.querySelectorAll('output,[role="status"]'));
+    check(nodes.length===selected.filter(v=>v!==null).length,'draft-receipt-mismatch');
+    const fields=nodes.map(el=>{
+      const tag=el.tagName==='OUTPUT'?'output':'[role="status"]';
+      const name=el.getAttribute('name');
+      const key=name||el.id;
+      check(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(key),code);
+      const selector=tag+(name?'[name="'+key+'"]':'#'+key);
+      check(document.querySelectorAll(selector).length===1&&
+        (!el.id||document.querySelectorAll('#'+CSS.escape(el.id)).length===1),code);
+      return {selector,value:text(el)};
+    });
+    check(new Set(fields.map(f=>f.value)).size===fields.length,code);
+    const keys=selected.map(value=>{
+      if(value===null)return null;
+      const candidates=fields.filter(f=>f.value===value);
+      check(candidates.length!==0,'draft-receipt-mismatch');
+      check(candidates.length===1&&selected.filter(x=>x===value).length===1,code);
+      return candidates[0].selector;
+    });
+    return {segments,review,keys};
+  }
+  function follow(cmd){
+    check(bundle?.receipts&&!active,'draft-link-mismatch');
+    checkBundle();
+    const a=uniqueLink(cmd.label,cmd.to);
     check(performance.now()-bundle.at<cmd.limit,'dispatch-expired');
     HTMLElement.prototype.click.call(a);
     return {ok:true};
@@ -258,8 +308,10 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     for(const name of events)window.removeEventListener(name,bundle.gap,true);
     bundle=null;
   }
-  function openBundle({titles,expectedHref,receipts}){
+  function openBundle({titles,expectedHref,receipts,inferPages}){
+    let bindings;
     const at=performance.now();
+    if(inferPages)receipts=[];
     check(!active&&!bundle&&discover&&!radio&&Array.isArray(titles)&&
       (receipts?Array.isArray(receipts)&&titles.length<=1:titles.length>=2)&&
       titles.length<=8&&new Set(titles).size===titles.length);
@@ -269,6 +321,11 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       const nav=performance.getEntriesByType('navigation')[0];
       check(nav&&nav.name===expectedHref&&!nav.redirectCount,'draft-record-mismatch');
       checkPage(receipts);
+      if(inferPages){
+        bindings=discoverBindings(inferPages,titles.length===0);
+        receipts=bindings.keys.flatMap((key,i)=>key===null?[]:[[key,inferPages.selected[i]]]);
+        receiptState(receipts);
+      }
     }
     const tables=new Map(titles.map(title=>[title,snapshot(title)]));
     if(receipts&&titles.length)check(!tables.get(titles[0]).states.some(Boolean),'draft-not-empty');
@@ -285,7 +342,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     navigation.addEventListener('currententrychange',b.move);
     for(const name of events)window.addEventListener(name,b.gap,true);
     // No row labels, URLs or selected values in the order evidence.
-    return {ok:true,values:Array.from(tables.values(),item=>item.rows.map(row=>row.values)),
+    return {ok:true,...(bindings?{bindings}:{}),values:Array.from(tables.values(),item=>item.rows.map(row=>row.values)),
       columns:Array.from(tables.values(),item=>[item.mapping.labelColumn,item.mapping.checkColumn,
         ...Object.keys(item.rows[0].values).sort()])};
   }
@@ -422,7 +479,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       fresh(x);
       return {ok:true,clicked};
     }catch(e){
-      return {ok:false,clicked,reason:['draft-link-mismatch','draft-receipt-mismatch','draft-not-empty','draft-workflow-changed','draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
+      return {ok:false,clicked,reason:['draft-discovery-ambiguous','draft-link-mismatch','draft-receipt-mismatch','draft-not-empty','draft-workflow-changed','draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
         'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }
