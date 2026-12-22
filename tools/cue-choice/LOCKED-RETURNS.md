@@ -1,6 +1,6 @@
 # 回到已核验的面板 / Returning to a verified panel
 
-[English](#english) · [首次接入](MUSCLE.md) · [面板提前出现](VISIT.md)
+[English](#english) · [Python 独占面板 / PanelOwner](PANEL-OWNER.md) · [首次接入](MUSCLE.md) · [面板提前出现](VISIT.md)
 
 打开 B 页的 Mail，切到 C 操作，再回 B 打开 Chat。第二次回 B 时，能否保留上次的画面核验，又按这次的新目标操作？
 

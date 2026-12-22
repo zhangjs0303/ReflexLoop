@@ -1,6 +1,6 @@
 # 从表格截图选择另一屏的开关 / Read a table and operate a second view
 
-[English](#english) · [可选数字组合 / Numeric parts](SHEET-PARTS.md) · [Python 示例](row_practice.py) · [已有结构化数据时](PYTHON-ROWS.md) · [截图要求](SCREEN-ROWS.md)
+[English](#english) · [Python 独占面板 / PanelOwner](PANEL-OWNER.md) · [可选数字组合 / Numeric parts](SHEET-PARTS.md) · [Python 示例](row_practice.py) · [已有结构化数据时](PYTHON-ROWS.md) · [截图要求](SCREEN-ROWS.md)
 
 一张画布列出服务名和日期。另一页有相应的预览开关，行序或布局可以不同。Python 宿主提供指令和截图，代理从画面读取行值，选出完整名称，再在开关面板重新定位。
 

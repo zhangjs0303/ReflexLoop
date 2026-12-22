@@ -3,6 +3,7 @@ import argparse
 import asyncio
 from contextlib import AsyncExitStack
 from canvas_source import CanvasSource
+from panel_owner import PanelOwner
 import json
 from pathlib import Path
 import subprocess
@@ -31,18 +32,39 @@ def require(condition, reason):
 class Preview:
     """One offline page, no concurrent writer, no network, no system pointer."""
 
-    def __init__(self, page, view):
+    def __init__(self, page, view, *, locked_returns=False):
         self.page = page
         self.view = view
-        self.visit = 1
+        self.panel = PanelOwner(settled=self.settled, exclusive_writers=True, locked_returns=locked_returns)
+        for event in ("close", "crash", "framenavigated", "popup"):
+            page.on(event, lambda *_: self.panel.invalidate())
+        self.captures = self.grants = 0
         self.task = self.observed = None
         self.choices = self.approvals = self.reads = 0
         self.approved = None
+
+    async def settled(self):
+        # This sandbox has no timers, remote content, background writers
+        # or styles that animate. A frame barrier alone cannot ensure that.
+        return await self.page.evaluate("""async()=>{
+            await document.fonts.ready;
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())));
+            return document.fonts.status==="loaded" && !document.getAnimations().length;
+        }""")
+
+    async def show(self, index):
+        async def navigate():
+            await self.view.evaluate("(o,i)=>o.show(i)", index)
+        await self.panel.update(navigate, navigation=True)
+
+    async def notice(self, visible):
+        await self.panel.update(lambda: self.view.evaluate("(o,v)=>o.notice(v)", visible))
 
     async def read(self):
         return await self.view.evaluate("o => o.read()")
 
     async def capture(self):
+        self.captures += 1
         before = await self.read()
         png = await self.page.screenshot(type="png", scale="css", caret="initial")
         require(before == await self.read(), "unstable frame")
@@ -78,6 +100,7 @@ class Preview:
         return {"op": "observed", "text": text, "on": matches[0]["on"]}
 
     async def permit(self, grant):
+        self.grants += 1
         screen = await self.read()
         rows = screen["rows"]
         boxes = [{k: row[k] for k in ("x", "y", "width", "height", "text")} for row in rows]
@@ -108,7 +131,8 @@ class Preview:
                 return await sheet.screenshot(type="png", scale="css", caret="initial")
             source = ScreenSource(**callbacks, capture=reader.capture if reader else capture_sheet, columns=["Service", "Date"],
                                   mac_ocr="en-US", reuse_cells=reuse_cells, parallel_views=True, reuse_parts=reuse_parts)
-        return SwitchSession(authority=lambda: "isolated-offline-preview", visit=lambda: self.visit,
+        return SwitchSession(authority=lambda: "isolated-offline-preview", visit=self.panel.visit,
+                             return_lease=self.panel.reservation,
                              capture=self.capture, act=self.act, permit=self.permit,
                              exclusive_reversible=True, learn_from_peers=True, edge_tolerance=True,
                              read_state=self.read_state, pixel_labels=pixels,
@@ -118,7 +142,7 @@ class Preview:
 
 
 async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, canvas_checks=False,
-                   observe=False, arrival_ms=0, reuse_parts=False):
+                   observe=False, arrival_ms=0, reuse_parts=False, locked_returns=False):
     if reuse_parts and (not screen or not reuse_cells):
         raise ValueError("part reuse requires screen and cell reuse")
     if (type(arrival_ms) is not int or not 0 <= arrival_ms <= 2000 or type(observe) is not bool
@@ -138,7 +162,7 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
             await page.route("**/*", lambda r: r.abort())
             await page.set_content(assets["markup"])
             view = await page.evaluate_handle(assets["mount"], assets["defaults"])
-            owner = Preview(page, view)
+            owner = Preview(page, view, locked_returns=locked_returns)
             sheet = None
             if screen:
                 canvas = json.loads(subprocess.check_output(["node", str(fixture.with_name("row-sheet.cjs"))]))
@@ -154,10 +178,11 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                 session = await stack.enter_async_context(owner.session(pixels, sheet, reuse_cells, reader, reuse_parts))
                 visited = set()
                 for revision, (index, days, instruction) in enumerate(CASES, 1):
-                    if (await owner.read())["index"] != index:
-                        owner.visit += 1
-                        await view.evaluate("(o,i)=>o.show(i)", index)
-                    await page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}")
+                    including_nav = monotonic()
+                    if not visited or (await owner.read())["index"] != index:
+                        await owner.show(index)
+                    else:
+                        require(await owner.settled(), "unstable panel")
                     before = await owner.read()
                     names = [pair[0] for pair in assets["defaults"][index]]
                     owner.task = None
@@ -169,6 +194,7 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                         pending["rows"] = [dict(text=k, values={"date": v}) for k, v in cells]
                     owner.approved = owner.observed = None
                     reads, choices, approvals = owner.reads, owner.choices, owner.approvals
+                    captures, grants = owner.captures, owner.grants
                     if reader:
                         exports, rechecks = reader.exports, reader.rechecks
                     # Same scheduled handoff in both modes, only for the first
@@ -189,12 +215,15 @@ async def practice(pixels=False, log=None, *, screen=False, reuse_cells=True, ca
                         return pending["revision"]
 
                     if observe and queued:
-                        result = await session.run_rows_on_arrival(ready, reuse_choice=True, allow_local=True)
+                        result = await owner.panel.execute(session.run_rows_on_arrival, ready,
+                                                           reuse_choice=True, allow_local=True)
                     else:
                         await ready()
-                        result = await session.run_rows(reuse_choice=True, allow_local=True)
+                        result = await owner.panel.execute(session.run_rows, reuse_choice=True, allow_local=True)
                     end = monotonic()
-                    delivery = dict(observe=observe and queued, delayMs=delay,
+                    delivery = dict(includingSetupMs=(end-including_nav)*1000,
+                                    panelCaptures=owner.captures-captures, grants=owner.grants-grants,
+                                    observe=observe and queued, delayMs=delay,
                                     totalMs=(end-start)*1000,
                                     waitMs=None if published is None else (published-start)*1000,
                                     responseMs=None if published is None else (end-published)*1000)
@@ -233,6 +262,7 @@ if __name__ == "__main__":
     parser.add_argument("--observe", action="store_true", help="observe B and C while waiting for publication")
     parser.add_argument("--arrival-ms", type=int, default=0, help="simulate source delay for B and C in both modes")
     parser.add_argument("--reuse-parts", action="store_true", help="compose exact numeric strips after shadow checks")
+    parser.add_argument("--locked-returns", action="store_true", help="reserve rendered visits on this isolated preview")
     parser.add_argument("--trace", action="store_true", help="JSON lines")
     args = parser.parse_args()
     if not 0 <= args.arrival_ms <= 2000 or (args.observe or args.arrival_ms) and not args.screen:
@@ -263,6 +293,9 @@ if __name__ == "__main__":
                 d = item["delivery"]
                 response = d["responseMs"]
                 extra += f' {round(response) if response is not None else "-":>6} {d["totalMs"]:6.0f}'
+            if args.locked_returns:
+                watch = result.get("watch", {})
+                extra += f' {watch.get("mode","-"):>13} {watch.get("samples","-"):>5}'
             print(f'{item["step"]:2} {item["panel"]} {item["label"] or "-":<5} '
                   f'{choice.get("source","-"):6} {result.get("route","-"):6} '
                   f'{result["status"]:8} {choice.get("stage","-"):10} {len(item["events"])}{extra}')
@@ -271,7 +304,8 @@ if __name__ == "__main__":
         print("Offline Chromium | scripted choice and state teachers")
         print(" # UI label choice switch effect   rule       clicks" +
               (("  hits srcOCR dstOCR checks   PNG  live" + (" parts check" if args.reuse_parts else "") +
-                "  reply  total") if args.screen else ""))
+                "  reply  total") if args.screen else "") + ("         watch reads" if args.locked_returns else ""))
     asyncio.run(practice(args.pixels, show, screen=args.screen, reuse_cells=not args.fresh_cells,
                          canvas_checks=args.canvas_checks, observe=args.observe,
-                         arrival_ms=args.arrival_ms, reuse_parts=args.reuse_parts))
+                         arrival_ms=args.arrival_ms, reuse_parts=args.reuse_parts,
+                         locked_returns=args.locked_returns))
