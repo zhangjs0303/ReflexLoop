@@ -26,6 +26,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[受控面板再次打开时 / Return to a verified panel](tools/cue-choice/LOCKED-RETURNS.md) · `node tools/cue-choice/practice.cjs --locked-returns`
+
 [**从一张表的截图操作另一屏 / Read a table and act on a second screen**](tools/cue-choice/SCREEN-ROWS.md)
 
 `node tools/cue-choice/row-practice.cjs --screen` 在 macOS 上从 Canvas 截图读取日期。第 6、7 次换成从未出现过的名称和日期。点击前重查来源，发现变化就停。

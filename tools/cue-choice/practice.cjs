@@ -13,6 +13,7 @@ const demo=Object.freeze([
 const help=`ReflexLoop · local settings sandbox
   node tools/cue-choice/practice.cjs
   node tools/cue-choice/practice.cjs --save NEW_DIRECTORY
+  node tools/cue-choice/practice.cjs --locked-returns [--pixels] [--trace]
   node tools/cue-choice/practice.cjs --pixels [--interactive]    (macOS Vision)
   node tools/cue-choice/practice.cjs --interactive
   node tools/cue-choice/practice.cjs --interactive --memory EXISTING_PRIVATE_DIRECTORY
@@ -29,7 +30,7 @@ function validateNames(names){
     assert.equal(new Set(list.map(s=>textKey(s).toLowerCase())).size,list.length);
   }
 }
-async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save,pixels=false,memoryDir}={}){
+async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save,pixels=false,memoryDir,lockedReturns=false}={}){
   const {openSettings,defaults}=require('./settings-fixture.cjs');
   names??=defaults.map(panel=>panel.map(row=>row[0]));
   validateNames(names);
@@ -38,7 +39,7 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
     fs.mkdirSync(save,{mode:0o700});
   }
   const config=names.map((panel,i)=>panel.map((text,j)=>[text,defaults[i][j][1]]));
-  assert.equal(typeof pixels,'boolean');
+  assert.equal(typeof pixels,'boolean');assert.equal(typeof lockedReturns,'boolean');
   const ocr=pixels?require('./macos/ocr-worker.cjs').createMacOCRWorker():null;
   const app=await openSettings(config);
   let reads=0,steps=0,locked=false,stopped=false;
@@ -46,7 +47,7 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
   try{
     const memory=memoryDir===undefined?undefined:{directory:path.resolve(memoryDir),
       domain:'offline-switch-practice-v1',retainCrops:true};
-    pilot=app.connect({edgeTolerance,learnFromPeers,memory,pixelOCR:ocr??undefined,readState:async(...args)=>{
+    pilot=app.connect({lockedReturns,edgeTolerance,learnFromPeers,memory,pixelOCR:ocr??undefined,readState:async(...args)=>{
       reads++;return app.nativeReader(...args);
     }});
   }catch(e){await ocr?.close();await app.close();throw e;}
@@ -87,12 +88,13 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
     textKey(text);
     locked=true;
     try{
-      const index='ABC'.indexOf(panel);
+      const received=performance.now(),index='ABC'.indexOf(panel);
       if((await app.read()).index!==index)await app.show(index);
       if(notice)await app.notice(notice==='show');
       const scans=ocr?.stats().completed??0;
       const before=await app.read(),n=reads,at=before.events.length;
       steps++;
+      const setupMs=performance.now()-received;
       const first=await snapshot('before');
       const start=performance.now();
       const r=await pilot.run({text,on,allowLocal:true});
@@ -108,7 +110,7 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
           after.rows[i].text===row.text&&after.rows[i].on===(expected==='changed'&&row.text===text?on:row.on));
       if(r.status==='inspect'||(accepted&&!correct)||(!accepted&&(!untouched||events.length)))stopped=true;
       const entry={step:steps,panel,text,on,notice,first,last,expected,correct,
-        teacherReads:reads-n,locator:pixels?'pixel-ocr':'web',ocrCalls:(ocr?.stats().completed??0)-scans,elapsedMs,events,before:before.rows.map(a=>a.on),
+        teacherReads:reads-n,locator:pixels?'pixel-ocr':'web',ocrCalls:(ocr?.stats().completed??0)-scans,elapsedMs,setupMs,requestMs:setupMs+elapsedMs,events,before:before.rows.map(a=>a.on),
         after:after.rows.map(a=>a.on),result:r};
       log.push(entry);
       if(save)fs.appendFileSync(path.join(save,'steps.jsonl'),JSON.stringify(entry)+'\n',
@@ -144,7 +146,7 @@ function describe(e){
     'reads='+e.teacherReads,'ocr='+e.ocrCalls,'clicks='+e.events.length,r.reason||''].join('  ');
   return [String(e.step).padStart(2,'0'),e.panel,(e.text+' '+(e.on?'on':'off')).padEnd(15),
     r.route.padEnd(6),r.stage.padEnd(10),r.status.padEnd(8),String(Math.round(e.elapsedMs)).padStart(5)+' ms',
-    'reads='+e.teacherReads,'ocr='+e.ocrCalls,'clicks='+e.events.length,r.reason||r.watch?.mode||'',e.correct?'OK':'CHECK'].join('  ');
+    'incl-nav='+Math.round(e.requestMs)+'ms','reads='+e.teacherReads,'ocr='+e.ocrCalls,'clicks='+e.events.length,r.reason||r.watch?.mode||'',e.correct?'OK':'CHECK'].join('  ');
 }
 async function main(args){
   if(args.includes('--help'))return console.log(help);
@@ -153,14 +155,19 @@ async function main(args){
     assert.ok(args[i+1]&&!args[i+1].startsWith('--'));return args.splice(i,2)[1];
   };
   const save=pop('--save'),file=pop('--labels'),memoryDir=pop('--memory');
+  const trace=args.includes('--trace');
+  if(trace)args.splice(args.indexOf('--trace'),1);
+  const lockedReturns=args.includes('--locked-returns');
+  if(lockedReturns)args.splice(args.indexOf('--locked-returns'),1);
   const pixels=args.includes('--pixels');
   if(pixels)args.splice(args.indexOf('--pixels'),1);
   const locator=pixels?'local screenshot OCR':'visible HTML labels';
   const names=file?JSON.parse(fs.readFileSync(file,'utf8')):undefined;
   const stream=args[0]==='--stdio',interactive=args[0]==='--interactive';
   if(args.length>Number(stream||interactive))throw Error(help);
+  if(trace&&(interactive||stream))throw Error(help);
   if(memoryDir&&!stream&&!interactive)throw Error(help);
-  const session=await createPractice({save,names,pixels,memoryDir});
+  const session=await createPractice({save,names,pixels,memoryDir,lockedReturns});
   try{
     if(stream||interactive){
       const rl=require('node:readline').createInterface({input:process.stdin,crlfDelay:Infinity,terminal:false});
@@ -211,16 +218,17 @@ async function main(args){
         }
       }finally{rl.close();}
     }else{
-      console.log('Headless Chromium  /  '+locator+'  /  native checkbox teacher  /  0 model calls');
+      if(!trace)console.log('Headless Chromium  /  '+locator+'  /  native checkbox teacher  /  0 model calls');
       let complete=true;
       for(const [panel,i,on,notice] of demo){
         const text=session.names['ABC'.indexOf(panel)][i];
-        const e=await session.run({panel,text,on,notice});console.log(describe(e));
+        const e=await session.run({panel,text,on,notice});if(!trace)console.log(describe(e));
         if(!e.correct||e.result.route!==(e.step<=3?'agent':notice==='show'?'none':'local')){
           complete=false;break;
         }
       }
-      console.log(JSON.stringify({complete,teacher:'native-test-double',...session.counts()}));
+      console.log(JSON.stringify({complete,teacher:'native-test-double',...session.counts(),
+        ...(trace?{locator,lockedReturns,steps:session.log}:{})}));
       if(!complete)process.exitCode=1;
     }
   }finally{await session.close();}

@@ -34,16 +34,16 @@ function near(a,b){
   return large*50<=a.length/4;
 }
 function createPanelWatch(){
-  const history=createLiveHistory(),references=new Map(),approved=new Map();
+  const history=createLiveHistory(),references=new Map(),approved=new Map(),departures=new Map();
   let last=null;
   function clear(){
     for(const {rgba,detail} of references.values()){rgba.fill(0);detail.fill(0);}
     last?.view.detail.fill(0);last?.view.rgba.fill(0);
-    references.clear();approved.clear();last=null;history.clear();
+    references.clear();approved.clear();departures.clear();last=null;history.clear();
   }
   // Ordinary operation keeps the same visit. Only explicit, trusted
   // navigation can propose another page, and it never supplies the page ID.
-  async function route({before,acquired,visit,read,guard,signal,diagnose,resume,waited,onNovel,lead}){
+  async function route({before,acquired,visit,locked,read,guard,signal,diagnose,resume,waited,onNovel,lead}){
     guard();
     need(Number.isSafeInteger(visit)&&visit>=0&&(!last||visit>=last.visit),'watch-invalid-visit');
     const key=stamp(before.clean),known=approved.get(key);
@@ -74,6 +74,20 @@ function createPanelWatch(){
     if(!resume&&last?.visit===visit&&key===last.key&&before.version===last.version){
       diagnose({id:last.id,mode:'receipt',samples:1});
       return {id:last.id,visit,key};
+    }
+    // A host-held freeze is stronger than a timer on a busy surface.
+    // Only the latest confirmed postcondition of a different panel can
+    // qualify. Never promote a thumbnail, old state or training example.
+    if(locked&&known&&last&&visit>last.visit&&known!==last.id&&!resume&&!lead){
+      const saved=departures.get(known);
+      need(saved&&saved.key===key&&saved.raw===stamp(before.raw),'watch-return-drift');
+      need(references.has(known),'watch-stale-reference');
+      guard();await read();guard();
+      const spanMs=Math.floor(performance.now())-Math.floor(acquired);
+      need(spanMs<=250,'watch-return-gap');
+      history.gap();
+      diagnose({id:known,mode:'locked-return',samples:2,spanMs});
+      return {id:known,visit,key};
     }
     const view=known?references.get(known):raster(before.clean);
     need(view,'watch-stale-reference');
@@ -137,6 +151,7 @@ function createPanelWatch(){
     // Normalize only exact frames that passed the pilot's own before/after
     // checks. Never cover a guessed rectangle, a dynamic value or an overlay.
     approved.set(key,id);approved.set(final,id);
+    departures.set(id,{key:final,raw:stamp(after.raw)});
     while(approved.size>128)approved.delete(approved.keys().next().value);
     last?.view.detail.fill(0);last?.view.rgba.fill(0);
     last={visit,key:final,id,version:after.version,view:raster(after.clean),atMs:Math.floor(performance.now())};

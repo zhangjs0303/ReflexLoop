@@ -8,7 +8,7 @@ try{({chromium}=require('playwright'));}catch(e){if(process.env.REPLAY_VIEWER||e
 const offline={skip:!chromium,timeout:30000};
 // No fixture API, page-specific authorization callback or DOM state reader.
 // The local reader below is a test double with a known palette.
-async function build(t,kind='painted'){
+async function build(t,kind='painted',returnLease){
   const browser=await chromium.launch({headless:true,args:['--disable-gpu','--disable-background-networking']});
   t.after(()=>browser.close());
   const page=await browser.newPage({offline:true,viewport:{width:820,height:510},deviceScaleFactor:1});
@@ -54,13 +54,13 @@ async function build(t,kind='painted'){
     if(state.onRead)await state.onRead();
     return {op:'observed',text,on};
   }
-  const config={page,kind,rootId:'rack',scope:()=>state,readState,
+  const config={page,kind,rootId:'rack',scope:()=>state,readState,returnLease,
     exclusiveReversible:true,sameMarkFamily:true,learnFromPeers:true};
   const pilot=await attachSwitchPanel(config);
   const run=(text,on=true)=>pilot.run({text,on,allowLocal:true});
   const events=()=>page.evaluate(()=>window.events);
   const go=async()=>{state.visit++;state.labels=['Clap','Drop','Echo'];await draw();};
-  return {config,state,go,page,pilot,run,events};
+  return {config,state,go,page,pilot,run,events,draw};
 }
 for(const kind of ['painted','checkbox'])test('scoped Playwright '+kind+' changes panel without teaching again',offline,async t=>{
   const {run,pilot,go,events,state}=await build(t,kind);
@@ -257,5 +257,32 @@ test('Playwright accepts its own three passive frames once and rejects a copied 
     const copy=await request({...next.ticket});
     assert.equal(copy.reason,'visit-ticket-invalid');
     assert.deepEqual(await events(),[['c0',true]]);
+  }finally{await pilot.close();}
+});
+
+test('an isolated Playwright owner can freeze a return with newly built controls',offline,async t=>{
+  let lease;
+  const {state,go,page,pilot,run,events,draw}=await build(t,'painted',()=>lease);
+  try{
+    const names=state.labels;
+    for(const name of names)assert.equal((await run(name)).status,'changed');
+    const home=await page.screenshot();
+    await go();
+    assert.equal((await run('Drop')).watch.mode,'observe');
+    state.visit++;state.labels=names;
+    await draw();
+    await page.evaluate(()=>{
+      document.getElementById('rack').className='';
+      for(const el of document.querySelectorAll('button'))el.classList.add('lit');
+    });
+    assert.deepEqual(await page.screenshot(),home);
+    const ctl=new AbortController();
+    lease={signal:ctl.signal,visit:state.visit};
+    const r=await run('Bass',false);
+    assert.equal(r.status,'changed',JSON.stringify(r));
+    assert.equal(r.watch.mode,'locked-return');assert.equal(r.watch.samples,2);
+    assert.equal(r.route,'local');assert.equal(state.reads,6);
+    assert.deepEqual((await events()).at(-1),['c1',true]);
+    ctl.abort();
   }finally{await pilot.close();}
 });

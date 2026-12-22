@@ -46,6 +46,8 @@ C Mint on hide
 quit
 ```
 
+[返回熟悉面板时怎样缩短等待 / Faster returns to a reserved panel](LOCKED-RETURNS.md) · `--locked-returns`
+
 <a id="prepare"></a>
 
 ## 提前看新面板 / Prepare a panel

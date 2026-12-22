@@ -82,7 +82,8 @@ async function openSettings(config=defaults){
       return {read,show,notice:show=>{notice.hidden=!show;version++;}};
     },config);
     const read=()=>control.evaluate(o=>o.read());
-    let visit=1;
+    let visit=1,freeze;
+    function release(){freeze?.abort();freeze=undefined;}
     async function render(){
       await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())));});
     }
@@ -105,14 +106,23 @@ async function openSettings(config=defaults){
       if(found.length!==1)return {op:'stop'};
       return {op:'observed',text,on:found[0].on};
     }
-    function connect({readState=nativeReader,pixelOCR,edgeTolerance=false,learnFromPeers=false,memory}={}){
+    function connect({readState=nativeReader,pixelOCR,edgeTolerance=false,learnFromPeers=false,memory,lockedReturns=false}={}){
+      assert.equal(typeof lockedReturns,'boolean');
+      const returnLease=lockedReturns?()=>freeze&&{visit,signal:freeze.signal}:undefined;
       const recognize=pixelOCR===undefined?labels:require('./pixel-labels.cjs').createPixelLabels({recognize:pixelOCR});
-      return createSwitchPilot({host,recognize,pairedMarks:true,watchVisit:()=>visit,permit,readState,edgeTolerance,learnFromPeers,memory});
+      return createSwitchPilot({host,recognize,pairedMarks:true,watchVisit:()=>visit,returnLease,permit,readState,edgeTolerance,learnFromPeers,memory});
     }
     return {page,host,connect,read,labels,permit,nativeReader,
-      async show(i){assert.ok([0,1,2].includes(i));visit++;await control.evaluate((o,n)=>o.show(n),i);await render();},
-      async notice(on=true){await control.evaluate((o,value)=>o.notice(value),on);await render();},
-      async close(){host.close();await browser.close();}};
+      async show(i){
+        assert.ok([0,1,2].includes(i));release();
+        const current=++visit;
+        await control.evaluate((o,n)=>o.show(n),i);await render();
+        // This fixture has no network, timers or animations. The owner
+        // serializes requests and is the only external source of changes.
+        if(current===visit)freeze=new AbortController();
+      },
+      async notice(on=true){release();await control.evaluate((o,value)=>o.notice(value),on);await render();},
+      async close(){release();host.close();await browser.close();}};
   }catch(e){await browser.close();throw e;}
 }
 module.exports={openSettings,defaults};

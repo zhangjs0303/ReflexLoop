@@ -116,3 +116,18 @@ test('stdio remembers only by request and checks a fresh target after restart',
     const [again,failed]=run(1,remember);
     assert.equal(again.stage,'cold');assert.equal(failed.error,'memory-save-failed');
   });
+test('protected returns accelerate only the two exact revisits in settings practice',gated,async t=>{
+  const s=await createPractice({lockedReturns:true});
+  t.after(()=>s.close());
+  for(const [panel,i,on,notice] of demo){
+    const e=await s.run({panel,text:s.names['ABC'.indexOf(panel)][i],on,notice});
+    assert.ok(e.correct,JSON.stringify(e));assert.ok(e.requestMs>=e.elapsedMs);
+    assert.equal(e.result.watch.mode==='locked-return',e.step>=10);
+    if(e.step>=10){
+      assert.equal(e.teacherReads,0);assert.equal(e.result.watch.samples,2);
+      assert.equal(e.events.length,1);assert.equal(e.events[0].trusted,true);
+    }
+  }
+  assert.equal(s.log[7].result.status,'handoff');assert.equal(s.log[7].events.length,0);
+  assert.equal(s.log[8].result.watch.mode,'restored');
+});
