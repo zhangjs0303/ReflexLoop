@@ -1,6 +1,6 @@
 # 每单网址不同，怎么复用选择规则？ / Reuse choices across record URLs
 
-[English](#english) · [Python](PYTHON-DRAFT.md) · [Node](DRAFT-MEMORY.md) · [单选示例](relative_agent.py) · [导航测试](test/draft-records.test.cjs) · [桥接测试](test/test_draft_records.py)
+[English](#english) · [多步操作 / Routines](DRAFT-ROUTINE.md) · [Python](PYTHON-DRAFT.md) · [Node](DRAFT-MEMORY.md) · [单选示例](relative_agent.py) · [导航测试](test/draft-records.test.cjs) · [桥接测试](test/test_draft_records.py)
 
 同一个队列的两张单分别在 `/teams/blue/records/8101/preview` 和 `/teams/blue/records/8102/preview`。默认模式记住完整网址，两张单分别从头学习。新模式允许宿主把路径中的一个工单号标成 `{id}`。每次只拿同一模板的历史证据学习，实际点击仍绑定本次工单的完整网址。
 

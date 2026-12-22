@@ -2,7 +2,7 @@
 // No remote string is compiled. Only visible columns go to the planner.
 function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
   const radio=radioGroup!==undefined,kind=radio?'radio':'checkbox';
-  let active;
+  let active,bundle;
   const check=(ok,reason='draft-unavailable')=>{if(!ok)throw Error(reason);};
   function visible(el){
     check(el.isConnected&&el.getClientRects().length===1&&
@@ -197,6 +197,52 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     return {table,controls,states,rows,area,mapping,peers,shape:JSON.stringify([instruction,location.href,headers,mapping,rows,rects,area])};
   }
   const events=['input','change','click','pointerdown','keydown','focusin','blur','scroll','pagehide','resize'];
+  // Keep all tables and their original controls pinned for a single
+  // multi-step draft, including the gaps between two planner requests.
+  function checkBundle(current){
+    if(!bundle)return;
+    const b=bundle;
+    check(!b.dirty&&!b.observer.takeRecords().length,'draft-workflow-changed');
+    for(const [title,original] of b.tables){
+      const now=snapshot(title);
+      const states=current?.instruction===title?current.expected:original.states;
+      check(now.table===original.table&&now.shape===original.shape&&
+        now.controls.every((el,i)=>el===original.controls[i]&&now.states[i]===states[i]),
+        'draft-workflow-changed');
+    }
+    check(b.others.every(([el,on,mixed])=>el.checked===on&&el.indeterminate===mixed),
+      'draft-workflow-changed');
+  }
+  function closeBundle(){
+    if(!bundle)return;
+    bundle.observer.disconnect();
+    navigation.removeEventListener('currententrychange',bundle.move);
+    for(const name of events)window.removeEventListener(name,bundle.gap,true);
+    bundle=null;
+  }
+  function openBundle({titles,expectedHref}){
+    check(!active&&!bundle&&discover&&!radio&&Array.isArray(titles)&&titles.length>=2&&
+      titles.length<=8&&new Set(titles).size===titles.length);
+    check(location.href===expectedHref,'draft-record-mismatch');
+    check(window.navigation&&'oncurrententrychange' in window.navigation,'draft-record-unavailable');
+    const tables=new Map(titles.map(title=>[title,snapshot(title)]));
+    const used=new Set(Array.from(tables.values()).flatMap(item=>item.controls));
+    const inputs=document.querySelectorAll('input');
+    check(inputs.length<=4096);
+    const others=Array.from(inputs).filter(el=>!used.has(el)&&['radio','checkbox'].includes(el.type))
+      .map(el=>[el,el.checked,el.indeterminate]);
+    const b=bundle={tables,others,done:new Set(),dirty:false};
+    b.move=()=>{b.dirty=true;};
+    b.gap=()=>{if(!active)b.dirty=true;};
+    b.observer=new MutationObserver(b.move);
+    b.observer.observe(document,{childList:true,attributes:true,characterData:true,subtree:true});
+    navigation.addEventListener('currententrychange',b.move);
+    for(const name of events)window.addEventListener(name,b.gap,true);
+    // No row labels, URLs or selected values in the order evidence.
+    return {ok:true,values:Array.from(tables.values(),item=>item.rows.map(row=>row.values)),
+      columns:Array.from(tables.values(),item=>[item.mapping.labelColumn,item.mapping.checkColumn,
+        ...Object.keys(item.rows[0].values).sort()])};
+  }
   function stop(){
     if(!active)return;
     active.observer.disconnect();
@@ -205,6 +251,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     active=null;
   }
   function fresh(x){
+    checkBundle(x);
     const b=snapshot(x.instruction);
     check(!x.dirty&&!x.observer.takeRecords().length&&b.table===x.before.table&&b.shape===x.before.shape&&
       b.peers.length===x.before.peers.length&&b.peers.every((p,i)=>p.every((v,j)=>v===x.before.peers[i][j]))&&
@@ -235,6 +282,13 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     let clicked=false;
     try{
       if(cmd.op==='stop'){stop();return {ok:true};}
+      if(cmd.op==='bundle')return openBundle(cmd);
+      if(cmd.op==='bundleClose'){stop();closeBundle();return {ok:true};}
+      if(cmd.op==='bundleCheck'){
+        check(bundle&&!active);
+        checkBundle();
+        return {ok:true,done:[...bundle.done]};
+      }
       if(cmd.op==='inspect'){
         check(!active);
         const {rows,mapping}=snapshot(cmd.instruction);
@@ -245,6 +299,10 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
         if(cmd.expectedHref!==undefined){
           check(location.href===cmd.expectedHref,'draft-record-mismatch');
           check(window.navigation&&'oncurrententrychange' in window.navigation,'draft-record-unavailable');
+        }
+        if(bundle){
+          check(bundle.tables.has(cmd.instruction)&&!bundle.done.has(cmd.instruction));
+          checkBundle();
         }
         const at=performance.now(),before=snapshot(cmd.instruction);
         const x=active={at,before,instruction:cmd.instruction,dirty:false,expected:before.states.slice(),seen:[]};
@@ -287,7 +345,12 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       }
       if(cmd.op==='checkpoint'){check(visual&&!x.done);fresh(x);return {ok:true};}
       if(cmd.op==='confirm'){
-        check(x.done);fresh(x);stop();return {ok:true};
+        check(x.done);fresh(x);
+        if(bundle){
+          bundle.tables.get(x.instruction).states=x.expected.slice();
+          bundle.done.add(x.instruction);
+        }
+        stop();return {ok:true};
       }
       check(cmd.op==='activate'&&!x.observing&&!x.done&&typeof cmd.on==='boolean');
       x.done=true;
@@ -307,7 +370,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       fresh(x);
       return {ok:true,clicked};
     }catch(e){
-      return {ok:false,clicked,reason:['draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
+      return {ok:false,clicked,reason:['draft-workflow-changed','draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
         'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }

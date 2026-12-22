@@ -238,7 +238,17 @@ class DraftSession:
     async def run(self, page, *, instruction, on, caption=None, reuse_choice=False,
                   dispatch_within_ms=30000, record_id=None):
         """Bind the owner's current page for one request. No automatic retries."""
-        _check(self._p is not None and not self._closed and not self._busy and page not in _HELD)
+        return await self._run_one(page, instruction=instruction, on=on, caption=caption,
+                                   reuse_choice=reuse_choice, dispatch_within_ms=dispatch_within_ms,
+                                   record_id=record_id)
+
+    async def _run_one(self, page, *, instruction, on, caption, reuse_choice,
+                       dispatch_within_ms, record_id, bundle=None):
+        _check(self._p is not None and not self._closed)
+        if bundle is None:
+            _check(not self._busy and page not in _HELD)
+        else:
+            _check(self._busy and page in _HELD and self._radio is None and self._storage is None)
         _check(self._radio is None or on is True)
         _check(record_id is None if self._route is None else _text(record_id))
         expected = None if self._route is None else self._route.replace("{id}", record_id)
@@ -294,7 +304,7 @@ class DraftSession:
             options = {"discover": True, "visual": self._visual}
             if self._radio is not None:
                 options["radioGroup"] = self._radio
-            handle = await page.evaluate_handle(self._source, options)
+            handle = bundle if bundle is not None else await page.evaluate_handle(self._source, options)
             guard()
             remaining = int((deadline - time.monotonic()) * 1000)
             if remaining <= 0:
@@ -458,15 +468,16 @@ class DraftSession:
                       else "draft-bridge-stopped"}
         finally:
             try:
-                if handle is not None:
+                if handle is not None and bundle is None:
                     if not (confirmed or stopped):
                         with contextlib.suppress(Exception):
                             await asyncio.wait_for(handle.evaluate(_CALL, {"op": "stop"}), 2)
                     with contextlib.suppress(Exception):
                         await asyncio.wait_for(handle.dispose(), 2)
             finally:
-                self._busy = False
-                _HELD.discard(page)
+                if bundle is None:
+                    self._busy = False
+                    _HELD.discard(page)
         if self._watch:
             result["executor"] = "agent" if external else "local" if attempted else "none"
         if self._deepseek:
