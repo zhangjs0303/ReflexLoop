@@ -1,6 +1,6 @@
 # 同一份工作，顺序总变，能学到什么？ / Learn the stable middle
 
-[English](#english) · [独立 Python 核心](reflexloop_fragments.py) · [浏览器示例](fragment_agent.py) · [测试](test/test_fragments.py)
+[English](#english) · [迁移到原生控件 / AppKit handoff](NATIVE-CHECKLIST.md) · [独立 Python 核心](reflexloop_fragments.py) · [浏览器示例](fragment_agent.py) · [测试](test/test_fragments.py)
 
 一张配送工单要做七次选择。有人先核对物品，有人先核对收件地址。两项都做完后，大家总是依次选路线、承运商和包装。最后两步又可能换顺序。
 

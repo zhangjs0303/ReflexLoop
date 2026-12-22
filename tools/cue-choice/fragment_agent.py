@@ -32,7 +32,7 @@ def expected(i, title):
     return (min if title == "Packaging" else max)(eligible, key=lambda x: x[1])[0]
 
 
-async def series(context, fragments, *, directory=None, deny=False, capture=None):
+async def series(context, fragments, *, directory=None, deny=False, capture=None, handoff=False):
     records = []
 
     async def propose(image, prompt):
@@ -99,11 +99,15 @@ async def series(context, fragments, *, directory=None, deny=False, capture=None
             await page.close()
 
     page = key = events = asked = grants = None
+    if handoff and (directory or not fragments or deny):
+        raise ValueError("handoff requires a live source")
     if directory is None:
         async with session() as runner:
-            for i in range(6):
+            for i in range(4 if handoff else 6):
                 if not await ticket(runner, i):
                     break
+            if handoff:
+                return records, await runner.take_checklist()
     else:
         for i in range(6):
             async with session() as runner:

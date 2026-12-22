@@ -6,6 +6,14 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+## 在浏览器练习，换到 Mac 还能用吗？ / Chromium to AppKit
+
+四张浏览器草稿练完后关闭 Chromium。两张新单换到离屏 Mac 原生控件，每单 14 次操作里，10 次使用本地规则。最高分不符合资格时跳过，两项合格分数并列时停止。桌面端不再学习。
+
+Run `python3 tools/cue-choice/checklist_agent.py` on macOS. An offline scripted teacher handles the remaining branches. The private AppKit fixture exposes structured state and native controls. No system mouse input or live model timing.
+
+[接入与复现 / Guide](tools/cue-choice/NATIVE-CHECKLIST.md) · [Python interface](tools/cue-choice/reflexloop_checklist.py) · [AppKit host](tools/cue-choice/macos/ChecklistPreview.swift)
+
 ## 顺序总变，能学会中间几步吗？ / Learn the stable middle
 
 先核对物品还是地址，每单都可能不同。两项都核对后，代理能从已经验收的操作里发现稳定的三步，自己依次选路线、承运商和包装，遇到分支再交给教师。

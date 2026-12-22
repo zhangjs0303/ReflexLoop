@@ -173,6 +173,7 @@ class DraftRoutine:
         self._order, self._samples, self._uses = None, [], 0
         self._rows_ready = False
         self._rules = {}
+        self._portable = None
 
     async def __aenter__(self):
         await self._session.__aenter__()
@@ -190,6 +191,21 @@ class DraftRoutine:
         self._columns = self._discovered = None
         if self._session._infer_pages:
             self._session._segments = None
+
+    async def take_checklist(self):
+        """Surrender a live, memory-only source before transferring any advice."""
+        from reflexloop_checklist import Checklist
+        s = self._session
+        _check(s._p and not s._busy and not s._closed and not s._routine_store
+               and self._fragments and self._rows_ready and self._portable
+               and s._authority() == s._owner)
+        rules, budget = self._portable
+        target = Checklist(self._fragments, rules, budget, s._authority, s._owner,
+                           self._goal, self._steps)
+        self._forget()
+        await s.close()
+        _check(s._authority() == s._owner)
+        return target
 
     async def erase_memory(self):
         """After independent review, erase only this idle owner's routine vault."""
@@ -249,6 +265,8 @@ class DraftRoutine:
         schema, digests, ready = {}, {}, []
         aliases, compared = {}, set()
         rules, agreements, consultations = {}, {}, []
+        self._portable = None
+        residual = 5
         budget_at_entry = 0
         current, source, reason = None, None, None
         status, uncertain = "handoff", False
@@ -733,7 +751,9 @@ class DraftRoutine:
                                      transfer_route=(template + "/" + pages[title][0]) if transfer else None)
                 uncertain = r["status"] == "inspect"
                 choice = r.get("choice", {})
-                if not transfer and self._permutations is not None and choice.get("stage") == "ready":
+                if (not transfer and (self._permutations is not None or (fragments and not durable))
+                        and choice.get("stage") == "ready"):
+                    residual = min(residual, 5-choice["localSinceAudit"])
                     rules[title] = (r["mapping"]["fields"], choice["rule"])
                 ready.append(choice.get("stage") == "ready" and choice.get("localSinceAudit", 5) < 5)
                 if transfer and r["status"] in ("changed", "already") and choice.get("source") != "local":
@@ -777,7 +797,10 @@ class DraftRoutine:
                     self._reset()
                 self._rows_ready = all(ready)
                 if not transfer:
-                    self._rules = rules
+                    if self._permutations is not None:
+                        self._rules = rules
+                    if fragments and not durable and self._rows_ready and set(rules)==set(self._titles):
+                        self._portable = (rules, residual)
             else:
                 self._reset()
                 if fragments:
