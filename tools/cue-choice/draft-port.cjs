@@ -1,0 +1,82 @@
+'use strict';
+// Local child of reflexloop_draft.py. Python owns the page and executes
+// only the local draft-dom module. No script, URL or command crosses out.
+const {attachDraftTable,createDraftMemory}=require('./playwright/index.cjs');
+const {once}=require('node:events');
+const limit=12*1024*1024;
+function need(ok){if(!ok)throw Error('invalid-draft-port');}
+async function* messages(){
+  let pending=[],size=0;
+  for await(const bytes of process.stdin){
+    let pos=0;
+    while(pos<bytes.length){
+      const index=bytes.indexOf(10,pos);
+      const part=bytes.subarray(pos,index<0?bytes.length:index);
+      size+=part.length;need(size<=limit);
+      pending.push(part);
+      if(index<0)break;
+      const raw=Buffer.concat(pending,size);
+      const m=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
+      need(m&&Object.getPrototypeOf(m)===Object.prototype);
+      pending=[];size=0;pos=index+1;
+      yield m;
+    }
+  }
+  need(size===0);
+}
+async function send(value){
+  const line=JSON.stringify(value)+'\n';
+  need(Buffer.byteLength(line)<=limit);
+  if(!process.stdout.write(line))await once(process.stdout,'drain');
+}
+async function main(){
+  const input=messages(),memory=createDraftMemory();
+  const {value:init}=await input.next();
+  need(init?.op==='open'&&typeof init.visual==='boolean'&&typeof init.scope==='string'&&
+    init.scope.trim()===init.scope&&init.scope.length>0&&init.scope.length<=256);
+  let serial=0;
+  async function ask(kind,data){
+    const seq=++serial;
+    await send({seq,kind,data});
+    const {value:msg}=await input.next();
+    need(msg?.seq===seq&&Object.hasOwn(msg,'answer')&&Object.keys(msg).length===2);
+    return msg.answer;
+  }
+  // Match the existing adapter's narrow page interface. Never serialize
+  // evaluate's JavaScript argument or accept application-supplied scripts.
+  const page={
+    evaluateHandle:async()=>({
+      evaluate:(_,cmd)=>ask('dom',cmd),
+      dispose:async()=>{}
+    }),
+    async screenshot(){
+      need(init.visual);
+      const text=await ask('capture',{});
+      need(typeof text==='string'&&text.length<=limit);
+      const png=Buffer.from(text,'base64');
+      need(png.length<=8*1024*1024&&png.toString('base64')===text);
+      return png;
+    }
+  };
+  const planner=init.visual?{allowScreenshots:true,
+    decideFromImage:({png,width,height,goal})=>ask('image',{png:png.toString('base64'),width,height,goal})
+  }:{decide:task=>ask('decide',task)};
+  await send({ready:true});
+  for(;;){
+    const {value:m}=await input.next();
+    if(!m||m.op==='close')return;
+    need(m.op==='visit'&&typeof m.instruction==='string'&&typeof m.caption==='string'&&
+      typeof m.on==='boolean'&&typeof m.reuseChoice==='boolean'&&Number.isSafeInteger(m.dispatchWithinMs));
+    const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
+      discover:true,reversibleDraft:true,...planner,
+      approve:(task,goal,{mapping})=>ask('approve',{task,goal,mapping})});
+    let result;
+    try{
+      result=await adapter.run({instruction:m.instruction,on:m.on,reuseChoice:m.reuseChoice,
+        dispatchWithinMs:m.dispatchWithinMs});
+    }finally{await adapter.close();}
+    await send({result});
+    if(result.status==='inspect')return;
+  }
+}
+main().catch(()=>{process.exitCode=1;process.stdin.destroy();});

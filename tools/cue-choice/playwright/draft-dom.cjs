@@ -1,0 +1,245 @@
+// Serialized by Playwright. The JSHandle belongs to the original document.
+// No remote string is compiled. Only visible columns go to the planner.
+function install({tableId,labelColumn,checkColumn,visual,discover}){
+  let active;
+  const check=(ok,reason='draft-unavailable')=>{if(!ok)throw Error(reason);};
+  function visible(el){
+    check(el.isConnected&&el.getClientRects().length===1&&
+      !el.closest('form,dialog,[popover],[hidden],[inert],:disabled,[contenteditable],a,button,'+
+        '[aria-hidden=true i],[aria-disabled=true i],[aria-readonly=true i]'));
+    for(let n=el;n;n=n.parentElement){
+      const s=getComputedStyle(n);
+      check(!n.shadowRoot&&s.visibility==='visible'&&s.opacity==='1'&&s.pointerEvents!=='none'&&
+        s.clipPath==='none'&&s.filter==='none'&&s.transform==='none'&&s.maskImage==='none');
+    }
+    const {x,y,width,height}=el.getBoundingClientRect();
+    check(width>=4&&height>=4&&x>=0&&y>=0&&x+width<=innerWidth&&y+height<=innerHeight);
+    for(const f of [.2,.5,.8]){
+      const hit=document.elementFromPoint(x+width*f,y+height/2);
+      check(hit&&(hit===el||el.contains(hit)));
+    }
+    return [x,y,width,height];
+  }
+  function text(el){
+    const style=getComputedStyle(el);
+    check(parseFloat(style.fontSize)>=8&&style.textTransform==='none'&&
+      !el.childElementCount&&el.textContent===el.innerText&&el.innerText.trim()===el.innerText&&
+      el.innerText&&el.innerText.length<=256&&el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1&&
+      !el.matches('[aria-label],[aria-labelledby]')&&
+      ['::before','::after'].every(p=>['none','normal'].includes(getComputedStyle(el,p).content)));
+    return el.innerText;
+  }
+  // A table can be transparent. Reject overlapping neighbours even
+  // when they ignore pointer events, and image paint behind the crop.
+  // This check supplements owner authorization of the entire preview.
+  function checkCrop(table,rect){
+    const outside=b=>!b.width||!b.height||b.right<=rect.left||b.bottom<=rect.top||
+      b.left>=rect.right||b.top>=rect.bottom;
+    function paint(el){
+      const s=getComputedStyle(el);
+      check(s.backgroundImage==='none'&&s.boxShadow==='none'&&s.backdropFilter==='none'&&
+        ['::before','::after'].every(p=>['none','normal'].includes(getComputedStyle(el,p).content)),
+        'draft-image-overlap');
+    }
+    let budget=4096;
+    function independent(root,skip){
+      for(const n of root.childNodes){
+        if(n===skip)continue;
+        check(--budget>=0,'draft-image-overlap');
+        if(n.nodeType===Node.TEXT_NODE&&n.textContent.trim()){
+          const r=document.createRange();r.selectNodeContents(n);
+          check(Array.from(r.getClientRects()).every(outside),'draft-image-overlap');
+        }else if(n.nodeType===Node.ELEMENT_NODE){
+          check(Array.from(n.getClientRects()).every(outside)&&!n.shadowRoot,'draft-image-overlap');
+          independent(n);
+        }
+      }
+    }
+    for(let el=table;el;el=el.parentElement){
+      paint(el);
+      if(el.parentElement)independent(el.parentElement,el);
+    }
+    for(const el of table.querySelectorAll('*'))paint(el);
+  }
+  // The owner provides the exact caption. Never prefer the first,
+  // largest or most similar table, even if a duplicate is hidden.
+  function locate(instruction){
+    if(!discover){
+      const nodes=document.querySelectorAll('#'+CSS.escape(tableId));
+      check(nodes.length===1);
+      return nodes[0];
+    }
+    const matches=Array.from(document.querySelectorAll('table > caption')).filter(c=>
+      c.textContent.trim()===instruction||c.innerText.trim()===instruction);
+    check(matches.length===1,'draft-table-ambiguous');
+    const table=matches[0].parentElement;
+    check(table.querySelectorAll(':scope > caption').length===1&&
+      table.querySelectorAll(':scope > thead').length===1&&
+      !table.matches('[aria-label],[aria-labelledby],[role]'),'draft-table-ambiguous');
+    return table;
+  }
+  function infer(body,headers){
+    const rows=Array.from(body.rows),explicit=new Set(),picks=new Set();
+    const code='draft-columns-ambiguous';
+    let named=0;
+    for(const row of rows){
+      check(row.cells.length===headers.length,code);
+      const cells=Array.from(row.cells);
+      let marked=false;
+      const controls=row.querySelectorAll('input,button,textarea,select,[role=checkbox],[role=switch]');
+      const box=controls[0];
+      check(controls.length===1&&box instanceof HTMLInputElement&&box.type==='checkbox',code);
+      const pick=cells.indexOf(box.parentElement);
+      check(pick>=0,code);picks.add(pick);
+      for(const [i,c] of cells.entries()){
+        if(c.tagName==='TH'){
+          check(c.scope==='row'&&i!==pick,code);
+          explicit.add(i);marked=true;
+        }
+      }
+      const ref=box.getAttribute('aria-labelledby'),label=box.getAttribute('aria-label');
+      if(ref!==null||label!==null){
+        check(ref===null||label===null,code);
+        const matches=cells.filter((c,i)=>i!==pick&&(ref!==null?ref&&c.id===ref:c.textContent===label));
+        check(matches.length===1,code);explicit.add(cells.indexOf(matches[0]));marked=true;
+      }
+      if(marked)named++;
+    }
+    check(picks.size===1&&explicit.size<=1,code);
+    const [pick]=picks;
+    let [label]=explicit;
+    if(named!==rows.length){
+      // Numbers, ISO dates and flags are possible data. A numeric name
+      // requires positive semantic evidence, never an ordinal guess.
+      const names=headers.map((_,i)=>i).filter(i=>i!==pick&&rows.every(row=>{
+        const v=row.cells[i].textContent.normalize('NFKC');
+        return /\p{L}/u.test(v)&&!/^(?:true|false)$/i.test(v);
+      }));
+      check(names.length===1&&(label===undefined||names[0]===label),code);
+      [label]=names;
+    }
+    check(label!==pick,code);
+    return {label,pick};
+  }
+  function snapshot(instruction){
+    check(window.top===window&&!frames.length&&document.hasFocus()&&document.visibilityState==='visible'&&
+      document.fonts.status==='loaded'&&!document.getAnimations().length&&!document.pointerLockElement&&
+      !document.querySelector('dialog[open],[aria-modal=true i],:popover-open'));
+    const table=locate(instruction);
+    check(table instanceof HTMLTableElement&&table.caption&&table.tHead?.rows.length===1&&
+      table.tBodies.length===1&&!table.tFoot&&table.rows.length>=3&&table.rows.length<=17);
+    const rects=[visible(table.caption)];
+    check(text(table.caption)===instruction,'draft-instruction-changed');
+    const head=table.tHead.rows[0];
+    check(head.cells.length>=3&&head.cells.length<=10);
+    const headers=Array.from(head.cells,c=>{
+      check(c.tagName==='TH'&&c.colSpan===1&&c.rowSpan===1);rects.push(visible(c));return text(c);
+    });
+    const body=table.tBodies[0];
+    check(body.rows.length===table.rows.length-1);
+    const {label,pick}=discover?infer(body,headers):
+      {label:headers.indexOf(labelColumn),pick:headers.indexOf(checkColumn)};
+    check(label!==-1&&pick!==-1&&new Set(headers.map(s=>s.normalize('NFKC').toLowerCase())).size===headers.length);
+    const mapping={labelColumn:headers[label],checkColumn:headers[pick]};
+    const controls=[],rows=[],states=[];
+    for(const row of body.rows){
+      check(row.cells.length===headers.length);
+      const data=Array.from(row.cells,(c,i)=>{
+        check(c.colSpan===1&&c.rowSpan===1);rects.push(visible(c));
+        if(i!==pick)return text(c);
+        const box=c.firstElementChild;
+        check(c.childElementCount===1&&!c.textContent.trim()&&box instanceof HTMLInputElement&&
+          box.type==='checkbox'&&!box.form&&!box.disabled&&!box.readOnly&&!box.indeterminate&&
+          !box.matches('[role],[aria-checked],[popovertarget],[form]')&&
+          !box.labels.length);
+        rects.push(visible(box));controls.push(box);states.push(box.checked);
+        return null;
+      });
+      const box=controls.at(-1),nameCell=row.cells[label];
+      const ref=box.getAttribute('aria-labelledby'),name=box.getAttribute('aria-label');
+      if(name!==null)check(ref===null&&name===data[label]);
+      if(ref!==null)check(ref&&ref===nameCell.id&&!/\s/u.test(ref)&&
+        document.querySelectorAll('#'+CSS.escape(ref)).length===1);
+      rows.push({text:data[label],values:Object.fromEntries(headers.flatMap((key,i)=>
+        i===label||i===pick?[]:[[key,data[i]]]))});
+    }
+    let area;
+    if(visual){
+      const r=table.getBoundingClientRect();
+      checkCrop(table,r);
+      const x=Math.ceil(r.left),y=Math.ceil(r.top),w=Math.floor(r.right)-x,h=Math.floor(r.bottom)-y;
+      check(x>=0&&y>=0&&w>0&&h>0&&x+w<=innerWidth&&y+h<=innerHeight&&w*h<=4194304&&
+        visualViewport.scale===1&&visualViewport.offsetLeft===0&&visualViewport.offsetTop===0);
+      const boxes=controls.map(el=>{
+        const b=el.getBoundingClientRect();
+        check(b.left>=x&&b.top>=y&&b.right<=x+w&&b.bottom<=y+h);
+        return [b.x-x,b.y-y,b.width,b.height];
+      });
+      area={x,y,w,h,vw:innerWidth,vh:innerHeight,boxes};
+    }
+    return {table,controls,states,rows,area,mapping,shape:JSON.stringify([instruction,location.href,headers,mapping,rows,rects,area])};
+  }
+  const events=['input','change','click','pointerdown','keydown','focusin','blur','scroll','pagehide','resize'];
+  function stop(){
+    if(!active)return;
+    active.observer.disconnect();
+    for(const name of events)window.removeEventListener(name,active.listen,true);
+    active=null;
+  }
+  function fresh(x){
+    const b=snapshot(x.instruction);
+    check(!x.dirty&&!x.observer.takeRecords().length&&b.table===x.before.table&&b.shape===x.before.shape&&
+      b.controls.every((el,i)=>el===x.before.controls[i]&&b.states[i]===x.expected[i]),'draft-changed');
+  }
+  return (cmd)=>{
+    let clicked=false;
+    try{
+      if(cmd.op==='stop'){stop();return {ok:true};}
+      if(cmd.op==='inspect'){
+        check(!active);
+        const {rows,mapping}=snapshot(cmd.instruction);
+        return {ok:true,rows,mapping};
+      }
+      if(cmd.op==='begin'){
+        check(!active);
+        const at=performance.now(),before=snapshot(cmd.instruction);
+        const x=active={at,before,instruction:cmd.instruction,dirty:false,expected:before.states.slice(),seen:[]};
+        x.observer=new MutationObserver(()=>{x.dirty=true;});
+        x.observer.observe(document,{childList:true,attributes:true,characterData:true,subtree:true});
+        x.listen=e=>{
+          if(x.target&&e.target===x.target&&e.type===['click','input','change'][x.seen.length])x.seen.push(e.type);
+          else x.dirty=true;
+        };
+        for(const name of events)window.addEventListener(name,x.listen,true);
+        return {ok:true,rows:before.rows,area:before.area,mapping:before.mapping,href:location.href};
+      }
+      const x=active;
+      check(x);
+      if(cmd.op==='checkpoint'){check(visual&&!x.done);fresh(x);return {ok:true};}
+      if(cmd.op==='confirm'){
+        check(x.done);fresh(x);stop();return {ok:true};
+      }
+      check(cmd.op==='activate'&&!x.done&&typeof cmd.on==='boolean');
+      x.done=true;
+      const i=x.before.rows.findIndex(r=>r.text===cmd.text);
+      check(i>=0&&x.before.rows.filter(r=>r.text===cmd.text).length===1);
+      fresh(x);
+      check(performance.now()-x.at<cmd.limit,'dispatch-expired');
+      if(x.expected[i]!==cmd.on){
+        x.expected[i]=cmd.on;
+        x.target=x.before.controls[i];
+        clicked=true;
+        HTMLElement.prototype.click.call(x.target);
+        x.target=null;
+        check(x.seen.length===3,'draft-effect');
+      }
+      fresh(x);
+      return {ok:true,clicked};
+    }catch(e){
+      return {ok:false,clicked,reason:['draft-effect','draft-changed','draft-instruction-changed','draft-image-overlap',
+        'draft-table-ambiguous','draft-columns-ambiguous',
+        'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
+    }
+  };
+}
+module.exports=install;
