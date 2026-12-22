@@ -60,10 +60,11 @@ async function choose(plan,c){
   finally{c.signal.removeEventListener('abort',stop);}
 }
 async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,discover=false,expectedMapping,memory,scope,decide,approve,
-  radioGroup,agentStep,verifyObserved,agentOwnsInput=false,
+  radioGroup,relativeChoice=false,agentStep,verifyObserved,agentOwnsInput=false,
   decideFromImage,imageAvailable=true,labelOnly=false,allowScreenshots=false,reversibleDraft=false}={}){
   const visual=decideFromImage!==undefined,watching=agentStep!==undefined;
   const radio=radioGroup!==undefined;
+  need(typeof relativeChoice==='boolean'&&(!relativeChoice||radio),'invalid-relative-choice');
   need(!radio||discover===true&&textKey(radioGroup)===radioGroup&&typeof approve==='function','invalid-radio-group');
   need(watching?agentOwnsInput===true&&!visual&&decide===undefined&&discover===true&&
     [agentStep,verifyObserved,approve].every(fn=>typeof fn==='function'&&!isProxy(fn)):
@@ -195,13 +196,16 @@ async function attachDraftTable({page,tableId,labelColumn,checkColumn,caption,di
         pinned??=key;
         need(key===pinned,'draft-mapping-changed');
       }
+      const request={task,reuseChoice,...(relativeChoice?{previousSelection:data.previousSelection}:{})};
       if(lease){
         const surface=[scope,data.href,tableId??null,caption??instruction,watching?'observed-agent-v1':visual];
         if(radio)surface.push('radio',radioGroup);
-        r=await lease.run(host,{task,reuseChoice},{surface,mapping:c.mapping});
+        if(relativeChoice)surface.push('relative-v1');
+        r=await lease.run(host,request,{surface,mapping:c.mapping});
         const {rule,verified,candidates,shadows,localSinceAudit,stage}=r.choice;
-        last=Object.freeze({rule,verified,candidates,shadows,localSinceAudit,stage});
-      }else r=await habit.run({task,reuseChoice});
+        last=Object.freeze({rule,verified,candidates,shadows,localSinceAudit,stage,
+          ...(relativeChoice?{contrast:r.choice.contrast}:{})});
+      }else r=await habit.run(request);
     }catch(e){
       r={status:c.sent===false?'handoff':'inspect',dispatched:c.sent,reason:c.reason(e)};
     }finally{

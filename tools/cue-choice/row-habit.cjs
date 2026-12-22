@@ -26,7 +26,7 @@ function type(value){
     Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value);
   return 'date';
 }
-function snapshot(source){
+function snapshot(source,previousSelection){
   const {instruction,on,rows,revision}=record(source,['instruction','on','rows','revision']);
   textKey(instruction);
   need(typeof on==='boolean'&&Number.isSafeInteger(revision)&&revision>=0&&
@@ -44,13 +44,20 @@ function snapshot(source){
     return freeze({text,values:data});
   });
   need(new Set(table.map(r=>textKey(r.text).toLowerCase())).size===table.length);
-  const task=freeze({instruction,on,revision,rows:freeze(table)});
-  const identity=digest([instruction,on,schema]);
+  const relative=previousSelection!==undefined;
+  const start=relative?table.findIndex(r=>r.text===previousSelection):-1;
+  need(!relative||on&&start>=0,'invalid-row-origin');
+  const task=freeze({instruction,on,revision,rows:freeze(table),...(relative?{previousSelection}:{})});
+  const identity=digest(relative?['relative-v1',instruction,on,schema]:[instruction,on,schema]);
   // The task revision, labels and object insertion order are not variation.
-  const input=digest(table.map(r=>schema.map(([k])=>r.values[k])));
-  return {task,identity,input,schema};
+  const values=table.map(r=>schema.map(([k])=>r.values[k]));
+  const input=digest(relative?[values,start]:values);
+  const layout=relative?digest([table.map(r=>r.text),values]):undefined;
+  const content=relative?digest(values):undefined;
+  return {task,identity,input,schema,relative,start,layout,content};
 }
-function programs(schema){
+const movement=op=>['next','previous','higher','lower'].includes(op);
+function programs(schema,relative){
   const out=[];
   const filters=[null];
   for(const [key,t] of schema)if(t==='flag'){
@@ -62,18 +69,37 @@ function programs(schema){
   for(const [key,t] of schema)if(t!=='flag'){
     for(const where of filters)for(const op of ['min','max'])out.push({op,key,where});
   }
+  if(relative){
+    for(const where of filters){
+      for(const op of ['next','previous'])out.push({op,where});
+      for(const [key,t] of schema)if(t!=='flag'){
+        for(const op of ['higher','lower'])out.push({op,key,where});
+      }
+    }
+  }
   return out;
 }
-function select(rule,rows){
+function select(rule,rows,start){
   const {where,key,op}=rule;
-  const pool=where?rows.filter(r=>r.values[where.key]===where.value):rows;
+  const eligible=r=>!where||r.values[where.key]===where.value;
+  if(op==='next'||op==='previous'){
+    const step=op==='next'?1:-1;
+    for(let i=start+step;i>=0&&i<rows.length;i+=step)if(eligible(rows[i]))return rows[i].text;
+    return;
+  }
+  let pool=where?rows.filter(eligible):rows;
+  if(op==='higher'||op==='lower'){
+    const current=rows[start].values[key];
+    pool=pool.filter(r=>op==='higher'?r.values[key]>current:r.values[key]<current);
+  }
   if(op==='only')return pool.length===1?pool[0].text:undefined;
   if(!pool.length)return;
-  const best=pool.filter(r=>pool.every(q=>op==='min'?r.values[key]<=q.values[key]:r.values[key]>=q.values[key]));
+  const ascending=op==='min'||op==='higher';
+  const best=pool.filter(r=>pool.every(q=>ascending?r.values[key]<=q.values[key]:r.values[key]>=q.values[key]));
   return best.length===1?best[0].text:undefined;
 }
-function empty(identity){
-  return {identity,seen:0,examples:new Set(),checks:0,uses:0,ready:false,frozen:false,rules:[]};
+function empty(identity,relative=false){
+  return {identity,...(relative?{origins:new Map(),contrast:false}:{}),seen:0,examples:new Set(),checks:0,uses:0,ready:false,frozen:false,rules:[]};
 }
 function resetChecks(s){
   s.ready=false;s.checks=0;s.uses=0;s.shadow=undefined;
@@ -81,12 +107,13 @@ function resetChecks(s){
 // Store the agreement of each schema-derived program, never its output.
 // An absent min/max prediction is different from a counterexample.
 function evidence(frame,text){
-  const {task:{rows},schema,input}=frame;
-  const votes=programs(schema).map(rule=>{
-    const guess=select(rule,rows);
+  const {task:{rows},schema,input,start,relative,layout}=frame;
+  const votes=programs(schema,relative).map(rule=>{
+    const guess=select(rule,rows,start);
+    if(relative)return guess===text?'y':'n';
     return guess===text?'y':guess===undefined&&rule.op!=='only'?'-':'n';
   }).join('');
-  return {input,name:digest(text),slot:digest(rows.findIndex(r=>r.text===text)),votes};
+  return {input,...(relative?{layout,content:frame.content,origin:digest(start)}:{}),name:digest(text),slot:digest(rows.findIndex(r=>r.text===text)),votes};
 }
 const fingerprint=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
 const validHistory=ok=>need(ok,'draft-invalid-history');
@@ -98,11 +125,13 @@ function reduce(s,schema,e){
     validHistory(s.ready&&s.uses<5);
     s.uses++;return;
   }
-  const list=programs(schema);
-  validHistory(e&&Object.keys(e).length===4&&fingerprint(e.name)&&fingerprint(e.slot)&&
+  const relative=!!s.origins;
+  const list=programs(schema,relative);
+  validHistory(e&&Object.keys(e).length===(relative?7:4)&&fingerprint(e.name)&&fingerprint(e.slot)&&
     fingerprint(e.input)&&typeof e.votes==='string'&&e.votes.length===list.length&&
     /^[yn-]+$/.test(e.votes)&&list.every((p,i)=>p.op!=='only'||e.votes[i]!=='-'));
   const {input,name,slot,votes}=e;
+  if(relative)validHistory(fingerprint(e.content)&&fingerprint(e.layout)&&fingerprint(e.origin)&&!votes.includes('-'));
   if(!s.seen){
     // Exactly one fixed slot and one fixed name match the first choice.
     s.rules=[{op:'name',value:name},{op:'slot',value:slot},...list.map((p,i)=>({...p,i}))];
@@ -111,17 +140,28 @@ function reduce(s,schema,e){
   const fresh=!s.examples.has(input);
   if(fresh&&s.examples.size>=256){resetChecks(s);s.frozen=true;return;}
   s.examples.add(input);
+  // Only matched tables with distinct starting rows AND different
+  // verified destinations establish dependence on the starting state.
+  const priorContrast=s.contrast;
+  if(relative&&!s.contrast){
+    const prior=s.origins.get(e.layout);
+    if(prior&&prior.origin!==e.origin&&prior.slot!==slot){
+      s.contrast=true;s.origins.clear();
+    }else if(!prior&&s.origins.size<256)s.origins.set(e.layout,{origin:e.origin,slot});
+  }
   s.rules=s.rules.filter(rule=>rule.op==='name'?rule.value===name:
     rule.op==='slot'?rule.value===slot:votes[rule.i]!=='n');
   s.seen++;
   if(!s.rules.length){s.frozen=true;resetChecks(s);return;}
   if(!solo){resetChecks(s);return;}
   const rule=s.rules[0];
-  if(!['min','max','only'].includes(rule.op)||votes[rule.i]!=='y'){resetChecks(s);return;}
+  const learnable=relative?priorContrast&&movement(rule.op):['min','max','only'].includes(rule.op);
+  if(!learnable||votes[rule.i]!=='y'){resetChecks(s);return;}
   if(s.ready){s.uses=0;return;}
   if(!fresh)return;
-  if(!s.shadow){s.shadow={input,name,slot};s.checks=1;}
-  else if(s.shadow.input!==input&&s.shadow.slot!==slot&&s.shadow.name!==name){
+  if(!s.shadow){s.shadow={input,name,slot,origin:e.origin,content:e.content};s.checks=1;}
+  else if(s.shadow.input!==input&&s.shadow.slot!==slot&&s.shadow.name!==name&&
+      (!relative||s.shadow.origin!==e.origin&&s.shadow.content!==e.content)){
     s.checks=2;s.ready=true;s.uses=0;
   }
 }
@@ -157,9 +197,9 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library,store){
       return;
     }
     if(s.identity===frame.identity)return;
-    if(!journal){s=empty(frame.identity);return;}
+    if(!journal){s=empty(frame.identity,frame.relative);return;}
     validHistory(!s.identity&&(!journal.identity||journal.identity===frame.identity));
-    const candidate=empty(frame.identity);
+    const candidate=empty(frame.identity,frame.relative);
     for(const event of journal.events)reduce(candidate,frame.schema,event);
     journal.identity=frame.identity;s=candidate;
   }
@@ -174,15 +214,16 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library,store){
     const {op,key,where}=s.rules[0];
     return freeze({op,...(key?{key}:{}),...(where?{where:freeze({...where})}:{})});
   }
-  const counts=()=>freeze({rule:ruleSummary(),verified:s.seen,candidates:s.rules.length,shadows:s.checks,localSinceAudit:s.uses,
+  const counts=()=>freeze({...(s.origins?{contrast:s.contrast}:{}),rule:ruleSummary(),verified:s.seen,candidates:s.rules.length,shadows:s.checks,localSinceAudit:s.uses,
     stage:closed?'closed':s.frozen?'frozen':s.recheck?'recheck':s.ready?'ready':s.rules.length===1?'shadow':s.seen?'ambiguous':'cold'});
   function close(){need(!busy,'row-busy');closed=true;library?.clear();s=empty();}
-  async function run({task:raw,loadRows,reuseChoice=false,allowLocal=false,timeoutMs,dispatchWithinMs,signal}={}){
+  async function run({task:raw,previousSelection,loadRows,reuseChoice=false,allowLocal=false,timeoutMs,dispatchWithinMs,signal}={}){
     need(!closed&&!busy,'row-unavailable');
     need(typeof reuseChoice==='boolean'&&typeof allowLocal==='boolean');
     const lazy=loadRows!==undefined;
     need(!lazy||typeof loadRows==='function'&&!isProxy(loadRows));
-    let frame=lazy?undefined:snapshot(raw);
+    need(previousSelection===undefined||!library&&!lazy,'invalid-row-origin');
+    let frame=lazy?undefined:snapshot(raw,previousSelection);
     const seed=lazy?record(raw,['revision','instruction','on']):frame.task;
     const version=seed.revision;
     need(Number.isSafeInteger(version)&&version>=0);
@@ -214,7 +255,7 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library,store){
         const {task}=frame;
         bind(frame);
         const rule=s.ready?s.rules[0]:undefined;
-        const predicted=rule&&select(rule,task.rows);
+        const predicted=rule&&select(rule,task.rows,frame.start);
         rechecking=!!s.recheck;
         local=!!(reuseChoice&&predicted&&s.uses<5&&!rechecking);
         source=local?'local':'agent';
@@ -222,7 +263,7 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library,store){
         if(signal.aborted||current()!==version||typeof text!=='string'||!task.rows.some(r=>r.text===text))return;
         // On restart or mandatory audit a promoted rule is a prediction.
         // Do not send a disputed row to approval or the input adapter.
-        if(store&&!local&&predicted&&predicted!==text){conflict=veto=true;return;}
+        if((store||frame.relative)&&!local&&predicted&&predicted!==text){conflict=veto=true;return;}
         confirmed=!!(rechecking&&predicted===text&&!s.examples.has(frame.input));
         store?.current();
         selected=freeze({text,on:task.on});
@@ -251,7 +292,7 @@ function makeHabit({pilot,revision,decide,approve}={},journal,library,store){
         if(confirmed)s.recheck=false;
       }
       return freeze({...result,choice:freeze({source,veto,accepted,...counts(),
-        ...(store?{rechecking,conflict}:{}),
+        ...(store?{rechecking,conflict}:frame?.relative?{conflict}:{}),
         ...(library?{retained:library.has(s.identity)}:{})})});
     }catch(e){update(frame,'reset');throw e;}
     finally{busy=false;}

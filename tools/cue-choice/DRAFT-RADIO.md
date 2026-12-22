@@ -1,6 +1,6 @@
 # 学会切换单选项 / Learning a radio selection
 
-[English](#english) · [Python 示例](observe_agent.py) · [旁观点击](OBSERVE-AGENT.md) · [原生表格要求](DRAFT-TABLE.md) · [Node 测试](test/draft-radio.test.cjs) · [Python 测试](test/test_radio_draft.py)
+[English](#english) · [从当前项出发 / Relative choices](RELATIVE-CHOICE.md) · [Python 示例](observe_agent.py) · [旁观点击](OBSERVE-AGENT.md) · [原生表格要求](DRAFT-TABLE.md) · [Node 测试](test/draft-radio.test.cjs) · [Python 测试](test/test_radio_draft.py)
 
 在一张预览表中，新的单选项被选中时，原来的选项会自动取消。宿主有时只允许替换某些旧值。它现在可以看到原选项和拟选项，先判断是否允许这次替换，再由本地执行。若由已有代理自己点击，宿主负责事先授权它，ReflexLoop 只旁观并请求事后核验。
 
@@ -75,7 +75,7 @@ async function preview(queue, agent, policy) {
 
 - 沿用原生草稿表格的限制。单选模式要求每行一个无表单归属、可见、启用的原生 radio，组内起初恰有一个已选项。所有成员必须在同一张表内。页面中同组多出一个隐藏项也会拒绝。暂不支持自绘控件、ARIA 模拟按钮和空选择。
 - 宿主显式提供 radio_group 或 radioGroup。只接受 on=True。提案或本地目标已选中时，授权通过后返回 already，不点击。省略组名时仍按复选框检查。控制类型、单选组、任务指令和字段结构分别限定经验的使用范围。
-- previousSelection 表示动作前的行名。宿主可据此保留受保护的旧选项。规则根据当前表格值推断目标，不学习“选中当前行的下一行”等依赖旧状态的指令。请限制在答案由当前表格和任务决定的场景。
+- previousSelection 表示动作前的行名。宿主可据此保留受保护的旧选项。默认规则根据表格值推断目标。依赖旧选项的任务可显式启用[相对选择](RELATIVE-CHOICE.md)。
 - 若按[旁观模式](OBSERVE-AGENT.md)接入，需提供原代理的单步操作、事后验收和本地操作前的授权。原代理必须实际切换一次。静默跳过、点击已选项或结果不确定时停下检查。已执行的外部操作无法由观察者撤销。
 - 原生执行前后核对文档、组成员和选中状态，同时检查同一文档内其他原生单选和复选的 checked 与 indeterminate。采样间一度发生又消失的属性变化可能无法检测。只适用于可信、独占、可撤销、无外部副作用的草稿应用。出现 inspect 时停止输入，人工核对当前状态，禁止自动重试。
 
@@ -85,6 +85,6 @@ Select a different row in a trusted, reversible draft table. A native radio sele
 
 The examples use a read-only proposal agent. For observation, add radio_group in Python or radioGroup in Node to the [existing agent adapter](OBSERVE-AGENT.md). The external agent must have prior permission and make one real selection change. The observer cannot control or undo that input. An unobservable skip or unconfirmed effect requires inspection. A local or proposed target already selected can return already without clicking.
 
-Specify an exact native name and on=true. Each row needs one visible, enabled, form-free native radio. The entire group must be present, with exactly one initial selection. Additional hidden group members, custom controls and ARIA substitutes are unsupported. The adapter checks membership, the selected row and other native radio and checkbox states in the document. Transient changes between checks can be missed. Use exclusive input. Do not retry uncertain actions. Restrict reuse to goals determined by table values, independent of the previous selection.
+Specify an exact native name and on=true. Each row needs one visible, enabled, form-free native radio. The entire group must be present, with exactly one initial selection. Additional hidden group members, custom controls and ARIA substitutes are unsupported. The adapter checks membership, the selected row and other native radio and checkbox states in the document. Transient changes between checks can be missed. Use exclusive input. Do not retry uncertain actions. The default mode expects goals independent of the previous selection. For state-dependent goals enable [relative choices](RELATIVE-CHOICE.md).
 
 The offline walkthrough uses seven fresh documents and an independent second group. A scripted Playwright agent acts on pages 1–4 and 6. Local activation handles pages 5 and 7. With --restart a new Node worker opens on each page. No live model latency is measured.

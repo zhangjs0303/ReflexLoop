@@ -99,8 +99,11 @@ class DraftSession:
     def __init__(self, *, scope, authority, approve, decide=None,
                  decide_from_image=None, deepseek=None, reversible_draft=False,
                  allow_screenshots=False, storage=None, node="node",
-                 agent_step=None, verify_observed=None, agent_owns_input=False, radio_group=None):
+                 agent_step=None, verify_observed=None, agent_owns_input=False, radio_group=None,
+                 relative_choice=False):
         _check(radio_group is None or _text(radio_group))
+        _check(type(relative_choice) is bool and (not relative_choice or radio_group is not None))
+        self._relative = relative_choice
         self._radio = radio_group
         self._watch = agent_step is not None
         if self._watch:
@@ -165,6 +168,7 @@ class DraftSession:
             init = {"op": "open", "scope": self._scope, "visual": self._visual}
             if self._radio is not None:
                 init["radioGroup"] = self._radio
+                init["relativeChoice"] = self._relative
             if self._watch:
                 init["watchAgent"] = True
             if self._deepseek:
@@ -176,6 +180,8 @@ class DraftSession:
                 keys = [channel, self._owner, self._storage["domain"]]
                 if self._radio is not None:
                     keys.extend(["radio", self._radio])
+                if self._relative:
+                    keys.append("relative-v1")
                 binding = json.dumps(keys,
                                      ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 init["storage"] = {**self._storage, "domain": hashlib.sha256(binding).hexdigest()}
@@ -395,6 +401,8 @@ class DraftSession:
                         answer = await consult(self._teacher, image, data["goal"])
                     else:
                         _check(data["instruction"] == instruction and data["on"] is on)
+                        if self._relative:
+                            _check(previous_selection is not None and data["previousSelection"] == previous_selection)
                         answer = await consult(self._teacher, data)
                 elif kind in ("approve", "verifyObserved"):
                     guard()
@@ -414,6 +422,8 @@ class DraftSession:
                         _check(data["mapping"]["radioGroup"] == self._radio
                                and data["mapping"]["previousSelection"] == previous_selection
                                and sum(r["text"] == previous_selection for r in task["rows"]) == 1)
+                    if self._relative:
+                        _check(task["previousSelection"] == previous_selection)
                     callback = self._verify if external else self._approve
                     answer = await consult(callback, task, goal, data["mapping"]) is True
                     if answer:
