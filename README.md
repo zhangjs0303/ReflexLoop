@@ -26,6 +26,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[Python 选行与操作 / Choose and act in Chromium](tools/cue-choice/PYTHON-ROWS.md) · `python3 tools/cue-choice/row_practice.py`
+
 [Python 换面板回放 / Apple Vision replay](tools/cue-choice/PYTHON-SWITCH.md) · `python3 -B tools/cue-choice/test/switch_replay.py --early`
 
 [Python 接入 DeepSeek Harness / Check the local image teacher](tools/cue-choice/PYTHON-HARNESS.md) · `python3 tools/cue-choice/reflexloop_draft.py --check-deepseek`

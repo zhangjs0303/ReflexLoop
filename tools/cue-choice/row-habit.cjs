@@ -223,4 +223,36 @@ function createRecordedRowHabit({pilot,revision,decide,approve}={},journal){
 function describeRowSchema(task){
   return freeze(snapshot(task).schema.map(([column,kind])=>freeze({column,kind})));
 }
-module.exports={createRowHabit,createRecordedRowHabit,describeRowSchema};
+// One owner session, several exact instructions. Never evict a veto or
+// pending audit to make room. An overflow request receives no local rule.
+function createRowLibrary(options){
+  const states=new Map();
+  let busy=false,closed=false;
+  async function run({task,allowLocal=false,reuseChoice=false,timeoutMs,dispatchWithinMs,signal}={}){
+    need(!closed&&!busy,'row-unavailable');
+    need(typeof allowLocal==='boolean'&&typeof reuseChoice==='boolean');
+    const frame=snapshot(task);
+    let habit=states.get(frame.identity);
+    if(!habit){
+      habit=createRowHabit(options);
+      if(states.size<8)states.set(frame.identity,habit);
+    }
+    const retained=states.has(frame.identity);
+    busy=true;
+    try{
+      const result=await habit.run({task:frame.task,allowLocal,reuseChoice:retained&&reuseChoice,
+        timeoutMs,dispatchWithinMs,signal});
+      return freeze({...result,choice:freeze({...result.choice,retained})});
+    }finally{
+      busy=false;
+      if(!retained)habit.close();
+    }
+  }
+  function close(){
+    need(!busy,'row-busy');
+    for(const habit of states.values())habit.close();
+    states.clear();closed=true;
+  }
+  return freeze({run,close});
+}
+module.exports={createRowHabit,createRecordedRowHabit,describeRowSchema,createRowLibrary};

@@ -90,9 +90,10 @@ async function main(resources){
     }catch{failPipe();}
     finally{reading=false;}
   }
+  const planning=kind=>['goal','rowChoose','rowApprove'].includes(kind);
   async function ask(kind,data){
     need(!failed&&waiting.size<2&&(!waiting.size||[...waiting.values()].every(
-      item=>(kind==='goal')!==(item.kind==='goal'))));
+      item=>planning(kind)!==planning(item.kind))));
     const seq=++serial;
     return new Promise((resolve,reject)=>{
       waiting.set(seq,{resolve,reject,kind});
@@ -135,6 +136,11 @@ async function main(resources){
     recognize,
     readState:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
     permit:data=>ask('permit',data)});
+  // Python owns the authoritative, revisioned source. Its callbacks see
+  // only the table and the proposed goal, never the learner's rule or route.
+  let generation;
+  const rows=require('./row-habit.cjs').createRowLibrary({pilot,revision:()=>generation,
+    decide:()=>ask('rowChoose',{}),approve:(_,goal)=>ask('rowApprove',goal)});
   await send({ready:true});
   while(true){
     const {value:m,done}=await input.next();
@@ -145,14 +151,19 @@ async function main(resources){
       await send(result);
       return;
     }
-    need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
-    need(!m.reserved||(m.visit>visit&&['set','planned'].includes(m.op)&&m.request.allowLocal===true));
+    need(shape(m,['op','visit','request','reserved'])&&typeof m.reserved==='boolean'&&['set','prepare','planned','arrival','rows'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
+    need(!m.reserved||(m.visit>visit&&['set','planned','rows'].includes(m.op)&&m.request.allowLocal===true));
     visit=m.visit;
     const control=m.reserved?new AbortController():undefined;
     reservation=control&&{visit,signal:control.signal};
     const prior=resources.ocr?.stats();
     let r;
-    if(m.op==='arrival'){
+    if(m.op==='rows'){
+      need(shape(m.request,['task','reuseChoice','allowLocal','timeoutMs','dispatchWithinMs']));
+      generation=m.request.task.revision;
+      r=await rows.run(m.request);
+      generation=undefined;
+    }else if(m.op==='arrival'){
       need(shape(m.request,['maxFrames','earlyLayout','allowLocal','timeoutMs','dispatchWithinMs']));
       need(!m.request.earlyLayout||resources.ocr&&m.request.allowLocal===true);
       r=await onArrival(pilot,ask,m.request);
@@ -176,7 +187,7 @@ async function main(resources){
     await send({result:info,proposed:dispatched,retire});
     if(retire)return;
   }
-  pilot.close();
+  rows.close();pilot.close();
 }
 if(require.main===module){
   const resources={};

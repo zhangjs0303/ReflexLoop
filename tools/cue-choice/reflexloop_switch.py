@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-__all__ = ["SwitchSession", "PanelReservation"]
+__all__ = ["SwitchSession", "PanelReservation", "RowSource"]
 _LIMIT = 12 * 1024 * 1024
 _MAX_PNG = 8 * 1024 * 1024
 
@@ -32,6 +32,41 @@ def _pack(shot):
     png, version = shot
     _need(type(png) is bytes and 45 <= len(png) <= _MAX_PNG and _version(version))
     return {"png": base64.b64encode(png).decode("ascii"), "version": version}
+
+
+class RowSource:
+    """Callbacks for one trusted source of structured, reversible tasks.
+
+    snapshot() is a cheap synchronous read of the current task and revision.
+    await choose(task) returns one exact label or None. await approve(task,
+    goal) returns a strict bool. Neither callback can dispatch an input.
+    """
+    __slots__ = ("_snapshot", "_choose", "_approve")
+
+    def __init__(self, *, snapshot, choose, approve):
+        _need(all(callable(f) for f in (snapshot, choose, approve)))
+        self._snapshot, self._choose, self._approve = snapshot, choose, approve
+
+    def _read(self):
+        task = self._snapshot()
+        _need(type(task) is dict and set(task) == {"revision", "instruction", "on", "rows"})
+        _need(type(task["revision"]) is int and 0 <= task["revision"] < 2**53
+              and type(task["instruction"]) is str and 0 < len(task["instruction"]) <= 256
+              and type(task["on"]) is bool)
+        rows = task["rows"]
+        _need(type(rows) is list and 2 <= len(rows) <= 16)
+        for row in rows:
+            _need(type(row) is dict and set(row) == {"text", "values"}
+                  and type(row["text"]) is str and 0 < len(row["text"]) <= 256)
+            values = row["values"]
+            _need(type(values) is dict and 1 <= len(values) <= 8)
+            for k, v in values.items():
+                _need(type(k) is str and 0 < len(k) <= 48)
+                _need(type(v) is bool or type(v) is int and abs(v) < 2**53
+                      or type(v) is str and len(v) == 10)
+        # Distinguish False from 0 and pin order, label, type, value and
+        # intent. The shared Node core also validates dates and the schema.
+        return json.dumps(task, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
 class PanelReservation:
@@ -73,7 +108,7 @@ class SwitchSession:
 
     def __init__(self, *, authority, visit, capture, recognize=None, mac_ocr=None, read_state,
                  permit, act, exclusive_reversible=False, edge_tolerance=False, return_lease=None,
-                 learn_from_peers=False, pixel_labels=False, memory=None, node="node"):
+                 learn_from_peers=False, pixel_labels=False, memory=None, row_source=None, node="node"):
         _need(exclusive_reversible is True and type(edge_tolerance) is bool
               and type(learn_from_peers) is bool and type(pixel_labels) is bool)
         if mac_ocr is None:
@@ -82,6 +117,9 @@ class SwitchSession:
             _need(sys.platform == "darwin" and type(mac_ocr) is str
                   and mac_ocr in ("auto", "en-US") and pixel_labels and recognize is None)
         _need(return_lease is None or callable(return_lease))
+        _need(row_source is None or type(row_source) is RowSource)
+        self._rows = row_source
+        self._row_revision = -1
         self._lease = return_lease
         self._authority = authority
         self._visit = visit
@@ -213,10 +251,20 @@ class SwitchSession:
                                    "allowLocal": allow_local, "timeoutMs": timeout_ms,
                                    "dispatchWithinMs": dispatch_ms}, receive, revision)
 
+    async def run_rows(self, *, reuse_choice=False, allow_local=False, timeout_ms=30000,
+                       dispatch_within_ms=None):
+        """Choose a row and operate its switch under one shared deadline."""
+        _need(self._rows is not None and not self._dead and not self._busy
+              and type(allow_local) is bool and type(reuse_choice) is bool)
+        dispatch_ms = timeout_ms if dispatch_within_ms is None else dispatch_within_ms
+        return await self._request("rows", {"reuseChoice": reuse_choice, "allowLocal": allow_local,
+                                   "timeoutMs": timeout_ms, "dispatchWithinMs": dispatch_ms})
+
     async def _request(self, operation, payload, decide=None, revision=None):
-        _need(operation in ("prepare", "set", "planned", "arrival"))
+        _need(operation in ("prepare", "set", "planned", "arrival", "rows"))
         arrival = operation == "arrival"
-        planning = operation == "planned" or arrival
+        choosing = operation == "rows"
+        planning = operation == "planned" or arrival or choosing
         preparing = operation == "prepare"
         timeout_ms = payload["timeoutMs"]
         dispatch_ms = payload.get("dispatchWithinMs", timeout_ms)
@@ -230,7 +278,7 @@ class SwitchSession:
 
         async def process():
             nonlocal fired, attempted, retire
-            visit = self._visit()
+            visit = submitted_visit if choosing else self._visit()
             _need(type(visit) is int and 0 <= visit < 2**53 and visit >= self._last_visit)
             if arrival and visit == self._last_visit:
                 _need(self._authority() == self._owner)
@@ -242,8 +290,28 @@ class SwitchSession:
             current = None
             decision = goal = None
             epoch = payload.get("epoch")
+            teacher_label = None
+            reviewed = False
+            if choosing:
+                _need(self._authority() == self._owner)
+                task = payload["task"] = json.loads(source)
+                if task["revision"] <= self._row_revision:
+                    return {"status": "handoff", "reason": "row-revision-reused", "route": "none"}
+                self._row_revision = task["revision"]
+                labels = {row["text"] for row in task["rows"]}
+
+            revoked = False
 
             def guard(dispatch=False):
+                # The concurrent planner may notice a transient change before
+                # the capture loop. A later matching snapshot cannot undo it.
+                nonlocal revoked
+                _need(not revoked)
+                revoked = True
+                check(dispatch)
+                revoked = False
+
+            def check(dispatch):
                 if planning and epoch is not None:
                     version = revision()
                     _need(type(version) is int and version == epoch)
@@ -252,10 +320,29 @@ class SwitchSession:
                 _need(type(current_visit) is int and current_visit == visit)
                 if hold is not None:
                     _need(self._lease() is hold and not hold._revoked and hold._visit == visit)
+                if choosing:
+                    _need(self._rows._read() == source)
                 now = time.monotonic()
                 _need((now - start) * 1000 < timeout_ms)
                 if dispatch and (not arrival or arrived is not None):
                     _need((now - (arrived if arrival else start)) * 1000 < dispatch_ms)
+
+            async def choose_row(seq):
+                nonlocal teacher_label
+                try:
+                    guard(True)
+                    reply = await self._rows._choose(json.loads(source))
+                    if type(reply) is str and reply in labels:
+                        teacher_label = reply
+                except (Exception, asyncio.CancelledError):
+                    teacher_label = None
+                if not active or self._dead:
+                    return
+                try:
+                    guard(True)
+                except Exception:
+                    teacher_label = None
+                await self._send({"seq": seq, "answer": teacher_label})
 
             async def plan(seq):
                 nonlocal goal, epoch, arrived
@@ -320,12 +407,29 @@ class SwitchSession:
                     if preparing:
                         _need(kind in ("capture", "recognize"))
                     if kind == "goal":
-                        _need(planning and decision is None and data == {})
+                        _need(planning and not choosing and decision is None and data == {})
                         decision = asyncio.create_task(plan(self._serial))
+                        continue
+                    if kind == "rowChoose":
+                        _need(choosing and decision is None and not reviewed and data == {})
+                        decision = asyncio.create_task(choose_row(self._serial))
+                        continue
+                    if kind == "rowApprove":
+                        guard(True)
+                        _need(choosing and not reviewed and type(data) is dict
+                              and set(data) == {"text", "on"} and data["text"] in labels
+                              and data["on"] is task["on"]
+                              and (decision is None or teacher_label == data["text"]))
+                        reviewed = True
+                        ok = await self._rows._approve(json.loads(source), data.copy())
+                        guard(True)
+                        if ok is True:
+                            goal = data.copy()
+                        await self._send({"seq": self._serial, "answer": ok is True})
                         continue
                     if planning and kind in ("readState", "permit", "propose"):
                         _need(goal is not None)
-                        if arrival and not fired:
+                        if (arrival or choosing) and not fired:
                             guard(True)
                         if kind == "permit":
                             _need(data["intent"] == goal)
@@ -381,6 +485,12 @@ class SwitchSession:
                     decision.add_done_callback(lambda f: None if f.cancelled() else f.exception())
 
         try:
+            if choosing:
+                # Pin both ends before wait_for can schedule the transaction
+                # on a later event loop turn. The live guard rechecks both.
+                _need(self._authority() == self._owner)
+                submitted_visit = self._visit()
+                source = self._rows._read()
             result = await asyncio.wait_for(process(), timeout_ms / 1000)
             if result["status"] == "inspect" or retire:
                 await self.close()

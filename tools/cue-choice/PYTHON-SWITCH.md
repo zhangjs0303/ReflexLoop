@@ -2,6 +2,8 @@
 
 [English](#english) · [宿主接口 / Host contract](MUSCLE.md#python) · [查看录制画面 / Frames](samples/watch-panels.html)
 
+[从任务表学习目标 / Learn which switch to operate](PYTHON-ROWS.md)
+
 在 A 上学会开关，切到 B 开启 MUTE，再去 C 关闭 PINK。回 B 时要开的是 ECHO。保留的是标签和位置的关系，每次仍须重新读当前画面、目标和开关状态。
 
 ## 跑一次回放

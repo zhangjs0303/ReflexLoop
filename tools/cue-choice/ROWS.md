@@ -4,6 +4,8 @@
 
 先给代理四个服务和各自的到期日，要求它打开最早到期那一项的预览。头两次最早到期的碰巧都是第一行 API。下次最早日期挪到第四行，或者换一张完全陌生的表，代理凭什么知道该选谁？
 
+[Python 多任务版本 / Retain independent rules across instructions](PYTHON-ROWS.md)
+
 [直接读取并勾选普通 HTML 草稿表格 / Native draft checkboxes](DRAFT-TABLE.md) 支持网页内的原生复选框，无需截图识字。
 
 可选的[双屏截图模式 / Two-screen input](SCREEN-ROWS.md)可以从一张 Canvas 截图提取任务表，再定位另一页的开关。
