@@ -1,0 +1,79 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createPractice,demo}=require('../practice.cjs');
+let chromium;
+try{({chromium}=require('playwright'));}catch(e){if(process.env.REPLAY_VIEWER||e.code!=='MODULE_NOT_FOUND')throw e;}
+const gated={skip:!chromium,timeout:60000};
+test('headless settings accept fresh labels and a changed mind after an overlay',gated,async t=>{
+  const s=await createPractice({names:[['Web','API','DB','Jobs'],['Log','Ops','Build'],['East','West','Day','Night']]});
+  t.after(()=>s.close());
+  for(const [panel,i,on,notice] of demo){
+    const text=s.names['ABC'.indexOf(panel)][i];
+    const e=await s.run({panel,text,on,notice});
+    assert.equal(e.correct,true,JSON.stringify(e));
+    assert.equal(e.teacherReads,e.step<=3?2:0);
+    assert.equal(e.result.route,e.step<=3?'agent':notice==='show'?'none':'local');
+  }
+  assert.deepEqual(s.log[7].events,[]);
+  assert.equal(s.log[7].result.stage,'suspended');
+  assert.equal(s.log[8].result.watch.mode,'restored');
+  assert.deepEqual(s.log[8].events.map(e=>e.text),['Night']);
+  assert.equal(s.counts().reader.layouts,3);
+});
+test('a second row may teach the inverse direction and a new third row must confirm',gated,async t=>{
+  const s=await createPractice();t.after(()=>s.close());
+  for(const [text,on,stage] of [['API',true,'observed'],['TLS',false,'shadow'],['DNS',true,'active']]){
+    const e=await s.run({panel:'A',text,on});
+    assert.equal(e.result.stage,stage,JSON.stringify(e));
+  }
+  const e=await s.run({panel:'B',text:'Mail',on:true});
+  assert.equal(e.result.route,'local');assert.equal(e.correct,true);
+});
+test('Chromium reader discards stale images, duplicate and obscured labels',gated,async t=>{
+  const {openSettings}=require('../settings-fixture.cjs');
+  const app=await openSettings();t.after(()=>app.close());
+  const png=await app.page.screenshot();
+  const scan=await app.labels(png);
+  assert.deepEqual(scan.lines.map(l=>l.text),['API','DNS','TLS','VPN']);
+  assert.deepEqual(Object.keys(scan.lines[0]).sort(),['confidence','height','text','width','x','y']);
+  await app.page.locator('label').first().evaluate(el=>el.textContent='DNS');
+  await assert.rejects(app.labels(png),/web-mark-frame/);
+  await assert.rejects(app.labels(await app.page.screenshot()),/web-targets-unavailable/);
+  await app.page.locator('label').first().evaluate(el=>{
+    el.textContent='API';
+    const cover=document.createElement('span');
+    cover.style.cssText='position:absolute;background:black;inset:0;z-index:10;pointer-events:none';
+    document.body.append(cover);
+  });
+  await assert.rejects(app.labels(await app.page.screenshot()),/web-targets-unavailable/);
+});
+test('the command surface rejects malformed labels without launching a browser',async()=>{
+  await assert.rejects(createPractice({names:[['A','B','C','a'],['X','Y','Z'],['Q','R','S','T']]}));
+});
+test('fresh web labels with no decorative bars or Apple Vision',gated,async t=>{
+  const {openSettings}=require('../settings-fixture.cjs');
+  const app=await openSettings(),pilot=app.connect({edgeTolerance:true,learnFromPeers:true});
+  t.after(async()=>{pilot.close();await app.close();});
+  await app.page.locator('aside').evaluateAll(elements=>elements.forEach(el=>el.remove()));
+  assert.equal(await app.page.locator('aside').count(),0);
+  for(const text of ['API','VPN','DNS']){
+    const r=await pilot.run({text,on:true,allowLocal:true});
+    assert.equal(r.status,'changed',JSON.stringify(r));
+  }
+  await app.show(2);
+  const r=await pilot.run({text:'Mint',on:true,allowLocal:true});
+  assert.equal(r.route,'local');assert.equal(r.status,'changed',JSON.stringify(r));
+  const {events,rows}=await app.read();
+  assert.equal(events.at(-1).text,'Mint');assert.ok(rows.find(r=>r.text==='Mint').on);
+});
+test('two plausible mark columns are ambiguous even with perfect DOM labels',gated,async t=>{
+  const {openSettings}=require('../settings-fixture.cjs');
+  const app=await openSettings(),pilot=app.connect({edgeTolerance:true,learnFromPeers:true});
+  t.after(async()=>{pilot.close();await app.close();});
+  await app.page.locator('aside').evaluateAll(list=>list.forEach(el=>el.style.cssText=
+    'flex:none;width:52px;min-width:52px;height:52px;background:#222'));
+  const r=await pilot.run({text:'API',on:true,allowLocal:true});
+  assert.equal(r.status,'handoff');assert.equal(r.reason,'unknown-mark-layout');
+  assert.equal((await app.read()).events.length,0);
+});

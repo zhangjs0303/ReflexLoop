@@ -109,7 +109,7 @@ private func readPNG(_ input: Data) throws -> CGImage {
 private func recognize(_ image: CGImage) throws -> Frame {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
-    request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+    request.recognitionLanguages = CommandLine.arguments.last == "--english" ? ["en-US"] : ["zh-Hans", "zh-Hant", "en-US"]
     request.usesLanguageCorrection = false
     try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
     let w = image.width, h = image.height
@@ -159,7 +159,7 @@ do {
             guard input.count <= maxBytes else { throw Failure.tooLarge }
         }
         FileHandle.standardOutput.write(try encoded(input))
-    } else if Array(CommandLine.arguments.dropFirst()) == ["--worker"] {
+    } else if [["--worker"], ["--worker", "--english"]].contains(Array(CommandLine.arguments.dropFirst())) {
         while let header = try readBytes(8, allowEOF: true) {
             try autoreleasepool {
                 let size = header[4..<8].reduce(0) { ($0 << 8) | Int($1) }

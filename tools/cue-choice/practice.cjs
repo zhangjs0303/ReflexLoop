@@ -1,0 +1,176 @@
+'use strict';
+// Headless, local, isolated sandbox. Neither a model client nor a server.
+// The native checkbox reader is deliberately identified as a test double.
+const assert=require('node:assert/strict');
+const {performance}=require('node:perf_hooks');
+const fs=require('node:fs'),path=require('node:path');
+const {textKey}=require('./switch-map.cjs');
+const demo=Object.freeze([
+  ['A',0,true],['A',3,true],['A',1,true],
+  ['B',1,true],['B',0,true],['C',1,false],['C',0,true],
+  ['C',2,true,'show'],['C',3,true,'hide'],['B',2,true],['A',2,false]
+]);
+const help=`ReflexLoop · local settings sandbox
+  node tools/cue-choice/practice.cjs
+  node tools/cue-choice/practice.cjs --save NEW_DIRECTORY
+  node tools/cue-choice/practice.cjs --pixels [--interactive]    (macOS Vision)
+  node tools/cue-choice/practice.cjs --interactive
+  node tools/cue-choice/practice.cjs --interactive --labels panel-names.json
+  node tools/cue-choice/practice.cjs --stdio
+No model, account, remote page, or desktop permissions. Requires Playwright and Chromium.`;
+function validateNames(names){
+  assert.ok(Array.isArray(names)&&names.length===3);
+  for(const [i,list] of names.entries()){
+    assert.equal(list.length,[4,3,4][i]);
+    for(const label of list)assert.ok(textKey(label).length<=16);
+    assert.equal(new Set(list.map(s=>textKey(s).toLowerCase())).size,list.length);
+  }
+}
+async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save,pixels=false}={}){
+  const {openSettings,defaults}=require('./settings-fixture.cjs');
+  names??=defaults.map(panel=>panel.map(row=>row[0]));
+  validateNames(names);
+  if(save!==undefined){
+    assert.ok(typeof save==='string'&&save.trim());
+    fs.mkdirSync(save,{mode:0o700});
+  }
+  const config=names.map((panel,i)=>panel.map((text,j)=>[text,defaults[i][j][1]]));
+  assert.equal(typeof pixels,'boolean');
+  const ocr=pixels?require('./macos/ocr-worker.cjs').createMacOCRWorker():null;
+  const app=await openSettings(config);
+  let reads=0,steps=0,locked=false,stopped=false;
+  const pilot=app.connect({edgeTolerance,learnFromPeers,pixelOCR:ocr??undefined,readState:async(...args)=>{
+    reads++;return app.nativeReader(...args);
+  }});
+  const log=[];
+  async function snapshot(suffix){
+    if(!save)return;
+    const file=String(steps).padStart(2,'0')+'-'+suffix+'.png';
+    const png=await app.page.screenshot({type:'png',scale:'css'});
+    fs.writeFileSync(path.join(save,file),png,{flag:'wx',mode:0o600});
+    return file;
+  }
+  async function run({panel,text,on,notice}){
+    if(locked||stopped)throw Error('sandbox-unavailable');
+    assert.equal(typeof on,'boolean');
+    assert.ok(['A','B','C'].includes(panel)&&[undefined,'show','hide'].includes(notice));
+    textKey(text);
+    locked=true;
+    try{
+      const index='ABC'.indexOf(panel);
+      if((await app.read()).index!==index)await app.show(index);
+      if(notice)await app.notice(notice==='show');
+      const scans=ocr?.stats().completed??0;
+      const before=await app.read(),n=reads,at=before.events.length;
+      steps++;
+      const first=await snapshot('before');
+      const start=performance.now();
+      const r=await pilot.run({text,on,allowLocal:true});
+      const after=await app.read(),elapsedMs=performance.now()-start;
+      const events=after.events.slice(at);
+      const last=await snapshot('after');
+      const wanted=before.rows.find(row=>row.text===text);
+      const expected=before.blocked||!wanted?'handoff':wanted.on===on?'already':'changed';
+      const accepted=r.status==='changed'||r.status==='already';
+      const untouched=before.rows.every((row,i)=>row.on===after.rows[i].on);
+      const correct=expected===r.status&&events.length===Number(expected==='changed')&&
+        events.every(e=>e.trusted&&e.text===text)&&before.rows.every((row,i)=>
+          after.rows[i].text===row.text&&after.rows[i].on===(expected==='changed'&&row.text===text?on:row.on));
+      if(r.status==='inspect'||(accepted&&!correct)||(!accepted&&(!untouched||events.length)))stopped=true;
+      const entry={step:steps,panel,text,on,notice,first,last,expected,correct,
+        teacherReads:reads-n,locator:pixels?'pixel-ocr':'web',ocrCalls:(ocr?.stats().completed??0)-scans,elapsedMs,events,before:before.rows.map(a=>a.on),
+        after:after.rows.map(a=>a.on),result:r};
+      log.push(entry);
+      if(save)fs.appendFileSync(path.join(save,'steps.jsonl'),JSON.stringify(entry)+'\n',
+        {flag:steps===1?'wx':'a',mode:0o600});
+      return entry;
+    }finally{locked=false;}
+  }
+  async function close(){
+    stopped=true;
+    try{pilot.close();}finally{try{await ocr?.close();}finally{await app.close();}}
+  }
+  async function preview(panel,notice){
+    if(locked||stopped)throw Error('sandbox-unavailable');
+    assert.ok(['A','B','C'].includes(panel)&&[undefined,true,false].includes(notice));
+    locked=true;
+    try{
+      const index='ABC'.indexOf(panel);
+      if((await app.read()).index!==index)await app.show(index);
+      if(notice!==undefined)await app.notice(notice);
+      const png=await app.page.screenshot({type:'png',scale:'css'});
+      return {png:png.toString('base64'),blocked:(await app.read()).blocked};
+    }finally{locked=false;}
+  }
+  return {names,run,close,log,preview,counts:pilot.counts};
+}
+function describe(e){
+  const r=e.result;
+  return [String(e.step).padStart(2,'0'),e.panel,(e.text+' '+(e.on?'on':'off')).padEnd(15),
+    r.route.padEnd(6),r.stage.padEnd(10),r.status.padEnd(8),String(Math.round(e.elapsedMs)).padStart(5)+' ms',
+    'reads='+e.teacherReads,'ocr='+e.ocrCalls,'clicks='+e.events.length,r.reason||r.watch?.mode||'',e.correct?'OK':'CHECK'].join('  ');
+}
+async function main(args){
+  if(args.includes('--help'))return console.log(help);
+  const pop=name=>{
+    const i=args.indexOf(name);if(i<0)return;
+    assert.ok(args[i+1]&&!args[i+1].startsWith('--'));return args.splice(i,2)[1];
+  };
+  const save=pop('--save'),file=pop('--labels');
+  const pixels=args.includes('--pixels');
+  if(pixels)args.splice(args.indexOf('--pixels'),1);
+  const locator=pixels?'local screenshot OCR':'visible HTML labels';
+  const names=file?JSON.parse(fs.readFileSync(file,'utf8')):undefined;
+  const stream=args[0]==='--stdio',interactive=args[0]==='--interactive';
+  if(args.length>Number(stream||interactive))throw Error(help);
+  const session=await createPractice({save,names,pixels});
+  try{
+    if(stream||interactive){
+      const rl=require('node:readline').createInterface({input:process.stdin,crlfDelay:Infinity,terminal:false});
+      const print=v=>console.log(JSON.stringify(v));
+      if(stream)print({ready:true,locator,reader:'native-test-double',labels:session.names});
+      else{
+        console.log(locator);console.log('Offline sandbox. Each command is a fresh request. The teacher uses native checkbox state.');
+        for(const [i,panel] of session.names.entries())console.log('ABC'[i],panel.join(' / '));
+        console.log('Enter PANEL LABEL on|off [show|hide] or quit. Example with default labels: A API on');
+      }
+      try{
+        for await(const line of rl){
+          if(line==='quit')break;
+          if(line.length>4096){if(stream)print({error:'line-too-long'});else console.log('Input too long');continue;}
+          let request;
+          try{
+            if(stream)request=JSON.parse(line);
+            else{
+              const m=/^([ABC]) (.+?) (on|off)(?: (show|hide))?$/.exec(line.trim());
+              if(!m)throw Error('syntax');
+              request={panel:m[1],text:m[2],on:m[3]==='on',notice:m[4]};
+            }
+            const r=await session.run(request);
+            if(stream)print(r);else console.log(describe(r));
+            if(r.result.status==='inspect'||(!r.correct&&r.events.length))break;
+          }catch{
+            if(stream)print({error:'invalid-or-failed-request'});else console.log('Check the request or restart the sandbox.');
+            break;
+          }
+        }
+      }finally{rl.close();}
+    }else{
+      console.log('Headless Chromium  /  '+locator+'  /  native checkbox teacher  /  0 model calls');
+      let complete=true;
+      for(const [panel,i,on,notice] of demo){
+        const text=session.names['ABC'.indexOf(panel)][i];
+        const e=await session.run({panel,text,on,notice});console.log(describe(e));
+        if(!e.correct||e.result.route!==(e.step<=3?'agent':notice==='show'?'none':'local')){
+          complete=false;break;
+        }
+      }
+      console.log(JSON.stringify({complete,teacher:'native-test-double',...session.counts()}));
+      if(!complete)process.exitCode=1;
+    }
+  }finally{await session.close();}
+}
+if(require.main===module)main(process.argv.slice(2)).catch(e=>{
+  console.error(e.code||e.message);process.exitCode=1;
+});
+module.exports={createPractice,demo};

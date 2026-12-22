@@ -1,0 +1,176 @@
+"""No dependencies, GUI input or external models. A byte-level fake host."""
+import asyncio
+import base64
+import json
+from pathlib import Path
+import sys
+import unittest
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from reflexloop_switch import SwitchSession
+
+source = (ROOT / "samples" / "watch-panels.html").read_text(encoding="utf8")
+data = json.loads(source.split("const {steps,pictures}=")[1].split(";\n")[0])
+images = [base64.b64decode(s) for s in data["pictures"]]
+labels = [
+    [("BASS", 90, 142), ("LEAD", 90, 250), ("TONE", 90, 358), ("WAVE", 90, 466)],
+    [("SOLO", 637, 179), ("ECHO", 637, 311), ("MUTE", 637, 443)],
+    [("CYAN", 117, 250), ("GOLD", 339, 250), ("PINK", 561, 250), ("LIME", 783, 250)]
+]
+
+
+class Host:
+    def __init__(self):
+        self.version = 1
+        self.owner = "one"
+        self.panel = self.visit = self.step = self.reads = self.scans = 0
+        self.clicks = []
+        self.png = images[0]
+        self.fail = None
+        self.commit = None
+
+    def show(self, i):
+        self.step = i
+        entry = data["steps"][i]
+        panel = "ABC".index(entry["surface"])
+        if self.panel != panel:
+            self.version += 1
+            self.visit += 1
+            self.panel = panel
+            self.png = images[entry["before"]]
+
+    async def capture(self):
+        return self.png, self.version
+
+    async def recognize(self, png):
+        self.scans += 1
+        if self.fail == "account":
+            self.owner = "two"
+        if self.fail == "delay":
+            await asyncio.sleep(3)
+        lines = []
+        for text, x, y in labels[self.panel]:
+            l, top, w = [(139, y-20, 128), (447, y-20, 120), (x-60, 322, 120)][self.panel]
+            lines.append(dict(text=text, x=l, y=top, width=w, height=40, confidence=1.0))
+        return dict(width=900, height=570, lines=lines)
+
+    async def read(self, png, text):
+        self.reads += 1
+        if self.panel != 0:
+            raise AssertionError("a test transfer asked the fake teacher")
+        # switch-pilot always sends a fresh, cleaned RGB PNG to its state
+        # reader. Inspect a pixel, not the browser's PNG container bytes.
+        if png[37:41] != b"IDAT" or png[24:26] != bytes([8, 2]):
+            raise AssertionError("unexpected cleaned frame")
+        raw = zlib.decompress(png[41:41+int.from_bytes(png[33:37], "big")])
+        x, y = next((x, y) for name, x, y in labels[self.panel] if name == text)
+        if raw[y*2701] != 0 or len(raw) != 2701*570:
+            raise AssertionError("unexpected filtering")
+        on = raw[y*2701+1+3*x+1] == 255
+        return dict(op="observed", text=text, on=on)
+
+    async def permit(self, grant):
+        approved = [dict(text=name, x=x-26, y=y-26, width=52, height=52)
+                    for name, x, y in labels[self.panel]]
+        ok = approved == grant["inventory"] and self.fail != "reject"
+        answer = dict(allowed=ok, uniformPolarity=True, verifiedMarks=ok, sameMarkFamily=ok)
+        if grant.get("operation") == "observe":
+            answer["allowObservation"] = ok
+        return answer
+
+    async def act(self, before, point, commit):
+        self.commit = commit
+        if self.fail == "late":
+            self.visit += 1
+        if self.fail == "no-commit":
+            return await self.capture()
+        entry = data["steps"][self.step]
+        if before != await self.capture() or point != (entry["click"]["x"], entry["click"]["y"]):
+            raise ValueError("wrong proposal")
+        commit()
+        self.clicks.append(point)
+        if self.fail == "unconfirmed":
+            raise RuntimeError()
+        self.version += 1
+        self.png = images[entry["after"]]
+        return await self.capture()
+
+    def session(self, **options):
+        return SwitchSession(authority=lambda: self.owner, visit=lambda: self.visit,
+                             capture=self.capture, recognize=self.recognize,
+                             read_state=self.read, permit=self.permit, act=self.act,
+                             exclusive_reversible=True, **options)
+
+
+class TestSwitch(unittest.IsolatedAsyncioTestCase):
+    async def test_python_host(self):
+        host = Host()
+        async with host.session() as session:
+            for i, entry in enumerate(data["steps"]):
+                host.show(i)
+                r = await session.set(entry["text"], entry["on"], allow_local=True)
+                self.assertEqual((r["status"], r.get("route")), (entry["status"], entry["route"]), r)
+                self.assertEqual(r["dispatched"], bool(entry["click"]))
+                self.assertEqual(host.png, images[entry["after"]])
+                self.assertLessEqual(r["elapsedMs"], r["wallMs"] + 5)
+        self.assertEqual((host.reads, host.scans, len(host.clicks)), (6, 3, 8))
+        with self.assertRaises(ValueError):
+            host.commit()
+
+    async def test_masked_pixels_across_views(self):
+        host = Host()
+        received = []
+        callback = host.recognize
+
+        async def scan(png):
+            received.append(png)
+            return await callback(png)
+
+        host.recognize = scan
+        async with host.session(pixel_labels=True) as session:
+            for i, entry in enumerate(data["steps"]):
+                host.show(i)
+                r = await session.set(entry["text"], entry["on"], allow_local=True)
+                self.assertEqual((r["status"], r["route"]), (entry["status"], entry["route"]), r)
+        self.assertEqual((host.reads, len(received), len(host.clicks)), (6, 3, 8))
+        raw = zlib.decompress(received[0][41:41+int.from_bytes(received[0][33:37], "big")])
+        for _, x, y in labels[0]:
+            start = y*2701+1+x*3
+            self.assertEqual(raw[start:start+3], raw[start-96:start-93])
+
+    async def test_invalid_mode(self):
+        with self.assertRaises(ValueError):
+            Host().session(pixel_labels="false")
+
+    async def test_abstention(self):
+        for fault in ["account", "late", "no-commit", "unconfirmed", "reject"]:
+            with self.subTest(fault=fault):
+                host = Host()
+                host.fail = fault
+                async with host.session() as s:
+                    r = await s.set("BASS", True)
+                    self.assertEqual(r["status"], "handoff" if fault in ["account", "reject"] else "inspect")
+                    self.assertEqual(len(host.clicks), int(fault == "unconfirmed"))
+                    self.assertEqual(r["dispatched"], fault == "unconfirmed")
+                    if fault != "reject":
+                        self.assertTrue(r["closed"])
+
+    async def test_timeout(self):
+        host = Host()
+        host.fail = "delay"
+        async with host.session() as s:
+            r = await s.set("BASS", True, timeout_ms=750)
+            self.assertIn(r["status"], ["handoff", "inspect"])
+            self.assertTrue(r["closed"])
+            self.assertFalse(host.clicks)
+
+    async def test_no_implicit_grant(self):
+        with self.assertRaises(ValueError):
+            SwitchSession(authority=None, visit=None, capture=None, recognize=None,
+                          read_state=None, permit=None, act=None)
+
+
+if __name__ == "__main__":
+    unittest.main()

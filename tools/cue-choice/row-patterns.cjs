@@ -22,7 +22,7 @@ function readLines(scan,w,h){
   });
 }
 
-function rowFor(image,line,lines){
+function rowFor(image,line,lines,marksOnly=false){
   const {pixels:p,width:w,height:h}=image;
   const s=line.height,center=Math.floor(cy(line)),margin=Math.floor(1.2*s);
   if(center<margin||center+margin>=h)return;
@@ -83,6 +83,13 @@ function rowFor(image,line,lines){
     return r;
   }
   const left=side(-1),right=side(1);
+  if(marksOnly){
+    const candidates=[left,right].filter(b=>b&&b.width<=1.95*s&&b.height>=.65*s&&
+      b.height<=1.95*s&&b.width>=.66*b.height&&b.width<=1.5*b.height);
+    if(candidates.length!==1)return;
+    const compact=candidates[0];
+    return Object.freeze({text:line.text,label:box(line),compact,side:compact===left?'left':'right'});
+  }
   if(!left||!right)return;
   const [compact,track]=left.width<right.width?[left,right]:[right,left];
   if(compact.width>1.95*s||compact.height<.65*s||compact.height>1.95*s||
@@ -141,4 +148,32 @@ function findRowPatterns(png,scan){
   }
   return Object.freeze(out);
 }
-module.exports={findRowPatterns};
+// Separate, deliberately stricter entry for an exact allowlist of visible
+// labels. It never searches subsets or treats the mark as an input grant.
+// The other side of a label may be empty or have a variable-width bar.
+function findMarkColumn(png,scan){
+  if(!Buffer.isBuffer(png)||png.length>8388608)throw Error('bad-row-image');
+  const image=rgbPlane(png);
+  if(image.width*image.height>4194304)return empty;
+  const lines=readLines(scan,image.width,image.height);
+  if(lines.length<3||lines.length>16||new Set(lines.map(l=>key(l.text))).size!==lines.length)return empty;
+  let budget=32000000;
+  const rows=[];
+  for(const l of lines){
+    budget-=l.height*l.height*90;
+    if(budget<0||l.confidence!==1||l.height<8||l.height>160||l.width>8*l.height||
+       lines.some(o=>o!==l&&overlap(o,l)))return empty;
+    const row=rowFor(image,l,lines,true);
+    if(!row)return empty;
+    rows.push(row);
+  }
+  rows.sort((a,b)=>cy(a.label)-cy(b.label));
+  const root=rows[0];
+  for(let j=1;j<rows.length;j++){
+    const item=rows[j],a=item.compact,b=root.compact;
+    if(item.side!==root.side||a.x!==b.x||a.width!==b.width||a.height!==b.height||
+       a.y<=rows[j-1].compact.y+rows[j-1].compact.height)return empty;
+  }
+  return Object.freeze(rows);
+}
+module.exports={findRowPatterns,findMarkColumn};

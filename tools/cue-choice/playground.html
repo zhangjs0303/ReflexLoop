@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ReflexLoop · Local practice</title>
+<style>
+:root{--bg:#f7f7f3;--ink:#151613;--faint:#585a53;--line:#cecec6;--lime:#baff41;--pink:#ff87ae;--mono:'SFMono-Regular',Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:auto;padding:0 32px 24px;max-width:1440px;font:16px/1.48 'Helvetica Neue','PingFang SC','Microsoft YaHei',Arial,sans-serif;background:var(--bg);color:var(--ink)}
+h1,h2,figure,p,dl,dd,ol{margin:0}
+button,input,select{border:1px solid var(--line);border-radius:0;background:var(--bg);color:inherit;font:inherit;padding:8px 13px}
+button,select{cursor:pointer}button:hover:not(:disabled),select:hover{border-color:var(--ink)}
+button:disabled,select:disabled{opacity:.52;cursor:wait}
+:focus-visible{outline:3px solid #1769ae;outline-offset:2px}
+button[aria-pressed=true],.black{background:var(--ink);color:white;border-color:var(--ink)}
+header,footer,.flex,.stats,figcaption,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header,footer{border-bottom:2px solid var(--ink);padding:14px 0}
+header strong{font-size:26px;letter-spacing:-1.25px}header small{border-left:1px solid var(--line);padding-left:15px;margin-left:6px}
+small,.mono,.pill,dd,figcaption,label,footer,li b{font:13px/1.45 var(--mono)}
+small,figcaption,.soft,dt,label,footer{color:var(--faint)}
+header button{font-size:14px;padding:5px 12px}
+.intro{padding:22px 0 20px;align-items:end}
+h1{letter-spacing:-.045em;font-size:clamp(27px,3.15vw,50px);line-height:1.2}
+.intro p{margin-top:7px;font-size:15px}.pill{background:var(--lime);font-weight:600;padding:6px 11px}
+.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(328px,1fr);gap:30px}
+.bar button{padding:8px 12px;font-size:14px}.bar{gap:7px;justify-content:start;min-height:40px}
+#notice{margin-left:auto}#notice[aria-pressed=true]{color:#151613;background:var(--pink)}
+figure{margin-top:12px}.shot{position:relative;border:1px solid var(--ink);background:white;aspect-ratio:90/57}
+.shot img{display:block;width:100%;height:auto}
+#marker{position:absolute;height:10%;aspect-ratio:1;border:3px solid var(--pink);outline:1px solid var(--ink);transform:translate(-50%,-50%);pointer-events:none}
+figcaption{padding:9px 0;font-size:12px}
+aside{min-width:0}aside h2{font-size:19px;letter-spacing:-.025em}
+.guide{background:#e9ebe3;margin-top:12px;padding:16px}
+#tip{font-size:15px;margin:6px 0 12px;min-height:44px}
+#next{width:100%;text-align:left;font-weight:600;display:flex;justify-content:space-between}
+#next:after{content:'→'}#choose{margin:18px 0 7px;display:block}
+select{width:100%;background:white;font-weight:600;font-size:18px}
+.actions{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:9px 0 17px}
+.actions button{font-weight:600;padding:10px}#on{background:var(--lime);border-color:var(--lime)}
+.result{padding-top:14px;border-top:1px solid var(--ink)}
+#title{font-size:21px;letter-spacing:-.03em;font-weight:650}#detail{font-size:15px;margin:7px 0 13px}
+.stats{justify-content:start;gap:12px 25px}dd{font-size:21px;font-weight:bold}dt{font-size:13px}
+.history{margin-top:13px;border-top:1px solid var(--ink);padding-top:14px}.history h2{font-size:17px}
+ol{list-style:none;padding:9px 0 0;max-height:208px;overflow:auto}
+li{display:grid;grid-template-columns:36px minmax(120px,1fr) minmax(120px,1fr) minmax(110px,1fr) 95px;gap:12px;border-top:1px solid var(--line);align-items:center;padding:8px 0;font-size:14px}
+li b:last-child{text-align:right}li span{overflow-wrap:anywhere}
+li i{display:inline-block;width:11px;height:11px;background:var(--line);margin-right:8px;border:1px solid #222}
+li.local i{background:var(--lime)}li.none i{background:var(--pink)}
+footer{margin-top:14px;border-top:1px solid var(--line);border-bottom:0;font-family:inherit}
+dialog{width:min(520px,96%);border:2px solid;padding:26px;background:var(--bg);color:inherit}
+dialog::backdrop{background:#15161380}dialog label{display:block;margin:12px 0 5px}
+dialog input{width:100%;background:white}dialog .flex{margin-top:20px}dialog p{font-size:14px;margin-top:12px}
+#offline{padding:12px;background:var(--pink)}
+@media(max-width:1000px){body{padding:0 20px 20px}.grid{gap:17px}.bar button{font-size:13px;padding:7px}.intro p{font-size:14px}}
+@media(max-width:820px){.grid{grid-template-columns:1fr}header small{display:none}body{padding:0 14px 20px}.intro{padding:12px 0}li{grid-template-columns:24px 1fr 1fr 66px;gap:6px}li span:nth-child(4){display:none}.pill{font-size:12px}.bar{gap:4px}#notice{margin:0}header strong{font-size:22px}header button{padding:5px 7px}.flex{gap:6px}}
+</style>
+<body>
+<header><div class="flex"><strong>ReflexLoop</strong><small>LOCAL PRACTICE</small></div><div class="flex">
+<button id="edit"></button><button id="reset"></button><button id="lang">English</button></div></header>
+<div id="offline" hidden>请使用启动器打开本机练习窗口。 Start from the checkout with <code>node tools/cue-choice/playground.cjs</code>.</div>
+<main>
+<section class="flex intro"><div><h1 id="headline"></h1><p id="sub" class="soft"></p></div><b id="phase" class="pill">COLD</b></section>
+<div class="grid">
+<section>
+<div class="bar"><button id="A"></button><button id="B"></button><button id="C"></button><button id="notice"></button></div>
+<figure><div class="shot"><img id="frame" alt="Local sandbox"><i id="marker" hidden></i></div>
+<figcaption><span id="caption"></span><span id="point"></span></figcaption></figure>
+</section>
+<aside>
+<div class="flex" style="min-height:40px"><h2 id="guide"></h2><span class="mono" id="progress"></span></div>
+<div class="guide"><p id="tip"></p><button class="black" id="next"></button></div>
+<label id="choose" for="target"></label><select id="target"></select>
+<div class="actions"><button id="on"></button><button id="off"></button></div>
+<section class="result" aria-live="polite"><p id="title"></p><p id="detail" class="soft"></p>
+<dl class="stats"><div><dt id="delayLabel"></dt><dd id="delay">—</dd></div><div><dt id="readLabel"></dt><dd id="reads">—</dd></div><div><dt id="tapLabel"></dt><dd id="taps">—</dd></div></dl></section>
+</aside>
+</div>
+<section class="history"><div class="flex"><h2 id="logTitle"></h2><small id="summary"></small></div><ol id="log"></ol></section>
+</main>
+<footer><span id="limits"></span><span>MITNC-1.0 · #KeepAIResearchOpen</span></footer>
+<dialog id="names"><h2 id="editTitle"></h2><p id="editInfo"></p>
+<form id="form"><label for="n0">A · 4</label><input id="n0" required><label for="n1">B · 3</label><input id="n1" required><label for="n2">C · 4</label><input id="n2" required>
+<p id="warning"></p><div class="flex"><button id="cancel" type="button"></button><button class="black" id="save" type="submit"></button></div></form></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const set=(id,t)=>$(id).textContent=t;
+let eng=false,app,panel='A',records=[],pos=0,latest=null,busy=false,failed=false;
+const pick=(zh,en)=>eng?en:zh;
+const guide=[
+ ['A',0,true],['A',3,true],['A',1,true],['B',1,true],['B',0,true],
+ ['C',1,false],['C',0,true],['C',2,true,true],['C',3,true,false],['B',2,true],['A',2,false]
+];
+const tips=[
+ ['从空记忆开始。先打开第一个选项，看看下方的读数。','Start with no memory. Enable the first service and check the counters.'],
+ ['换一行，同样要求打开。观察两次切换有没有共同的变化。','Enable another service. Check whether both actions change the same shape.'],
+ ['换到第三行。本地先预测，模拟教师再独立核对。','Try a third row. The pilot predicts first, then the test reader checks it.'],
+ ['去 B。标签和开关换了位置。试试能否直接在本机完成。','Switch to B. The controls have moved. Can the pilot act locally?'],
+ ['这个选项已经开启。看看程序会不会多点一次。','This setting is already on. Watch the click count.'],
+ ['去 C。现在是横排，第一次要求关闭一个已开启的选项。','On C the controls run horizontally. Turn an active option off.'],
+ ['再发一个请求，同一面板仍需检查当前状态。','Try a second request on C. The current state still needs checking.'],
+ ['插入临时提示后发出请求。检查这次有没有实际点击。','Add an unexpected notice and issue a request. Was a click sent?'],
+ ['移除提示，再请求另一项。被拦下的旧动作不应重放。','Remove the notice. Request a different item. The blocked click must not replay.'],
+ ['回到 B，试一个没有操作过的选项。','Return to B and try an untouched label.'],
+ ['回到 A。让程序重新判断另一个选项的当前状态。','Return to A and recheck a different setting.']
+];
+const labels={
+ headline:['AI 能从操作中练熟吗？','Can an agent learn by doing?'],
+ sub:['在 A 练三次，切到 B、C 试试。模拟教师只读本机测试页，不调用在线模型。','Practice on A. Try B and C. Local test reader only. No live model calls.'],
+ edit:['换标签','Edit labels'],reset:['重置','Reset'],guide:['跟着试','Guided run'],
+ A:['A　服务','A　Services'],B:['B　通知','B　Alerts'],C:['C　视图','C　Views'],
+ choose:['自由操作　/　选择目标','Free play  /  choose a target'],on:['打开','Turn on'],off:['关闭','Turn off'],
+ delayLabel:['本次耗时','Request'],readLabel:['教师读取次数','Reader calls'],tapLabel:['实际点击','Clicks'],
+ logTitle:['操作记录','Action log'],editTitle:['换一组标签','Try different labels'],
+ editInfo:['逗号分隔。每行名称唯一，每项建议 2 至 5 个英文字母。保存后从空记忆开始。','Separate names with commas. Use unique short labels, ideally 2 to 5 letters. Saving resets memory.'],
+ cancel:['取消','Cancel'],save:['保存并重置','Save and reset'],
+ limits:['模拟教师读取测试页的勾选状态。页面文字由浏览器提供。0 次外部模型调用。耗时不含切页及回放截图。','A test reader sees native checkbox state. Chromium supplies visible labels. No external model calls. Timings exclude navigation and display captures.']
+};
+const local=r=>r.route==='local'?pick('本地','Local'):r.route==='agent'?pick('模拟教师','Reader'):pick('停止','Stopped');
+function target(p,text,on){return p+' / '+text+' '+(on?pick('打开','on'):pick('关闭','off'));}
+const outcome=e=>e.correct?({changed:pick('切换成功','Changed'),already:pick('已满足，未点击','Already set'),handoff:pick('交还控制','Handoff')})[e.result.status]:pick('需要核对','Review');
+function refresh(){
+ for(const [k,v] of Object.entries(labels))set(k,v[Number(eng)]);
+ set('lang',eng?'中文':'English');document.documentElement.lang=eng?'en':'zh-CN';
+ for(const id of 'ABC')$(id).setAttribute('aria-pressed',String(panel===id));
+ if(!app)return;
+ if(app.pixels){
+   set('sub',pick('截图定位模式 · 在 A 练三次，换到 B、C 看它重新找开关。','Screenshot mode · Practise on A, then switch to B and C.'));
+   set('limits',pick('本地 OCR 从截图读取标签。模拟教师读取勾选状态，宿主核对授权。无在线调用。','Local OCR reads screenshots. A native-state test reader and owner checks remain. No live calls.'));
+   set('readLabel',pick('模拟教师 / OCR','Reader / OCR'));
+ }
+ const status=app.counters.stage;
+ set('phase',status.toUpperCase()+'  /  '+pick(({cold:'等待学习',observed:'已观察一次',shadow:'等待独立核验',active:'可以复用',suspended:'已暂停',inspect:'需要复核'})[status]||status,({cold:'START',observed:'FIRST CHANGE',shadow:'VERIFY',active:'READY',suspended:'PAUSED',inspect:'CHECK'})[status]||'CHECK'));
+ $('notice').setAttribute('aria-pressed',String(app.blocked));
+ set('notice',app.blocked?pick('移除提示','Dismiss notice'):pick('插入提示','Add notice'));
+ const i='ABC'.indexOf(panel),active=$('target').value;
+ $('target').replaceChildren(...app.names[i].map(v=>new Option(v,v)));
+ if(app.names[i].includes(active))$('target').value=active;
+ $('frame').src='data:image/png;base64,'+app.png;
+ if(latest&&latest.panel===panel)$('target').value=latest.text;
+ const click=latest?.events?.[0];
+ $('marker').hidden=!click||failed;
+ if(click){$('marker').style.left=click.x/9+'%';$('marker').style.top=click.y/5.7+'%';}
+ set('caption',pick('当前实拍画面　/　粉框为本次实际落点','Latest capture  /  Pink marks the click'));
+ set('point',click?'('+click.x+', '+click.y+')':'900 × 570');
+ const plan=guide[pos];
+ set('guide',plan?pick('跟着试','Guided run'):pick('自由操作','Free play'));
+ set('progress',plan?String(pos+1).padStart(2,'0')+' / 11':pick('自选顺序','Choose a request'));
+ set('tip',plan?tips[pos][Number(eng)]:pick('现在可以任意换面板并发出新请求。重置会清空记忆。','Pick any panel and issue a request. Reset clears the memory.'));
+ set('next',plan?target(plan[0],app.names['ABC'.indexOf(plan[0])][plan[1]],plan[2]):pick('重置并从 A 开始','Reset and start on A'));
+ const r=latest?.result;
+ set('title',r?local(r)+' / '+outcome(latest):pick('等待请求','Ready'));
+ let why=pick('使用引导按钮开始，或在下拉框选择任意目标。','Use the guided button or choose any target.');
+ if(r){
+   why=target(latest.panel,latest.text,latest.on)+' · ';
+   why+=r.reason||({restored:pick('原画面恢复，重新核验','Restored and rechecked'),receipt:pick('最新截图与已验收画面一致','Latest image matches the verified state'),observe:pick('从画面识别面板','Panel identified from pixels'),revisit:pick('认出之前到过的面板','Recognized a prior panel')})[r.watch?.mode]||r.stage;
+ }
+ if(failed)why=pick('操作结果未确认。停止操作，重置后再试。','Effect unconfirmed. Reset before continuing.');
+ set('detail',why);
+ set('reads',app.pixels&&latest?latest.teacherReads+' / '+latest.ocrCalls:latest?.teacherReads??'—');set('taps',latest?.events.length??'—');
+ set('delay',latest?Math.round(latest.elapsedMs)+' ms':'—');
+ const rows=records.slice(-40).reverse().map(e=>{
+   const li=document.createElement('li');li.className=e.result.route;
+   for(const [j,value] of [String(e.step).padStart(2,'0'),target(e.panel,e.text,e.on),local(e.result)+' / '+outcome(e),pick('读图 ','Reads ')+e.teacherReads+pick('　点击 ','  Clicks ')+e.events.length,Math.round(e.elapsedMs)+' ms'].entries()){
+     const el=document.createElement(j===0||j===4?'b':'span');
+     if(j===2)el.append(document.createElement('i'));
+     el.append(document.createTextNode(value));li.append(el);
+   }
+   return li;
+ });
+ $('log').replaceChildren(...rows);
+ set('summary',pick('本地成功 ','Local successes ')+records.filter(e=>e.correct&&e.result.route==='local').length+' / '+records.length+pick(' 次请求',' requests'));
+}
+function lock(value){
+ busy=value;
+ for(const el of document.querySelectorAll('button,select,input')){
+   el.disabled=busy||failed&&!['reset','lang'].includes(el.id);
+ }
+}
+async function send(op,args={}){
+ if(busy)return;
+ lock(true);
+ try{
+   if(op==='reset'){panel='A';records=[];pos=0;failed=false;}
+   const next=await window.localPractice({op,panel,...args});
+   if(next.event){records.push(next.event);if(!next.event.correct)pos=guide.length;}
+   latest=next.event||null;
+   if(!next.png){failed=true;app={...app,...next};}else app=next;
+   refresh();
+   document.body.dataset.ready='true';
+ }catch{
+   failed=true;set('title',pick('练习已暂停，请重置。','Practice interrupted. Reset to restart.'));
+ }finally{lock(false);}
+}
+for(const k of 'ABC')$(k).onclick=()=>{if(panel!==k){panel=k;pos=guide.length;send('preview');}};
+$('notice').onclick=()=>{pos=guide.length;send('preview',{notice:!app.blocked});};
+$('next').onclick=()=>{
+ if(!guide[pos])return send('reset',{names:app.names});
+ const [p,i,on,notice]=guide[pos++];
+ panel=p;
+ send('set',{text:app.names['ABC'.indexOf(p)][i],on,notice});
+};
+for(const key of ['on','off'])$(key).onclick=()=>{pos=guide.length;send('set',{text:$('target').value,on:key==='on'});};
+$('reset').onclick=()=>send('reset',{names:app?.names});
+$('lang').onclick=()=>{eng=!eng;refresh();};
+$('edit').onclick=()=>{app.names.forEach((list,i)=>$('n'+i).value=list.join(', '));set('warning','');$('names').showModal();};
+$('cancel').onclick=()=>$('names').close();
+$('form').onsubmit=e=>{
+ e.preventDefault();
+ const names=[0,1,2].map(i=>$('n'+i).value.split(/[,，]/).map(v=>v.trim()));
+ if(names.some((list,i)=>list.length!==[4,3,4][i]||new Set(list.map(s=>s.toLowerCase())).size!==list.length||
+ list.some(s=>!s||s.length>12||/[\u0000-\u001f\u007f<>]/.test(s)))){
+   return set('warning',pick('请检查每行的数量和名称。','Check label counts and names.'));
+ }
+ $('names').close();send('reset',{names});
+};
+refresh();
+if(typeof window.localPractice==='function')send('reset');
+else{$('offline').hidden=false;lock(true);}
+</script>
+</body></html>

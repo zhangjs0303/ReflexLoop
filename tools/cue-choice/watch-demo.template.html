@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ReflexLoop · 操作记忆 · Watch × SwitchPilot</title>
+<style>
+:root{--ink:#151513;--line:#c8c9c4;--soft:#50524b;--paper:#f7f7f3;--mint:#baff41;--pink:#ff87ae;--mono:Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:auto;padding:0 1px;width:min(92%,1220px);font:16px/1.52 'Helvetica Neue','PingFang SC','Microsoft YaHei',Arial,sans-serif;background:var(--paper);color:var(--ink)}
+button{cursor:pointer;color:inherit;font:inherit;background:none;padding:5px 11px;border:1px solid var(--line);border-radius:0;appearance:none}
+button:hover{border-color:var(--ink)}button:focus-visible{outline:3px solid #3265bf;outline-offset:2px}
+header,header div,footer,.top,.row,.tools,.summary,figcaption,dl,dl div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+p,h1,h2,figure,dl,dd{margin:0}
+header{padding:12px 0;border-bottom:2px solid}
+header strong{font-size:24px;letter-spacing:-1.1px}
+header span{font:600 13px var(--mono);letter-spacing:.06em;margin-left:11px;padding-left:16px;border-left:1px solid var(--line)}
+small,footer,.hint,dt,figcaption{font-size:14px;color:var(--soft)}
+.top{padding:25px 0 10px}
+h1{font-size:clamp(28px,3.3vw,48px);letter-spacing:-.052em;line-height:1.12}
+.summary{gap:18px;font-size:14px}
+.summary b{font:600 21px var(--mono);margin-right:6px}
+.tools{margin:18px 0 10px;justify-content:flex-start}
+#play{color:white;background:var(--ink);padding:7px 15px;font-weight:bold}
+.tools button{font-size:14px;padding:7px 12px}
+.tools span{margin-left:auto;font:13px var(--mono);color:var(--soft)}
+nav{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}
+nav button{padding:6px 7px 8px;text-align:left;display:grid;gap:5px;font:600 14px var(--mono)}
+nav button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+nav button i{height:5px;background:var(--tone)}
+.agent{--tone:#ff98b5}.local{--tone:var(--mint)}.already{--tone:#a3d4ff}.handoff{--tone:#fbb549}
+.row{margin:20px 0 4px}
+h2{font-size:clamp(19px,2.1vw,26px);letter-spacing:-.04em}
+#route{font-size:15px;padding:3px 10px;background:var(--tone)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+figure{min-width:0}
+figure div{position:relative;border:1px solid var(--line)}
+figcaption{padding:6px 0}
+img{display:block;width:100%;aspect-ratio:90/57}
+#marker{position:absolute;width:6%;aspect-ratio:1;transform:translate(-50%,-50%);border:2px solid var(--pink);outline:1px solid #181818}
+#why{margin:14px 0;font-size:17px}
+dl{border-block:1px solid var(--line);padding:12px 0;justify-content:start;gap:6px 28px;margin-bottom:10px}
+dd{font:600 17px var(--mono)}
+footer{padding:16px 0;border-top:1px solid;margin-top:18px}
+@media(max-width:830px){header small,.tools span{display:none}.tools{gap:5px}.tools button{padding:6px 8px}.top{padding-top:16px}nav{grid-template-columns:repeat(5,1fr)}}
+@media(max-width:650px){.grid{grid-template-columns:1fr;gap:4px}header span{font-size:11px;margin-left:1px;padding-left:10px}header strong{font-size:21px}.summary{gap:11px;font-size:13px}.summary b{font-size:16px}.hint,dt,figcaption,footer{font-size:13px}#why{font-size:15px}dl{gap:7px 14px}.tools{margin:12px 0}.row{margin-top:12px}nav button{font-size:12px;padding:5px}header{gap:3px}#language{font-size:14px}}
+</style>
+</head>
+<body>
+<header><div><strong>ReflexLoop</strong><span>WATCH × PILOT</span></div><div><small id="label"></small><button id="language"></button></div></header>
+<main>
+<div class="top"><h1 id="title"></h1><div class="summary"><span><b>3</b><span id="agent"></span></span><span><b>6</b><span id="local"></span></span><span><b>1</b><span id="stop"></span></span></div></div>
+<p class="hint" id="lead"></p>
+<div class="tools"><button id="play"></button><button id="a"></button><button id="b"></button><button id="c"></button><button id="alert"></button><span id="speed"></span></div>
+<nav aria-label="Steps"></nav>
+<div class="row" aria-live="polite"><h2 id="task"></h2><b id="route"></b></div>
+<div class="grid">
+<figure><figcaption><span id="left"></span><span id="scene"></span></figcaption><div><img id="before" alt="Before"></div></figure>
+<figure><figcaption><span id="right"></span><span id="xy"></span></figcaption><div><img id="after" alt="After"><i id="marker" hidden></i></div></figure>
+</div>
+<p id="why"></p>
+<dl></dl>
+<p class="hint" id="limits"></p>
+</main>
+<footer><span id="scope"></span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+<script>
+'use strict';
+const {steps,pictures}=__TRACE__;
+const $=id=>document.getElementById(id),set=(id,text)=>$(id).textContent=text;
+const data=[
+ ['离线回放　/　合成设置面板','Offline replay  /  synthetic panels'],
+ ['只在 A 练过，换到 B 和 C 呢？','Trained on A. Ready for B and C?'],
+ ['次教师处理','assisted'],['次本地处理','local'],['次停手','stopped'],
+ ['宿主只通知换页。Watch 从画面认出面板，SwitchPilot 找到新标签，重新判断开关是否需要切换。','The host signals navigation. Watch identifies the panel from pixels. SwitchPilot locates each new label and checks whether a click is needed.'],
+ ['A · 学习','A · Learn'],['B · 换到右侧','B · Right side'],['C · 改成横排','C · Horizontal'],['10 · 意外提示','10 · Notice'],
+ ['演示节奏与实际耗时分开','Presentation timing'],
+ ['操作前','Before'],['操作后','After'],
+ ['记录来自后台 Chromium 的实际鼠标事件。脚本教师在 A 上每次读图两遍，B、C 没有调用它。时长含本次请求的取图、等待稳定、定位及检查，不含切页和制作回放。没有测在线模型提速。','Real mouse events in headless Chromium. A scripted reader checked A twice per assisted request. Timing covers capture, settling, localization and verification. It excludes panel setup and replay creation. No live model speedup was measured.'],
+ ['指示灯样式相同。宿主仍须独立核对所有控件和权限。','Same indicator design. The host independently checks controls and permissions.']
+];
+const notes=[
+ ['教师核对 BASS 当前关闭。点击后再次读取，只有这一盏灯变化。','The reader reports BASS off, then on after the click. Only one mark changes.'],
+ ['关闭 BASS，画面逐像素恢复。程序记住了开关内哪一块会变化。','Turning BASS off restores the original pixels. The learner isolates the region that changes.'],
+ ['在另一行 LEAD 上先预测、再让教师核对。这一步仍然由教师监督。','The learner predicts the effect on LEAD. The teacher independently verifies this other row.'],
+ ['第一次看到 B。程序找到三盏灯，重新读左侧文字，打开了之前从未见过的 MUTE。','First visit to B. Three marks are found and the labels to their left are read. MUTE is new.'],
+ ['SOLO 进来时就亮着。再次检查状态和授权后保持原样，避免重复点击。','SOLO was on at entry. The agent checks state and permission, then leaves it alone.'],
+ ['第一次看到 C。按钮变圆，标签在下方。PINK 原本亮着，程序用新的位置把它关掉。','First visit to C. The controls are round and the labels sit below them. PINK was on and is now off.'],
+ ['GOLD 在第二列。程序核对最新截图，复用刚才识别的布局。','GOLD is in column two. A fresh screenshot matches the verified layout.'],
+ ['返回 B。Watch 认回画面，程序沿用 B 的标签位置，第一次操作 ECHO。','Back to B. Watch recognizes the panel. The cached labels locate ECHO for its first click.'],
+ ['返回 A。LEAD 仍然亮着，这次可以在本机确认并关闭。','Back to A. LEAD is still on. The local reader verifies it and turns it off.'],
+ ['C 右上角多了一个粉色提示。缩略图给了新编号，但画面和已知面板过于相似，程序停止，没有把提示当成新页面放行。','A pink notice appears in C. The thumbnail receives a new ID. An independent similarity check flags a near-duplicate and stops before input.']
+];
+const nav=document.querySelector('nav'),dl=document.querySelector('dl');
+let en=0,index=3,clock=null;
+const pick=(cn,eng)=>en?eng:cn;
+function stop(){clearInterval(clock);clock=null;set('play',pick('▶  15 秒回放','▶  15s replay'));}
+function select(i){stop();show(i);}
+function show(i){
+ index=i;
+ const r=steps[i],w=r.watch,kind=r.status==='changed'?r.route:r.status;
+ [...nav.children].forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)));
+ set('task',r.surface+'   /   '+(r.on?pick('打开','Enable'):pick('关闭','Disable'))+' '+r.text);
+ $('route').className=kind;
+ set('route',({agent:pick('教师核对','Teacher'),local:pick('本地操作','Local'),already:pick('已满足','Already set'),handoff:pick('交还控制','Handoff')})[kind]);
+ set('scene','Watch ID 0'+w.id+'  ·  '+w.samples+pick(' 帧',' frame(s)'));
+ set('xy',r.click?'('+r.click.x+', '+r.click.y+')':pick('未点击','No click'));
+ set('why',notes[i][en]);
+ for(const key of ['before','after'])$(key).src='data:image/png;base64,'+pictures[r[key]];
+ $('marker').hidden=!r.click;
+ if(r.click){$('marker').style.left=r.click.x/9+'%';$('marker').style.top=r.click.y/5.7+'%';}
+ dl.replaceChildren();
+ const fields=[['请求耗时','Request',Math.round(r.elapsedMs)+' ms'],['教师读图','Teacher reads',r.teacherReads],['定位 OCR','Locator OCR',r.locatorScans],['授权核对','Checks',r.grants],['点击','Clicks',Number(!!r.click)],['变化像素','Changed pixels',r.pixels]];
+ for(const f of fields){
+   const line=document.createElement('div'),key=document.createElement('dt'),v=document.createElement('dd');
+   key.textContent=f[en];v.textContent=f[2];line.append(key,v);dl.append(line);
+ }
+}
+function locale(){
+ document.documentElement.lang=en?'en':'zh-CN';document.title='ReflexLoop  /  '+data[1][en];
+ ['label','title','agent','local','stop','lead','a','b','c','alert','speed','left','right','limits','scope'].forEach((k,i)=>set(k,data[i][en]));
+ set('language',pick('English','中文'));select(index);
+}
+steps.forEach((s,i)=>{
+ const b=document.createElement('button');
+ b.append(s.surface+' '+String(i+1).padStart(2,'0'),document.createElement('i'));
+ b.className=s.status==='changed'?s.route:s.status;b.onclick=()=>select(i);nav.append(b);
+});
+$('language').onclick=()=>{en=1-en;locale();};
+['a','b','c','alert'].forEach((key,i)=>$(key).onclick=()=>select([0,3,5,9][i]));
+$('play').onclick=()=>{
+ if(clock)return stop();
+ show(0);set('play',pick('暂停','Pause'));
+ clock=setInterval(()=>index<steps.length-1?show(index+1):stop(),1500);
+};
+document.addEventListener('keydown',e=>{
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+   e.preventDefault();select((index+(e.key==='ArrowRight'?1:9))%10);
+ }
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+locale();
+</script>
+</body></html>

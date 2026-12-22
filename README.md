@@ -6,6 +6,28 @@
 
 **Learn from your agent’s verified actions.** Vision keeps separate memories for different goals on the same screen. Connect it to a reversible surface with your own screenshot, input and verification callbacks. No model fine-tuning or human demonstration is required.
 
+## 换个面板，还能直接操作吗？ / Switch transfer preview
+
+[**本机试玩与接入**](tools/cue-choice/MUSCLE.md) · [**Playwright**](tools/cue-choice/MUSCLE.md#playwright) · [**Python**](tools/cue-choice/MUSCLE.md#python) · [**截图定位 / OCR**](tools/cue-choice/SCREENSHOT.md) · [**离线回放 / Replay**](tools/cue-choice/samples/watch-panels.html)
+
+在 A 面板学会辨认开关。换到 B，标签和位置全变，代理重新找目标。打开 Mail 后，遇到已经打开的 Push，代理保留原状。到了 C，突然弹出的提示会让自动操作停下来。
+
+Learn an indicator on A. Find it again on B after the labels and layout change. Turn Mail on, then ask for Push. It is already on, so the agent skips the click. A new overlay on C pauses local input.
+
+```sh
+npm install --no-save --package-lock=false playwright@1.60.0
+npx playwright install chromium
+node tools/cue-choice/playground.cjs
+```
+
+离线演示使用模拟教师和隔离浏览器。只适用于授权、可撤销、同类指示器的独立开关。尚未验证真实模型下的截图定位提速。
+
+This local demo uses a test reader in an isolated browser. Reuse is limited to authorized, reversible, independent switches with the same indicator semantics. Live-model speedups for screenshot localization remain unverified.
+
+![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
+
+## 更多示例 / More examples
+
 [**没点过这一行，也能一次选对吗？**](tools/cue-choice/samples/marked.html) · [怎样从已核对的操作里学](tools/cue-choice/MARKED.md)
 
 下载 HTML，依次看第 4、5、8 次请求。本地首次打开一行，重复要求时保持原样，出现新提示时停止。合成调音台使用脚本教师、本机 Apple Vision 和真实浏览器点击。

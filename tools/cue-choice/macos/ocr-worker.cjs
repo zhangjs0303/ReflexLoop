@@ -41,11 +41,13 @@ function decode({body,width,height}){
   return frame;
 }
 
-function createMacOCRWorker({executable,timeoutMs=30000}={}){
+function createMacOCRWorker({executable,timeoutMs=30000,language}={}){
   need(process.platform==='darwin'&&Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=120000&&
     (executable===undefined||typeof executable==='string'&&isAbsolute(executable)&&!executable.includes('\0')),
     'bad-ocr-settings');
+  need(language===undefined||language==='en-US','bad-ocr-language');
   const args=executable?['--worker']:['swift',join(__dirname,'local-ocr.swift'),'--worker'];
+  if(language)args.push('--english');
   let session=null,closed=false,serial=0,starts=0,completed=0;
   const exiting=new Set();
   function finish(worker,error,frame){

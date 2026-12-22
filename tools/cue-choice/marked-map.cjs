@@ -5,6 +5,8 @@
 const {createHash}=require('node:crypto');
 const {readMarks}=require('./mark-labels.cjs');
 const {snapshot,textKey}=require('./switch-map.cjs');
+const {matchesInk}=require('./mark-match.cjs');
+const {isWebMarkLabels}=require('./web-mark-labels.cjs');
 const {stateOf}=require('./switch-state.cjs');
 const need=(ok,code)=>{if(!ok)throw Object.assign(Error(code),{code});};
 const digest=b=>createHash('sha256').update(b).digest('hex');
@@ -19,7 +21,14 @@ async function locate({shot,text,recognize,guard,signal,decoration}){
     need(png.equals(source),'switch-frame-changed');
     return scan;
   }
-  const marks=await readMarks(shot.clean,await ocr(shot.clean),ocr);
+  const {isPixelLabels,readPixelColumn}=require('./pixel-labels.cjs');
+  let marks;
+  if(isPixelLabels(recognize))marks=await readPixelColumn(shot.clean,ocr);
+  else{
+    const scan=await ocr(shot.clean);
+    marks=isWebMarkLabels(recognize)?
+      require('./row-patterns.cjs').findMarkColumn(shot.clean,scan):await readMarks(shot.clean,scan,ocr);
+  }
   need(marks.length>=3&&marks.length<=16,'unknown-mark-layout');
   const rows=Object.freeze(marks.map(({text,label,compact})=>{
     textKey(text);
@@ -59,7 +68,14 @@ function readPatch(image,r){
 // The artwork around the mark can be different on every row. Transfer
 // only the observed changing rectangle relative to the authorized centre.
 // All remaining pixels, even inside each mark, stay pinned to this layout.
-function transfer(p,a,b,r){
+function transfer(p,a,b,r,edgeTolerance){
+  if(edgeTolerance){
+    const first=matchesInk(p,a,r.width,r.height),second=matchesInk(p,b,r.width,r.height);
+    if(first||second){
+      need(first!==second,'mark-ambiguous-appearance');
+      return {A:a,B:b};
+    }
+  }
   if(p.equals(a)||p.equals(b))return {A:a,B:b};
   // Rounded edges may blend with different backgrounds. Infer a starting
   // state only with an exact interior, and predict an EXACT colour change
@@ -84,7 +100,7 @@ function transfer(p,a,b,r){
   }
   return first?{A:p,B:alt}:{A:alt,B:p};
 }
-function compile({width,height,rows,boxes,templates,originText}){
+function compile({width,height,rows,boxes,templates,originText,edgeTolerance=false,secondRow}){
   let background;
   let closed=false,hits=0;
   const evidence=new WeakMap();
@@ -93,7 +109,10 @@ function compile({width,height,rows,boxes,templates,originText}){
     const clean=Buffer.from(image.pixels);
     const states=boxes.map((r,i)=>{
       const p=readPatch(image,r);
-      const state=p.equals(templates[i].A)?'A':p.equals(templates[i].B)?'B':null;
+      const match=t=>edgeTolerance?matchesInk(p,t,r.width,r.height):p.equals(t);
+      const first=match(templates[i].A),second=match(templates[i].B);
+      need(!first||!second,'mark-ambiguous-appearance');
+      const state=first?'A':second?'B':null;
       need(state,'mark-unknown-appearance');
       for(let i=0;i<r.height;i++){
         const start=3*((r.y+i)*width+r.x);
@@ -121,15 +140,30 @@ function compile({width,height,rows,boxes,templates,originText}){
     const p=snapshot(first),q=snapshot(last);
     if(p.width!==width||p.height!==height||ref.stamp!==digest(p.pixels))return false;
     const old=decode(p),now=decode(q);
+    // Even a tolerable edge change in a second control must never be
+    // attributed to the requested input.
+    if(edgeTolerance&&boxes.some((box,i)=>i!==ref.i&&!readPatch(p,box).equals(readPatch(q,box))))return false;
     return now.every((v,i)=>i===ref.i?v!==old[i]:v===old[i]);
   }
   function close(){closed=true;for(const {A,B} of templates){A.fill(0);B.fill(0);}}
   return function install(a,b,back){
     const initial=inspect(a,false),origin=initial.rows.find(r=>r.text===originText);
-    need(origin?.state==='A'&&a.pixels.equals(back.pixels),'mark-not-restored');
-    const next=decode(b);
-    need(next.every((s,i)=>initial.rows[i]===origin?s==='B':s===initial.rows[i].state),'mark-not-isolated');
-    return Object.freeze({initial,origin,verify,close,
+    let partner;
+    if(b){
+      need(origin?.state==='A'&&(secondRow||a.pixels.equals(back.pixels)),'mark-not-restored');
+      const next=decode(b);
+      need(next.every((s,i)=>initial.rows[i]===origin?s==='B':s===initial.rows[i].state),'mark-not-isolated');
+      if(secondRow){
+        const middle=inspect(b,false);
+        partner=middle.rows.find(r=>r.text===secondRow.text);
+        need(partner&&partner.state===(secondRow.forward?'A':'B'),'mark-witness-polarity');
+        const ref=evidence.get(partner);
+        const observed=decode(back);
+        need(observed.every((s,i)=>i===ref.i?s!==next[i]:s===next[i]),'mark-witness-effect');
+        need(boxes.every((box,i)=>i===ref.i||readPatch(b,box).equals(readPatch(back,box))),'mark-witness-leak');
+      }
+    }
+    return Object.freeze({initial,origin,partner,verify,close,
       read(png,{guard,signal}={}){
         guard?.();signal?.throwIfAborted();
         const seen=inspect(snapshot(png),true);hits++;
@@ -138,9 +172,48 @@ function compile({width,height,rows,boxes,templates,originText}){
       stats:()=>Object.freeze({hits,layouts:closed?0:1})});
   };
 }
-function learnSwitchMap({before,changed,restored,panel,reverse,guard}){
+function family(source,shape,key){
+  const layouts=new Map([[key,source]]),owners=new WeakMap();
+  let closed=false;
+  return Object.freeze({initial:source.initial,origin:source.origin,partner:source.partner,
+    async read(png,options){
+      const {surface,canTransfer,recognize,guard,signal}=options;
+      guard();
+      need(!closed,'switch-reader-unavailable');
+      let current=layouts.get(surface),seen;
+      if(!current){
+        need(canTransfer&&layouts.size<4,'mark-transfer-unavailable');
+        const image=snapshot(png);
+        const rows=await require('./mark-transfer.cjs').discover({image,shape,recognize,guard,signal});
+        guard();
+        const boxes=rows.map(r=>({x:r.x+shape.dx,y:r.y+shape.dy,width:shape.width,height:shape.height}));
+        const templates=boxes.map(r=>transfer(readPatch(image,r),shape.first,shape.second,r,shape.edgeTolerance));
+        current=compile({width:image.width,height:image.height,rows,boxes,templates,edgeTolerance:shape.edgeTolerance})(image);
+        layouts.set(surface,current);
+        seen=current.initial;
+      }else seen=current.read(png,options);
+      for(const row of seen.rows)owners.set(row,current);
+      return Object.freeze({...seen,binding:surface===key?'source':seen.used?'revisit':'transfer'});
+    },
+    verify:(p,q,r)=>!closed&&owners.get(r)?.verify(p,q,r)===true,
+    stats:()=>Object.freeze({layouts:layouts.size,hits:[...layouts.values()].reduce((s,m)=>s+m.stats().hits,0)}),
+    close(){
+      closed=true;
+      for(const m of layouts.values())m.close();
+      layouts.clear();shape.first.fill(0);shape.second.fill(0);
+    }
+  });
+}
+function learnSwitchMap({before,changed,restored,panel,reverse,guard,surface,edgeTolerance=false,secondRow}){
   guard();
-  need(panel===reverse,'switch-panel-changed');
+  if(secondRow){
+    // Only reviewed actions on two distinct labels of one unchanged panel.
+    // No third click is issued to get back to the starting picture.
+    need(panel!==reverse&&panel.target.text!==reverse.target.text&&
+      panel.rows.length===reverse.rows.length&&panel.rows.every((row,i)=>
+        ['x','y','width','height','text'].every(k=>row[k]===reverse.rows[i][k])),
+      'switch-panel-changed');
+  }else need(panel===reverse,'switch-panel-changed');
   const a=snapshot(before),b=snapshot(changed),back=snapshot(restored);
   const {rows,target}=panel,{width,height}=a;
   need(back.width===width&&back.height===height,'mark-size-mismatch');
@@ -152,8 +225,12 @@ function learnSwitchMap({before,changed,restored,panel,reverse,guard}){
     return {...delta,x,y};
   });
   const first=readPatch(a,delta),second=readPatch(b,delta);
-  const templates=boxes.map(r=>transfer(readPatch(a,r),first,second,r));
-  const install=compile({width,height,rows,boxes,templates,originText:target.text});
-  return install(a,b,back);
+  const templates=boxes.map(r=>transfer(readPatch(a,r),first,second,r,edgeTolerance));
+  const install=compile({width,height,rows,boxes,templates,originText:target.text,edgeTolerance,secondRow});
+  const source=install(a,b,back);
+  if(surface===undefined)return source;
+  return family(source,{edgeTolerance,first:Buffer.from(first),second:Buffer.from(second),
+    outerW:target.width,outerH:target.height,dx:delta.x-target.x,dy:delta.y-target.y,
+    width:delta.width,height:delta.height},surface);
 }
 module.exports={locate,stateOf,singleChange,learnSwitchMap};

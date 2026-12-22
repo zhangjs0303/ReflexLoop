@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ReflexLoop · 换个面板，还会点吗？</title>
+<style>
+:root{--ink:#141513;--paper:#f6f6f2;--line:#c7c9c3;--mute:#53574d;--green:#c2ff48;--pink:#ff88af;--mono:Consolas,'SFMono-Regular',monospace}
+*{box-sizing:border-box}
+body{margin:auto;width:min(92%,1200px);font:16px/1.55 'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif;color:var(--ink);background:var(--paper)}
+h1,h2,p,figure,dl,dd{margin:0}
+header,footer,.line,figcaption,.deck,.row,dl,.summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:15px 0;border-bottom:2px solid}
+header b{font-size:25px;letter-spacing:-.055em}
+header span{border-left:1px solid var(--line);padding-left:16px;margin-left:16px;font:600 14px var(--mono);letter-spacing:.04em}
+small,footer,.hint,dt,figcaption{font-size:14px;color:var(--mute)}
+h1{font-size:clamp(25px,3.2vw,42px);letter-spacing:-.05em;line-height:1.22}
+h2{font-size:clamp(18px,2vw,25px);letter-spacing:-.035em}
+.line{padding:20px 0 8px}
+.summary{justify-content:start;gap:18px;font-size:14px}
+.summary b{font:600 22px var(--mono);margin-right:5px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);padding:0;cursor:pointer;appearance:none;border-radius:0}
+button:hover{border-color:var(--ink)}
+button:focus-visible{outline:3px solid #3276e5;outline-offset:2px}
+.deck{display:grid;grid-template-columns:repeat(3,1fr);margin:14px 0}
+.deck button{display:flex;align-items:center;text-align:left;gap:12px;font-weight:600;padding:7px}
+.deck button[aria-current=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px}
+.deck img{width:30%;aspect-ratio:90/57}
+.deck small{display:block;font-size:13px;font-weight:400;margin-top:4px}
+nav{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
+nav button{padding:7px 0;font:600 15px var(--mono)}
+nav i{display:inline-block;vertical-align:middle;background:var(--tone);width:10px;height:10px;border:1px solid #111;margin-right:6px}
+nav button[aria-pressed=true]{background:var(--ink);color:white}
+.agent{--tone:var(--pink)}.local{--tone:var(--green)}.already{--tone:#a5deff}.handoff{--tone:#babbb4}
+.row{margin-top:17px;padding-bottom:9px;border-bottom:1px solid}
+#path{background:var(--tone);font-size:14px;padding:3px 9px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+figcaption{padding:7px 0}
+figure div{position:relative;border:1px solid var(--line)}
+figure img{display:block;width:100%;aspect-ratio:90/57}
+#marker{position:absolute;transform:translate(-50%,-50%);border:2px solid var(--pink);outline:1px solid var(--ink);width:6.2%;aspect-ratio:1}
+#reason{margin:13px 0;font-size:17px}
+dl{border-block:1px solid var(--line);padding:9px 0;margin-bottom:10px;justify-content:start;gap:6px 32px}
+dl div{display:flex;align-items:center;gap:8px}
+dd{font:600 17px var(--mono)}
+footer{margin-top:16px;padding:15px 0;border-top:1px solid var(--ink);font-size:13px}
+@media(max-width:860px){.deck small{display:none}.deck button{gap:6px;font-size:14px}.deck{gap:6px}header small{display:none}}
+@media(max-width:670px){.grid{grid-template-columns:1fr;gap:2px}nav{grid-template-columns:repeat(5,1fr)}.deck button{display:block;font-size:12px;padding:5px}.deck img{display:block;width:100%;margin-bottom:4px}header span{font-size:12px}.summary{gap:10px;font-size:13px}.summary b{font-size:17px}.line{gap:6px}.hint,dt,figcaption,footer{font-size:13px}#reason{font-size:15px}header b{font-size:22px}dl{gap:6px 14px}}
+</style>
+</head>
+<body>
+<header><b>ReflexLoop<span>TRANSFER</span></b><small>离线回放　/　合成面板　/　浏览器实际点击</small></header>
+<main>
+<div class="line"><h1>只在 A 练过，换到 B 和 C 呢？</h1><div class="summary"><span><b>3</b>次教师处理</span><span><b>6</b>次本地处理</span><span><b>1</b>次停手</span></div></div>
+<p class="hint">点缩略图看每个面板的首次操作，或按下方编号逐步回放。三个面板共用同一种指示灯。</p>
+<div class="deck">
+<button><img alt="调音台"><span>A　调音台<small>从两次反向切换学会变化</small></span></button>
+<button><img alt="监听列表"><span>B　监听列表<small>开关换到右边，长条消失</small></span></button>
+<button><img alt="色彩预览"><span>C　色彩预览<small>改成横排，文字移到下方</small></span></button>
+</div>
+<nav aria-label="切换步骤"></nav>
+<div class="row" aria-live="polite"><h2 id="title"></h2><b id="path"></b></div>
+<div class="grid">
+<figure><figcaption>收到请求时 <span>BEFORE</span></figcaption><div><img id="before" alt="操作前"></div></figure>
+<figure><figcaption>处理后重新读取 <span id="point"></span></figcaption><div><img id="after" alt="操作后"><i hidden id="marker"></i></div></figure>
+</div>
+<p id="reason"></p>
+<dl>
+<div><dt>教师读图</dt><dd id="teacherReads"></dd></div><div><dt>本机定位 OCR</dt><dd id="locatorScans"></dd></div>
+<div><dt>权限核对</dt><dd id="grants"></dd></div><div><dt>鼠标点击</dt><dd id="clicks"></dd></div><div><dt>变化像素</dt><dd id="pixels"></dd></div>
+</dl>
+<p class="hint">粉框标记实际落点。教师按脚本读图，定位使用 Apple Vision。宿主切换面板并核对控件权限，不提供目标位置。没有调用在线模型，未测真实提速。</p>
+</main>
+<footer><span>仅适用于已确认可撤销、含义一致的同类控件。</span><span>MITNC-1.0　·　#KeepAIResearchOpen</span></footer>
+<script>
+'use strict';
+const {steps,pictures}=__TRACE__;
+const $=id=>document.getElementById(id),src=i=>'data:image/png;base64,'+pictures[i];
+const why=[
+ '教师先读出 BASS 当前的状态，点击后重新判断。程序记住操作前后的差别。',
+ '请求关闭 BASS。画面恢复原样，程序找到两次都改变的像素，记下它们相对按钮中心的位置。',
+ '换到 LEAD，程序先预测，教师独立核对，实际变化和预测一致。此后才允许本地处理。',
+ '第一次进入 B。程序先找到三枚熟悉的指示灯，再读它们左边的名字。MUTE 从未在 A 出现，首次点击就落在右下方。',
+ 'SOLO 一开始就亮着。程序读回当前画面，确认已经满足，不重复点击。',
+ '第一次进入 C。按钮改成圆形，PINK 的文字在灯下方。程序用新位置关闭了这枚原本就亮着的灯。',
+ '切换目标到 GOLD。程序沿用刚才的布局，重新检查当前状态，只有第二盏灯亮起。',
+ '回到 B，ECHO 尚未操作过。先核对整张画面，再复用上次读出的文字位置。',
+ '回到 A。程序重新确认 LEAD 仍然亮着，点击后核对它确实熄灭。',
+ 'C 的右上角出现了新的粉色提示。它在已知变化区域以外，程序取消复用，未尝试点击。'
+];
+const nav=document.querySelector('nav'),deck=[...document.querySelectorAll('.deck button')];
+const tone=s=>s.status==='changed'?s.route:s.status;
+function show(i){
+ const s=steps[i];
+ [...nav.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+ deck.forEach((b,j)=>b.setAttribute('aria-current',String('ABC'[j]===s.surface)));
+ $('title').textContent=s.surface+'　/　'+(s.on?'打开':'关闭')+'「'+s.text+'」';
+ $('path').className=tone(s);
+ $('path').textContent=s.status==='handoff'?'画面变化，停止':s.status==='already'?'已满足，未点击':s.route==='agent'?'教师核对':s.binding==='transfer'?'首次迁移，本地点击':'本地点击';
+ $('before').src=src(s.before);$('after').src=src(s.after);
+ $('point').textContent=s.click?'('+s.click.x+', '+s.click.y+')':'NO CLICK';
+ $('marker').hidden=!s.click;
+ if(s.click){$('marker').style.left=s.click.x/9+'%';$('marker').style.top=s.click.y/5.7+'%';}
+ for(const k of ['teacherReads','locatorScans','pixels','grants'])$(k).textContent=s[k];
+ $('clicks').textContent=Number(!!s.click);$('reason').textContent=why[i];
+}
+deck.forEach((b,i)=>{const j=[0,3,5][i];b.querySelector('img').src=src(steps[j].before);b.onclick=()=>show(j);});
+steps.forEach((s,i)=>{
+ const b=document.createElement('button');b.className=tone(s);
+ b.append(document.createElement('i'),s.surface+' '+String(i+1).padStart(2,'0'));
+ b.onclick=()=>show(i);nav.append(b);
+});
+show(5);
+</script>
+</body></html>
