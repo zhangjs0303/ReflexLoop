@@ -55,7 +55,7 @@ def advisor_for(registry):
 - 自定义异步 propose 只收到源字段名和候选名元组，返回一个完整候选名称或 None。内置 match_field_words 只匹配连续完整的词。Old score 和 New score 同时出现时会弃权。若表头只有「指标甲」「指标乙」且没有其他语义依据，请保留弃权。
 - 可将 propose 改为字符串 `"deepseek"`，同时使用[共享教师](DRAFT-TEACHER.md)的 deepseek、allow_screenshots 和 navigate_from_image。程序用未附加到页面的画布重新排出候选标签，提示词包含源字段名。字段请求不截取目标页行数据。表头仍可能包含敏感内容，宿主需要审核每次待发图片及提示词，拒绝不合适的上传。只在可信、独占、无外部副作用的可逆草稿上使用。
 - max_questions 限制该顾问对象发起的尝试数，失败、拒绝、超时也消耗一次。DeepSeek 的外发额度与选页和选行共用。只有通过授权、重查当前页面且成功预留额度后才计作外发授权。用户自定义回调的外部成本由接入方统计。
-- 每次使用字段关系前，verify 都必须返回 True。只有工单完整通过后才在会话内按目标模板、表题、源字段保留答案。列名、字段组、页面或权限变化会触发复查或停止。上次的答复失效时，不自动重试。若原有同名列与新解释冲突，停止。结束会话清除关系。
+- 每次使用字段关系前，verify 都必须返回 True。只有工单完整通过后才在会话内按目标模板、表题、源字段保留答案。列名、字段组、页面或权限变化会触发复查或停止。上次的答复失效时，不自动重试。若原有同名列与新解释冲突，停止。默认在结束会话时清除关系。可显式启用[跨进程记忆](ROUTINE-RESTART.md)。
 - 只有重新计算出的唯一行与原有 Node 规则一致，才会询问 approve。字段答复没有点击权限。整单状态为 inspect 时先检查现场。result.fields.events 记录提问、复用和核准状态，result.agreement 中 alternatives 是核准后剩余的排列数，checks 是缩小范围前已计算的组合数。
 
 ## English
@@ -64,7 +64,7 @@ Run the offline commands above. The adapter learns on four scripted drafts on A,
 
 For each possible rank column and filter column, compute the winning row or a stop. Ask for a rank column only if fixing any rank column always determines a single outcome across filters. The symmetric test applies to the filter. A constant result needs no question. If neither question suffices, abstain. Even a verified answer may resolve to a stop.
 
-Pass a FieldAdvisor to DraftRoutine alongside permit_transfer and permit_permutations. The async proposer receives only a source name and candidate names. Its answer must be independently verified on every use. Successful workflows retain the field relation per destination template, caption and source field. Row choice, live authorization and receipts remain mandatory.
+Pass a FieldAdvisor to DraftRoutine alongside permit_transfer and permit_permutations. The async proposer receives only a source name and candidate names. Its answer must be independently verified on every use. Successful workflows retain the field relation per destination template, caption and source field. Row choice, live authorization and receipts remain mandatory. [Cross-process memory](ROUTINE-RESTART.md) is opt-in.
 
 The optional DeepSeek proposer uses a rendered list of candidate labels and the shared image budget. Enable it explicitly with `propose="deepseek"`, DeepSeekTarget, approved screen access and visual menu navigation. Inspect the exact image and prompt before authorizing upload. Header names themselves may be sensitive. [Offline CLI tests](test/test_menu_teacher.py) replace the model and check the grant path. They do not measure accuracy or speed.
 

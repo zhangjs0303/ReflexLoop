@@ -30,6 +30,22 @@ def _text(value):
     return type(value) is str and 0 < len(value) <= 256 and value.strip() == value
 
 
+def _storage_options(storage):
+    options = None
+    if storage is not None:
+        _check(type(storage) is dict and set(storage) <= {
+            "directory", "domain", "retain_evidence", "retention_ms"})
+        directory = storage.get("directory")
+        retention = storage.get("retention_ms", 86400000)
+        _check(storage.get("retain_evidence") is True and _text(storage.get("domain"))
+               and type(directory) is str and os.path.isabs(directory)
+               and os.path.normpath(directory) == directory and directory.strip("/")
+               and type(retention) is int and 1000 <= retention <= 2592000000)
+        options = dict(directory=directory, domain=storage["domain"],
+                       retentionMs=retention, retainEvidence=True)
+    return options
+
+
 def _renderer():
     source = (_ROOT / "playwright" / "draft-dom.cjs").read_text(encoding="utf-8")
     suffix = "\nmodule.exports=install;\n"
@@ -138,18 +154,8 @@ class DraftSession:
                    else callable(decide))
         self._scope, self._authority, self._approve = scope, authority, approve
         self._teacher = decide_from_image if self._visual else decide
-        self._storage = None
-        if storage is not None:
-            _check(type(storage) is dict and set(storage) <= {
-                "directory", "domain", "retain_evidence", "retention_ms"})
-            directory = storage.get("directory")
-            retention = storage.get("retention_ms", 86400000)
-            _check(storage.get("retain_evidence") is True and _text(storage.get("domain"))
-                   and type(directory) is str and os.path.isabs(directory)
-                   and os.path.normpath(directory) == directory and directory.strip("/")
-                   and type(retention) is int and 1000 <= retention <= 2592000000)
-            self._storage = dict(directory=directory, domain=storage["domain"],
-                                 retentionMs=retention, retainEvidence=True)
+        self._storage = _storage_options(storage)
+        self._routine_store = None
         self._node = node
         self._p = self._owner = None
         self._busy = self._closed = False
@@ -210,6 +216,11 @@ class DraftSession:
                 binding = json.dumps(keys,
                                      ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 init["storage"] = {**self._storage, "domain": hashlib.sha256(binding).hexdigest()}
+            if self._routine_store:
+                keys = [self._owner, self._scope, self._routine_store["domain"], self._route,
+                        self._watch, self._visual, bool(self._deepseek), self._routine_binding]
+                binding = json.dumps(keys, separators=(",", ":")).encode()
+                init["routineStore"] = {**self._routine_store, "domain": hashlib.sha256(binding).hexdigest()}
             await self._send(init)
             _check(await asyncio.wait_for(self._receive(), 10) == {"ready": True})
         except BaseException:
@@ -257,10 +268,10 @@ class DraftSession:
         self._closed = True
         if self._p is not None:
             self._p.stdin.close()
-            if self._deepseek and self._p.returncode is None:
+            if self._deepseek and not self._routine_store and self._p.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     self._p.terminate()
-            if (self._storage or self._deepseek) and self._p.returncode is None:
+            if (self._storage or self._routine_store or self._deepseek) and self._p.returncode is None:
                 # EOF lets a worker release the journal and mark an
                 # unfinished operation for independent inspection.
                 with contextlib.suppress(asyncio.TimeoutError):
@@ -269,6 +280,15 @@ class DraftSession:
                 with contextlib.suppress(ProcessLookupError):
                     self._p.kill()
             await self._p.wait()
+
+    async def _transaction(self, op, **payload):
+        _check(self._routine_store and self._busy and not self._closed)
+        try:
+            await self._send(dict(op="routine-" + op, **payload))
+            return await asyncio.wait_for(self._receive(), 10)
+        except BaseException:
+            await self._retire()
+            raise
 
     async def erase_memory(self):
         """Explicitly erase this owner's sealed history and key while idle."""

@@ -71,13 +71,13 @@ async def process(queue, agent, policy):
 1. 只用于可信、独占、没有外部副作用、能撤销的原生 HTML 草稿。模板使用 HTTPS 和一个独立的 `{id}` 路径段。沿用[自动发现模式](DISCOVER-PAGES.md)的链接和摘要要求。即便 URL 不同，账户归属、操作权限和任务语义也必须由宿主重新确认。
 2. `permit_transfer` 在进入目标工单前收到源站模板、目标站模板和工单号。必须显式返回 True。每个跳转还要通过 `permit_navigation`，每行选择还要经过 `approve`。此时 mapping 的 `transferURL` 是目标子页的完整地址。宿主独立限制网络请求，确认目标地址、权限、选择结果和整单结果。
 3. `transfer.ready` 表示顺序和各行规则均可用于下一次迁移。它不能保证下一张表有唯一答案。若尚未就绪或已到复核期限，返回 `transfer-not-ready`。在 A 继续核验。参数 `transfer_route` 只用于目标站，需同时设置 `reuse=True`。
-4. 目标数据并列、字段变化、权限拒绝或摘要失配都会停止。出现 inspect 时可能已进入子页或勾选过部分内容，先检查现场。程序不补点。退出会话会清空迁移能力。这个接口不提供任意站点间的自动授权。
+4. 目标数据并列、字段变化、权限拒绝或摘要失配都会停止。出现 inspect 时可能已进入子页或勾选过部分内容，先检查现场。程序不补点。默认退出会话会清空迁移能力。可选用[跨进程记忆](ROUTINE-RESTART.md)。这个接口不提供任意站点间的自动授权。
 
 ## English
 
 Run the two commands above with Node, Python Playwright and Chromium installed. The fixture is offline. A scripted teacher takes four tickets on A to establish the route and the table policies. Two other synthetic origins change link paths, row order, columns, receipt identifiers and return labels. Each completes seven actions using the current DOM, with no teacher callback. Live speed and vision accuracy remain unmeasured.
 
-Keep a single DraftRoutine session. Opt in with discover_pages=True and permit_transfer, and provide transfer_route only for an independently approved target with reuse=True. The source template remains the memory key. The target URL binds every actual page check and appears in mapping.transferURL for row approval. The host must separately authorize the workflow, exact links, rows, network and final outcome. By default, keep the same task meaning, instructions, captions, field names and types. [Paired views](COLUMN-ALIGNMENT.md) optionally allow renamed fields under independent authorization. Use only trusted, exclusive and reversible drafts.
+Keep a single DraftRoutine session or explicitly enable [cross-process memory](ROUTINE-RESTART.md). Opt in with discover_pages=True and permit_transfer, and provide transfer_route only for an independently approved target with reuse=True. The source template remains the memory key. The target URL binds every actual page check and appears in mapping.transferURL for row approval. The host must separately authorize the workflow, exact links, rows, network and final outcome. By default, keep the same task meaning, instructions, captions, field names and types. [Paired views](COLUMN-ALIGNMENT.md) optionally allow renamed fields under independent authorization. Use only trusted, exclusive and reversible drafts.
 
 A target cannot train the decision rule or ask the source teacher to choose a row. The optional [field advisor](FIELD-ADVICE.md) can request one header under a separate grant. Successful visits retain separate link and receipt bindings, and count toward the same audit interval. If transfer.ready is false, return to the source for verification. On handoff or inspect, stop and check what already happened. A tie or renamed column may be discovered after entering a target page.
 

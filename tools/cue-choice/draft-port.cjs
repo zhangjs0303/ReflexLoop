@@ -2,6 +2,8 @@
 // Local child of reflexloop_draft.py. Python owns the page and executes
 // only the local draft-dom module. No script, URL or command crosses out.
 const {attachDraftTable,createDraftMemory,openDraftMemory,eraseStoredDraftMemory}=require('./playwright/index.cjs');
+const {openRoutineMemory}=require('./playwright/draft-memory.cjs');
+const {eraseRoutine}=require('./playwright/draft-store.cjs');
 const {once}=require('node:events');
 const {createTargetHarness,checkHarness,rgbPlane}=require('./sdk.cjs');
 const limit=12*1024*1024;
@@ -33,6 +35,11 @@ async function send(value){
 function needAvailable(memory){
   if(memory.counts().blocked)throw Object.assign(Error('review'),{code:'draft-memory-review'});
 }
+let routine;
+function releaseRoutine(){
+  if(routine&&!routine.memory.counts().closed)routine.memory.discardAndClose();
+  routine=undefined;
+}
 async function main(){
   const input=messages(),temporary=createDraftMemory();
   const {value:init}=await input.next();
@@ -47,6 +54,8 @@ async function main(){
   need(init.watchAgent===undefined||init.watchAgent===true&&!init.visual&&!init.deepseek);
   let segments;
   const inferred=init.discoverPages===true;
+  const durable=init.routineStore!==undefined;
+  if(durable)need(inferred&&!init.storage&&!init.radioGroup&&!init.relativeChoice);
   if(inferred){
     need(init.recordSegments===undefined&&!init.storage&&typeof init.recordRoute==='string');
     segments=new Map();
@@ -126,6 +135,41 @@ async function main(){
   for(;;){
     const {value:m}=await input.next();
     if(!m||m.op==='close')return;
+    if(durable&&m.op==='routine-open'){
+      need(!routine);
+      try{
+        routine=openRoutineMemory(init.routineStore);
+        needAvailable(routine.memory);
+        segments.clear();
+        await send({workflow:routine.workflow,expires:routine.expires});
+      }catch(e){
+        releaseRoutine();
+        const reason=/^(?:vault|draft)-[a-z-]+$/.test(e?.code)?e.code:'draft-transaction-failed';
+        await send({error:reason});
+      }
+      continue;
+    }
+    if(durable&&m.op==='routine-erase'){
+      need(!routine);
+      eraseRoutine(init.routineStore);
+      await send({erased:true});continue;
+    }
+    if(durable){
+      need(routine);
+      if(m.op==='routine-save'){
+        need(routine.visited&&m.count===routine.memory.counts().tasks);
+        const result=routine.memory.saveAndClose(m.workflow);
+        routine=undefined;
+        await send({receipt:result});continue;
+      }
+      if(m.op==='routine-release'){
+        // Only before the first row attempt, e.g. an unapproved destination.
+        need(!routine.visited);
+        routine.memory.saveAndClose(routine.workflow);
+        routine=undefined;
+        await send({released:true});continue;
+      }
+    }
     if(m.op==='menu'){
       // The page, URL, expected order and candidate list stay in Python.
       // Use exactly the same target-only preflight and grant as for rows.
@@ -158,7 +202,8 @@ async function main(){
     try{
       // Keep the lock for one request only. A dropped pipe leaves a review
       // marker rather than a prior choice that might have taken effect.
-      memory=init.storage?openDraftMemory(init.storage):temporary;
+      if(durable)routine.visited=true;
+      memory=durable?routine.memory:init.storage?openDraftMemory(init.storage):temporary;
       needAvailable(memory);
       if(inferred){
         need(typeof m.segment==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(m.segment));
@@ -204,4 +249,4 @@ async function main(){
     if(result.status==='inspect')return;
   }
 }
-main().catch(()=>{process.exitCode=1;process.stdin.destroy();});
+main().finally(releaseRoutine).catch(()=>{process.exitCode=1;process.stdin.destroy();});

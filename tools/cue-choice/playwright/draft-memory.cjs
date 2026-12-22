@@ -35,6 +35,15 @@ function openDraftMemory(options){
   try{return memoryOwner(store);}
   catch(e){store.discard();throw e;}
 }
+// Private port only. A single checkout covers the entire draft including its
+// navigation and final receipts. Closing the pipe never commits a partial run.
+function openRoutineMemory(options){
+  const store=require('./draft-store.cjs').checkout(options,capacity,true);
+  try{
+    const memory=memoryOwner(store);
+    return {memory,workflow:store.workflow,expires:store.expires};
+  }catch(e){store.discard();throw e;}
+}
 function memoryOwner(store){
   const bank={busy:false,closed:false,blocked:store?.blocked??false,items:new Map(),store};
   for(const {key,page,shape,journal} of store?.items??[]){
@@ -45,16 +54,26 @@ function memoryOwner(store){
     need(!bank.closed,'draft-memory-closed');
     need(!bank.busy,'draft-memory-busy');
   }
-  function finish(save){
+  function finish(save,state){
     idle();bank.closed=true;
     const records=[];
     try{
+      // The checkout already wrote the review marker. Dropping a routine
+      // must never overwrite it with a clean but empty row history.
+      if(store.routine&&!save){
+        store.discard();
+        return Object.freeze({saved:0,blocked:true});
+      }
       if(save&&!bank.blocked){
         for(const [key,{page,shape,journal}] of bank.items){
           if(journal.identity&&journal.events.length)records.push({key,page,shape,journal});
         }
       }
-      store.finish(bank.blocked,records);
+      if(store.routine&&save&&!bank.blocked&&records.length!==bank.items.size){
+        store.discard();
+        need(false,'draft-incomplete-history');
+      }
+      store.finish(bank.blocked,records,state);
       return Object.freeze({saved:records.length,blocked:bank.blocked});
     }finally{clear(bank);}
   }
@@ -62,7 +81,7 @@ function memoryOwner(store){
     clear(){
       idle();clear(bank);bank.blocked=false;
     },
-    ...(store?{saveAndClose:()=>finish(true),discardAndClose:()=>finish(false),
+    ...(store?{saveAndClose:state=>finish(true,state),discardAndClose:()=>finish(false),
       reviewAndClose(){idle();bank.blocked=true;return finish(false);}}:{}),
     counts:()=>Object.freeze({...(store?{closed:bank.closed}:{}),tasks:bank.items.size,capacity,busy:bank.busy,blocked:bank.blocked})
   });
@@ -89,8 +108,9 @@ function acquire(memory){
       const {instruction,on}=request.task;
       const key=hash([page,shape,instruction,on]);
       let existing=bank.items.get(key);
-      // Never allocate or restore a habit from the destination surface.
-      if(transfer)need(!bank.store&&existing,'draft-transfer-unavailable');
+      // A transferred visit may replay only the source's existing evidence.
+      if(transfer)need((!bank.store||bank.store.routine)&&existing&&
+        (!existing.journal||existing.journal.events.length<bank.store.maxEvents),'draft-transfer-unavailable');
       if(existing?.journal&&existing.journal.events.length>=bank.store.maxEvents){
         existing.habit.close();existing=undefined;
       }
@@ -115,4 +135,4 @@ function acquire(memory){
     }
   };
 }
-module.exports={createDraftMemory,openDraftMemory,acquire};
+module.exports={createDraftMemory,openDraftMemory,openRoutineMemory,acquire};

@@ -8,9 +8,10 @@ import re
 import time
 from types import MappingProxyType
 
+import reflexloop_checkpoint as checkpoint
 from reflexloop_agreement import choices, unanimous
 from reflexloop_columns import AlignmentError, align, _key
-from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text
+from reflexloop_draft import DraftSession, _CALL, _HELD, _check, _text, _storage_options
 
 __all__ = ["DraftRoutine", "FieldAdvisor", "match_field_words"]
 
@@ -84,7 +85,7 @@ class DraftRoutine:
                  exact_url=None, record_route=None, pages=None, review_link=None,
                  permit_navigation=None, discover_pages=False, navigate_from_image=False,
                  permit_transfer=None, reference_page=None, permit_columns=None,
-                 permit_permutations=None, field_advisor=None, **session):
+                 permit_permutations=None, field_advisor=None, routine_storage=None, **session):
         _check(_text(goal) and type(steps) is dict and 2 <= len(steps) <= 8)
         _check(all(_text(k) and type(v) is tuple and len(v) == 2
                    and _text(v[0]) and type(v[1]) is bool for k, v in steps.items()))
@@ -146,6 +147,17 @@ class DraftRoutine:
         self._titles = tuple(sorted(steps))
         self._plan, self._permit, self._verify = plan, permit_step, verify_complete
         self._url, self._columns = exact_url, None
+        if routine_storage is not None:
+            _check(discover_pages and type(routine_storage) is dict
+                   and routine_storage.get("retain_schema") is True)
+            options = dict(routine_storage)
+            del options["retain_schema"]
+            self._session._routine_store = _storage_options(options)
+            self._session._routine_binding = [
+                goal, sorted(steps.items()), navigate_from_image, next_step is not None,
+                bool(permit_transfer), bool(reference_page), bool(permit_permutations),
+                field_advisor._harness if field_advisor else None,
+            ]
         self._reset()
 
     def _reset(self):
@@ -158,9 +170,27 @@ class DraftRoutine:
         return self
 
     async def __aexit__(self, *_):
+        self._forget()
+        await self._session.close()
+
+    def _forget(self):
         self._reset()
         self._targets.clear()
-        await self._session.close()
+        self._columns = self._discovered = None
+        if self._session._infer_pages:
+            self._session._segments = None
+
+    async def erase_memory(self):
+        """After independent review, erase only this idle owner's routine vault."""
+        s = self._session
+        _check(s._routine_store and s._p and not s._closed and not s._busy
+               and s._authority() == s._owner)
+        s._busy = True
+        try:
+            _check(await s._transaction("erase") == {"erased": True})
+            self._forget()
+        finally:
+            s._busy = False
 
     def _learn(self, order, signatures, repeated):
         if repeated:
@@ -198,7 +228,10 @@ class DraftRoutine:
         infer = s._infer_pages
         pages = {} if infer else self._pages
         # Per-ticket proposals remain tentative until the final review succeeds.
-        bound = dict(self._targets.get(template, {}) if transfer else self._discovered or {})
+        durable = s._routine_store is not None
+        target_key = checkpoint.site_id(template) if durable and transfer else template
+        opened = resumed = committed = restored = False
+        expires = None
         review = self._review
         confirmed_fields = set()
         schema, digests, ready = {}, {}, []
@@ -214,6 +247,11 @@ class DraftRoutine:
             if s._closed or s._authority() != s._owner:
                 raise _Stop("authority-changed")
             budget = int((deadline - time.monotonic()) * 1000)
+            if expires is not None:
+                left = int(expires - time.time() * 1000)
+                if left <= 0:
+                    raise _Stop("draft-history-expired")
+                budget = min(budget, left)
             if budget <= 0:
                 raise asyncio.TimeoutError
             return budget
@@ -386,6 +424,11 @@ class DraftRoutine:
                         slot = ("aliases", key)
                         if slot not in bound:
                             bound[slot] = await match_columns(key, cols, expected)
+                        elif durable:
+                            src = s._route.replace("{id}", record_id) + "/" + s._segments[key]
+                            if await consult(self._permit_columns, src, expected, key, bound[slot]) is not True:
+                                raise _Stop("columns-denied")
+                            await check()
                         aliases[key] = bound[slot]
                 elif self._columns is not None and self._columns[key] != cols:
                     raise _Stop("workflow-columns-changed")
@@ -582,6 +625,22 @@ class DraftRoutine:
                 page.remove_listener("framenavigated", navigation)
 
         try:
+            if durable:
+                self._forget()
+                remaining()
+                msg = await s._transaction("open")
+                if "error" in msg:
+                    raise _Stop(msg["error"])
+                opened = True
+                expires = msg["expires"]
+                if msg["workflow"] is not None:
+                    checkpoint.restore(self, msg["workflow"])
+                    resumed = True
+                restored = True
+                remaining()
+                if transfer and target_key not in self._targets and len(self._targets) >= checkpoint.MAX_TARGETS:
+                    raise _Stop("destination-limit")
+            bound = dict(self._targets.get(target_key, {}) if transfer else self._discovered or {})
             repeated = reuse and len(self._samples) == 3 and self._uses < 5
             if transfer:
                 if not repeated or not self._rows_ready or not self._discovered:
@@ -671,7 +730,7 @@ class DraftRoutine:
                 if confirmed_fields != set(self._titles):
                     raise _Stop("draft-receipt-mismatch")
                 if transfer:
-                    self._targets[template] = bound
+                    self._targets[target_key] = bound
                 else:
                     self._discovered = bound
             if not transfer:
@@ -684,6 +743,12 @@ class DraftRoutine:
                 self._rows_ready = all(ready)
             else:
                 self._reset()
+            if durable:
+                payload = checkpoint.dump(self)
+                remaining()
+                result = await s._transaction("save", workflow=payload, count=len(self._titles))
+                _check(result == {"receipt": {"saved": len(self._titles), "blocked": False}})
+                committed = True
             status = "done"
         except _Stop as exc:
             reason = str(exc)
@@ -703,8 +768,22 @@ class DraftRoutine:
                     with contextlib.suppress(Exception):
                         await handle.dispose()
             finally:
-                s._busy = False
-                _HELD.discard(page)
+                try:
+                    if opened and not committed and not s._closed:
+                        # Only an idle, pre-navigation refusal can return a clean
+                        # snapshot. A partial attempt must leave the review lock.
+                        untouched = (restored and not (route or done or uncertain or history or audit)
+                                     and source is None and reason not in ("authority-changed", "order-disagreement"))
+                        if untouched:
+                            try:
+                                _check(await s._transaction("release") == {"released": True})
+                            except Exception:
+                                await s._retire()
+                        else:
+                            await s._retire()
+                finally:
+                    s._busy = False
+                    _HELD.discard(page)
         if status != "done":
             # A target refused before any navigation contributes no examples.
             if not transfer or done or uncertain or route:
@@ -715,6 +794,8 @@ class DraftRoutine:
                 await s._retire()
         return dict(status=status, reason=reason, stopped_at=current, completed=done, steps=history,
                     order_source=source, order_examples=len(self._samples),
+                    **(dict(checkpoint=dict(resumed=resumed, committed=committed,
+                                            local_uses=self._uses)) if durable else {}),
                     **(dict(transfer=dict(active=transfer, ready=not s._closed and self._rows_ready
                                           and len(self._samples) == 3 and self._uses < 5))
                        if self._permit_transfer is not None else {}),

@@ -10,7 +10,8 @@ from transfer_agent import B, C, ROOT, GOAL, ORDER, STEPS, allow, open_ticket, a
 
 
 async def practice(*, ending="split", capture=None, clarify=False, named=True,
-                   propose=None, verify=None, verify_complete=None, limit=1):
+                   propose=None, verify=None, verify_complete=None, limit=1,
+                   worker=None, routine_storage=None):
     if ending not in ("split","half-tie"):
         raise ValueError("unknown fixture")
     if capture is not None:
@@ -106,7 +107,7 @@ async def practice(*, ending="split", capture=None, clarify=False, named=True,
                 authority=lambda:"owner",discover_pages=True,reversible_draft=True,
                 plan=plan,agent_step=teacher,agent_owns_input=True,
                 permit_transfer=transfer,permit_permutations=permit,permit_navigation=nav,
-                field_advisor=advisor,
+                field_advisor=advisor,routine_storage=routine_storage,
                 permit_step=step,verify_observed=approve,approve=approve,verify_complete=complete,
             ) as runner:
                 jobs = [(ROOT,i,"two-numbers") for i in range(4)]
@@ -116,6 +117,8 @@ async def practice(*, ending="split", capture=None, clarify=False, named=True,
                     jobs.extend([(C,4,"two-numbers"),(C,5,ending),(C,6,"two-numbers")])
                 else:
                     jobs.extend([(B,4,"two-numbers"),(C,5,"two-numbers"),(C,5,ending)])
+                if worker is not None:
+                    jobs = [jobs[worker]]
                 for template,i,change in jobs:
                     start,previous = len(calls),len(grants)
                     if ctx.pages:
@@ -127,6 +130,7 @@ async def practice(*, ending="split", capture=None, clarify=False, named=True,
                                              transfer_route=None if template == ROOT else template)
                         site = "A" if template == ROOT else "B" if template == B else "C"
                         traces.append(dict(site=site,case=change,teacher=calls[start:],
+                                           **(dict(node_pid=runner._session._p.pid) if worker is not None else {}),
                                            approvals=grants[previous:],requests=requests,events=events,**r))
                         if template != ROOT and len(calls) != start:
                             raise RuntimeError("unexpected teacher request")
