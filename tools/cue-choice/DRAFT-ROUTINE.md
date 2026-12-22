@@ -1,6 +1,6 @@
 # 学会下一步做什么 / Learning a draft routine
 
-[English](#english) · [Python 接口](reflexloop_routine.py) · [完整演示](routine_agent.py) · [集成测试](test/test_draft_routine.py) · [逐单绑定网址](DRAFT-RECORDS.md)
+[English](#english) · [多页草稿 / Across documents](DRAFT-JOURNEY.md) · [Python 接口](reflexloop_routine.py) · [完整演示](routine_agent.py) · [集成测试](test/test_draft_routine.py) · [逐单绑定网址](DRAFT-RECORDS.md)
 
 一张报价草稿里有路线、承运商和包装三张表。开始时，代理每次决定下一张表，再从这张表中选一行。ReflexLoop 分开学习两个问题。
 

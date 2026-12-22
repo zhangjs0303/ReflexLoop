@@ -104,6 +104,7 @@ class DraftSession:
         _check(record_route is None or (type(record_route) is str and 0 < len(record_route) <= 512
                                        and record_route.count("{id}") == 1))
         self._route = record_route
+        self._segments = None
         _check(radio_group is None or _text(radio_group))
         _check(type(relative_choice) is bool and (not relative_choice or radio_group is not None))
         self._relative = relative_choice
@@ -171,6 +172,8 @@ class DraftSession:
             init = {"op": "open", "scope": self._scope, "visual": self._visual}
             if self._route is not None:
                 init["recordRoute"] = self._route
+                if self._segments is not None:
+                    init["recordSegments"] = list(self._segments.items())
             if self._radio is not None:
                 init["radioGroup"] = self._radio
                 init["relativeChoice"] = self._relative
@@ -253,6 +256,9 @@ class DraftSession:
         _check(record_id is None if self._route is None else _text(record_id))
         expected = None if self._route is None else self._route.replace("{id}", record_id)
         title = instruction if caption is None else caption
+        if self._segments is not None:
+            _check(bundle is not None and title in self._segments)
+            expected += "/" + self._segments[title]
         _check(_text(instruction) and _text(title) and type(on) is bool
                and type(reuse_choice) is bool and type(dispatch_within_ms) is int
                and 1 <= dispatch_within_ms <= 1800000)

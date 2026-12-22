@@ -17,7 +17,7 @@ class _Stop(Exception):
 
 
 class DraftRoutine:
-    """One exclusive owner, one workflow and one fixed set of checkbox tables.
+    """One exclusive owner, one workflow and one fixed set of draft tables.
 
     Every value in steps maps a caption to (instruction, desired_boolean).
     Use plan(goal, captions) for a permutation, or next_step(goal, done, remaining)
@@ -27,7 +27,8 @@ class DraftRoutine:
     """
 
     def __init__(self, *, goal, steps, plan=None, next_step=None, permit_step, verify_complete,
-                 exact_url=None, record_route=None, **session):
+                 exact_url=None, record_route=None, pages=None, review_link=None,
+                 permit_navigation=None, **session):
         _check(_text(goal) and type(steps) is dict and 2 <= len(steps) <= 8)
         _check(all(_text(k) and type(v) is tuple and len(v) == 2
                    and _text(v[0]) and type(v[1]) is bool for k, v in steps.items()))
@@ -39,6 +40,23 @@ class DraftRoutine:
         _check(exact_url is None or _text(exact_url))
         _check(session.get("radio_group") is None and session.get("storage") is None)
         self._session = DraftSession(record_route=record_route, **session)
+        self._pages = None
+        if pages is not None:
+            _check(record_route is not None and type(pages) is dict and pages.keys() == steps.keys()
+                   and _text(review_link) and review_link not in steps and callable(permit_navigation))
+            _check(re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9_-]+)+/\{id\}(?:/[a-zA-Z0-9_-]+)*",
+                                record_route))
+            for title, spec in pages.items():
+                _check(steps[title][1] and type(spec) is tuple and len(spec) == 2
+                       and _text(spec[0]) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", spec[0])
+                       and len(record_route) + len(spec[0]) < 512 and _text(spec[1]))
+            _check(len(set(v[0] for v in pages.values())) == len(pages)
+                   and len(set(v[1] for v in pages.values())) == len(pages))
+            self._pages = MappingProxyType(dict(pages))
+            self._session._segments = {k: v[0] for k, v in pages.items()}
+        else:
+            _check(permit_navigation is None and review_link is None)
+        self._review, self._navigate = review_link, permit_navigation
         self._goal, self._steps = goal, MappingProxyType(dict(steps))
         self._titles = tuple(sorted(steps))
         self._plan, self._permit, self._verify = plan, permit_step, verify_complete
@@ -71,7 +89,7 @@ class DraftRoutine:
             self._samples.append(signatures)
 
     async def run(self, page, *, record_id=None, reuse=False, within_ms=120000):
-        """Process one document. A partial completion must never be replayed blindly."""
+        """Process one draft. A partial completion must never be replayed blindly."""
         s = self._session
         _check(s._p is not None and not s._closed and not s._busy and page not in _HELD)
         _check(type(reuse) is bool and type(within_ms) is int and 1 <= within_ms <= 1800000)
@@ -83,6 +101,10 @@ class DraftRoutine:
         deadline = start + within_ms / 1000
         handle = None
         history, done = [], []
+        route, receipts, saved, base = [], {}, [], 0
+        pages = self._pages
+        schema, digests = {}, {}
+        budget_at_entry = 0
         current, source, reason = None, None, None
         status, uncertain = "handoff", False
         s._busy = True
@@ -116,18 +138,85 @@ class DraftRoutine:
             remaining()
             if not reply["ok"]:
                 raise _Stop(reply["reason"])
-            if op == "bundleCheck" and reply["done"] != done:
+            if op == "bundleCheck" and reply["done"] != done[base:]:
                 raise _Stop("unexpected-prefix")
             return reply
 
-        try:
-            remaining()
+        async def arrive(title=None):
+            nonlocal handle, base, budget_at_entry
+            budget_at_entry = remaining()
+            titles = list(self._titles) if pages is None else ([] if title is None else [title])
+            expected = href if title is None else href + "/" + pages[title][0]
+            if pages is not None and page.url != expected:
+                raise _Stop("draft-record-mismatch")
             handle = await page.evaluate_handle(s._source, {"discover": True, "visual": s._visual})
-            frame = await check("bundle", expectedHref=href, titles=list(self._titles))
-            if self._columns is not None and self._columns != frame["columns"]:
-                raise _Stop("workflow-columns-changed")
-            signatures = tuple(hashlib.sha256(json.dumps(
-                rows, sort_keys=True, separators=(",", ":")).encode()).digest() for rows in frame["values"])
+            options = {}
+            if pages is not None:
+                options["receipts"] = [[pages[k][1], receipts.get(k)] for k in self._titles]
+            frame = await check("bundle", expectedHref=expected, titles=titles, **options)
+            base = len(done)
+            if pages is not None:
+                saved[:] = done
+            for key, cols, values in zip(titles, frame["columns"], frame["values"], strict=True):
+                if self._columns is not None and self._columns[key] != cols:
+                    raise _Stop("workflow-columns-changed")
+                schema[key] = cols
+                digests[key] = hashlib.sha256(json.dumps(
+                    values, sort_keys=True, separators=(",", ":")).encode()).digest()
+
+        async def travel(target):
+            nonlocal handle, uncertain
+            # The owner may deny each page change, including the final return.
+            before = await check()
+            if done:
+                selected = before.get("selected")
+                if not _text(selected):
+                    raise _Stop("missing-selection")
+                receipts[done[-1]] = selected
+            if await consult(self._navigate, tuple(done), target, record_id) is not True:
+                raise _Stop("navigation-denied")
+            dest = href if target is None else href + "/" + pages[target][0]
+            label = self._review if target is None else target
+            visited = []
+            moved = asyncio.Event()
+
+            def navigation(frame):
+                if frame == page.main_frame:
+                    visited.append(frame.url)
+                    moved.set()
+
+            page.on("framenavigated", navigation)
+            try:
+                # The renderer clock starts at bundle open. Its budget is
+                # capped by the time left before opening this document.
+                remaining()
+                uncertain = True
+                result = await handle.evaluate(_CALL, {"op": "bundleFollow", "to": dest,
+                                                       "label": label, "limit": budget_at_entry})
+                if not result["ok"]:
+                    uncertain = False
+                    raise _Stop(result["reason"])
+                timeout = remaining() / 1000
+                await asyncio.wait_for(moved.wait(), timeout)
+                if visited != [dest]:
+                    raise _Stop("draft-record-mismatch")
+                await page.wait_for_load_state("load", timeout=remaining())
+                timeout = remaining() / 1000
+                await asyncio.wait_for(page.evaluate(
+                    "()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))"),
+                    timeout)
+                if visited != [dest]:
+                    raise _Stop("draft-record-mismatch")
+                await handle.dispose()
+                handle = None
+                route.append(target)
+                await arrive(target)
+                uncertain = False
+            finally:
+                page.remove_listener("framenavigated", navigation)
+
+        try:
+            await arrive()
             repeated = reuse and len(self._samples) == 3 and self._uses < 5
             if repeated:
                 order, source = self._order, "local"
@@ -156,6 +245,8 @@ class DraftRoutine:
                     order += (answer,)
                     await check()
                 current = title = order[index]
+                if pages is not None:
+                    await travel(title)
                 if await consult(self._permit, order[:index+1], index, record_id) is not True:
                     raise _Stop("step-denied")
                 instruction, on = self._steps[title]
@@ -174,11 +265,14 @@ class DraftRoutine:
                     raise _Stop(r.get("reason") or "step-declined")
                 done.append(title)
             current = None
+            if pages is not None:
+                await travel(None)
             await check()
             if await consult(self._verify, order, record_id) is not True:
                 raise _Stop("completion-denied")
             await check()
-            self._columns = frame["columns"]
+            self._columns = schema
+            signatures = tuple(digests[k] for k in self._titles)
             # No-op checks cannot promote an untested sequence of clicks.
             if repeated or all(step["status"] == "changed" for step in history):
                 self._learn(order, signatures, repeated)
@@ -207,10 +301,11 @@ class DraftRoutine:
                 _HELD.discard(page)
         if status != "done":
             self._reset()
-            if done or uncertain:
+            if done or uncertain or route:
                 status = "inspect"
             if (status == "inspect" or reason in ("authority-changed", "order-disagreement")) and not s._closed:
                 await s._retire()
         return dict(status=status, reason=reason, stopped_at=current, completed=done, steps=history,
                     order_source=source, order_examples=len(self._samples),
+                    **(dict(visited=route, witnessed=saved) if pages is not None else {}),
                     retired=s._closed, elapsed_ms=(time.monotonic()-start)*1000)

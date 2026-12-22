@@ -4,9 +4,10 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
   const radio=radioGroup!==undefined,kind=radio?'radio':'checkbox';
   let active,bundle;
   const check=(ok,reason='draft-unavailable')=>{if(!ok)throw Error(reason);};
-  function visible(el){
+  function visible(el,link=false){
     check(el.isConnected&&el.getClientRects().length===1&&
-      !el.closest('form,dialog,[popover],[hidden],[inert],:disabled,[contenteditable],a,button,'+
+      (link?el instanceof HTMLAnchorElement&&!el.parentElement.closest('a'):!el.closest('a'))&&
+      !el.closest('form,dialog,[popover],[hidden],[inert],:disabled,[contenteditable],button,'+
         '[aria-hidden=true i],[aria-disabled=true i],[aria-readonly=true i]'));
     for(let n=el;n;n=n.parentElement){
       const s=getComputedStyle(n);
@@ -199,10 +200,47 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
   const events=['input','change','click','pointerdown','keydown','focusin','blur','scroll','pagehide','resize'];
   // Keep all tables and their original controls pinned for a single
   // multi-step draft, including the gaps between two planner requests.
+  function receiptState(receipts){
+    const code='draft-receipt-mismatch';
+    const seen=new Set();
+    for(const [selector,value] of receipts){
+      const nodes=document.querySelectorAll(selector);
+      check(nodes.length===(value===null?0:1),code);
+      if(value===null)continue;
+      const el=nodes[0];
+      check(!seen.has(el)&&!el.closest('table,a,button,form')&&text(el)===value,code);
+      visible(el);
+      seen.add(el);
+    }
+  }
+  function checkPage(receipts){
+    check(window.top===window&&!frames.length&&document.hasFocus()&&document.visibilityState==='visible'&&
+      document.fonts.status==='loaded'&&!document.getAnimations().length&&!document.pointerLockElement&&
+      !document.querySelector('dialog[open],[aria-modal=true i],:popover-open'),'draft-workflow-changed');
+    receiptState(receipts);
+  }
+  function follow(cmd){
+    const code='draft-link-mismatch';
+    check(bundle?.receipts&&!active,code);
+    checkBundle();
+    const links=Array.from(document.querySelectorAll('a[href]')).filter(a=>
+      a.href===cmd.to||a.textContent.trim()===cmd.label||a.innerText.trim()===cmd.label);
+    check(links.length===1,code);
+    const a=links[0];
+    check(a instanceof HTMLAnchorElement&&a.href===cmd.to&&text(a)===cmd.label&&
+      new URL(a.href).origin===location.origin&&a.href!==location.href&&
+      !document.querySelector('base')&&!a.matches('[target],[download],[ping],[onclick],[role],[attributionsrc]')&&
+      !a.parentElement.closest('a,button,form,dialog,[contenteditable]'),code);
+    visible(a,true);
+    check(performance.now()-bundle.at<cmd.limit,'dispatch-expired');
+    HTMLElement.prototype.click.call(a);
+    return {ok:true};
+  }
   function checkBundle(current){
     if(!bundle)return;
     const b=bundle;
     check(!b.dirty&&!b.observer.takeRecords().length,'draft-workflow-changed');
+    if(b.receipts)checkPage(b.receipts);
     for(const [title,original] of b.tables){
       const now=snapshot(title);
       const states=current?.instruction===title?current.expected:original.states;
@@ -220,18 +258,26 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     for(const name of events)window.removeEventListener(name,bundle.gap,true);
     bundle=null;
   }
-  function openBundle({titles,expectedHref}){
-    check(!active&&!bundle&&discover&&!radio&&Array.isArray(titles)&&titles.length>=2&&
+  function openBundle({titles,expectedHref,receipts}){
+    const at=performance.now();
+    check(!active&&!bundle&&discover&&!radio&&Array.isArray(titles)&&
+      (receipts?Array.isArray(receipts)&&titles.length<=1:titles.length>=2)&&
       titles.length<=8&&new Set(titles).size===titles.length);
     check(location.href===expectedHref,'draft-record-mismatch');
     check(window.navigation&&'oncurrententrychange' in window.navigation,'draft-record-unavailable');
+    if(receipts){
+      const nav=performance.getEntriesByType('navigation')[0];
+      check(nav&&nav.name===expectedHref&&!nav.redirectCount,'draft-record-mismatch');
+      checkPage(receipts);
+    }
     const tables=new Map(titles.map(title=>[title,snapshot(title)]));
+    if(receipts&&titles.length)check(!tables.get(titles[0]).states.some(Boolean),'draft-not-empty');
     const used=new Set(Array.from(tables.values()).flatMap(item=>item.controls));
     const inputs=document.querySelectorAll('input');
     check(inputs.length<=4096);
     const others=Array.from(inputs).filter(el=>!used.has(el)&&['radio','checkbox'].includes(el.type))
       .map(el=>[el,el.checked,el.indeterminate]);
-    const b=bundle={tables,others,done:new Set(),dirty:false};
+    const b=bundle={at,tables,others,receipts,done:new Set(),dirty:false};
     b.move=()=>{b.dirty=true;};
     b.gap=()=>{if(!active)b.dirty=true;};
     b.observer=new MutationObserver(b.move);
@@ -283,10 +329,16 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
     try{
       if(cmd.op==='stop'){stop();return {ok:true};}
       if(cmd.op==='bundle')return openBundle(cmd);
+      if(cmd.op==='bundleFollow')return follow(cmd);
       if(cmd.op==='bundleClose'){stop();closeBundle();return {ok:true};}
       if(cmd.op==='bundleCheck'){
         check(bundle&&!active);
         checkBundle();
+        if(bundle.receipts&&bundle.done.size===1){
+          const item=bundle.tables.get([...bundle.done][0]);
+          check(item.states.filter(Boolean).length===1,'draft-effect');
+          return {ok:true,done:[...bundle.done],selected:item.rows[item.states.indexOf(true)].text};
+        }
         return {ok:true,done:[...bundle.done]};
       }
       if(cmd.op==='inspect'){
@@ -370,7 +422,7 @@ function install({tableId,labelColumn,checkColumn,visual,discover,radioGroup}){
       fresh(x);
       return {ok:true,clicked};
     }catch(e){
-      return {ok:false,clicked,reason:['draft-workflow-changed','draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
+      return {ok:false,clicked,reason:['draft-link-mismatch','draft-receipt-mismatch','draft-not-empty','draft-workflow-changed','draft-record-mismatch','draft-record-unavailable','draft-effect','draft-radio-group','draft-agent-action','draft-changed','draft-instruction-changed','draft-image-overlap',
         'draft-table-ambiguous','draft-columns-ambiguous',
         'dispatch-expired'].includes(e.message)?e.message:'draft-unavailable'};
     }

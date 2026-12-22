@@ -45,6 +45,15 @@ async function main(){
     init.scope.trim()===init.scope&&init.scope.length>0&&init.scope.length<=256);
   need(init.deepseek===undefined||(init.deepseek===true&&init.visual&&init.allowUpload===true));
   need(init.watchAgent===undefined||init.watchAgent===true&&!init.visual&&!init.deepseek);
+  let segments;
+  if(init.recordSegments!==undefined){
+    need(typeof init.recordRoute==='string'&&Array.isArray(init.recordSegments)&&!init.storage&&
+      init.recordSegments.length>=2&&init.recordSegments.length<=8);
+    segments=new Map(init.recordSegments);
+    need(segments.size===init.recordSegments.length);
+    for(const [caption,slug] of segments)need(typeof caption==='string'&&typeof slug==='string'&&
+      /^[a-zA-Z0-9_-]{1,64}$/.test(slug));
+  }
   const harness=init.deepseek?createTargetHarness({allowScreenshots:true}):undefined;
   const session=new AbortController();
   if(harness){
@@ -123,8 +132,11 @@ async function main(){
       // marker rather than a prior choice that might have taken effect.
       memory=init.storage?openDraftMemory(init.storage):temporary;
       needAvailable(memory);
+      if(segments)need(segments.has(m.caption));
+      const recordRoute=segments?init.recordRoute+'/'+segments.get(m.caption):init.recordRoute;
       const adapter=await attachDraftTable({page,memory,scope:init.scope,caption:m.caption,
-        discover:true,recordRoute:init.recordRoute,radioGroup:init.radioGroup,relativeChoice:init.relativeChoice,reversibleDraft:true,...planner,imageAvailable:!harness||available,
+        discover:true,recordRoute,radioGroup:init.radioGroup,relativeChoice:init.relativeChoice,
+        reversibleDraft:true,...planner,imageAvailable:!harness||available,
         approve:(task,goal,{mapping})=>ask('approve',{task,goal,mapping})});
       try{
         attempted=true;
