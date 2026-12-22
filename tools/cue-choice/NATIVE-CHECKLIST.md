@@ -1,6 +1,6 @@
 # 在浏览器练习，换到 Mac 还能用吗？ / Chromium to AppKit
 
-[English](#english) · [跨端执行接口](reflexloop_checklist.py) · [可运行示例](checklist_agent.py) · [原生控件](macos/ChecklistPreview.swift) · [测试](test/test_checklist.py)
+[English](#english) · [仅看截图操作 / Pixel input](PIXEL-CHECKLIST.md) · [跨端执行接口](reflexloop_checklist.py) · [可运行示例](checklist_agent.py) · [原生控件](macos/ChecklistPreview.swift) · [测试](test/test_checklist.py)
 
 代理在四张浏览器草稿上练习，随后关闭 Chromium。桌面端打开两张新单，按钮和行的位置已变化。第二张单还交换了评分与资格两列。系统用已学过的顺序和筛选规则，重新读取当前选项。Mac 端不增加训练样本。
 

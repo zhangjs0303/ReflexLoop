@@ -14,6 +14,10 @@ Run `python3 tools/cue-choice/checklist_agent.py` on macOS. An offline scripted 
 
 [接入与复现 / Guide](tools/cue-choice/NATIVE-CHECKLIST.md) · [Python interface](tools/cue-choice/reflexloop_checklist.py) · [AppKit host](tools/cue-choice/macos/ChecklistPreview.swift)
 
+**如果 Mac 端只给截图和版本号呢？** [逐帧操作与复现 / AppKit pixels](tools/cue-choice/PIXEL-CHECKLIST.md)。同一条选行规则在两张桌面单上分别点中第三行和第一行。桌面端用 Apple Vision 读图，按坐标点击，结束后再与原生状态核对。
+
+Run `python3 tools/cue-choice/pixel_checklist_agent.py` with Pillow installed. The private target returns PNGs and revisions. Native state is released only after input is sealed. Offline scripted branches, no live speed claim.
+
 ## 顺序总变，能学会中间几步吗？ / Learn the stable middle
 
 先核对物品还是地址，每单都可能不同。两项都核对后，代理能从已经验收的操作里发现稳定的三步，自己依次选路线、承运商和包装，遇到分支再交给教师。

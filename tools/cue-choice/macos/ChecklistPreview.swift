@@ -16,6 +16,7 @@ struct Request: Decodable {
     let revision: Int?
     let kind: String?
     let title: String?
+    let x, y: Int?
     let deadline: UInt64?
 }
 
@@ -39,6 +40,12 @@ struct Request: Decodable {
     private var columns = [NSTextField]()
     private var cells = [[NSTextField]]()
     private var interrupted = false
+    // In pixel mode no state, labels, target rectangles or selection commands
+    // cross the pipe. A terminal audit releases the transcript after sealing.
+    private let pixels = CommandLine.arguments.dropFirst().elementsEqual(["--pixels"])
+    private var locked = false
+    private var frames = [[String:Any]]()
+    private var raster: (rev:Int, w:Int, h:Int)?
 
     private func label(_ text: String, _ x: Int, _ y: Int, _ width: Int) -> NSTextField {
         let field = NSTextField(labelWithString:text)
@@ -111,6 +118,15 @@ struct Request: Decodable {
     }
 
     func execute(_ cmd: Request) -> [String:Any] {
+        if locked {return ["ok":false]}
+        if pixels {
+            if frames.isEmpty && cmd.op != "load" {return ["ok":false]}
+            if !frames.isEmpty && cmd.op == "load" {return ["ok":false]}
+            if cmd.op == "finish" {
+                locked = true
+                return ["frames":frames]
+            }
+        }
         switch cmd.op {
         case "load":
             guard let list = cmd.sections, let name = cmd.record, (2...8).contains(list.count),
@@ -120,18 +136,45 @@ struct Request: Decodable {
                   }) else { return ["ok":false] }
             record = name; sections = list; active = nil; done = []
             revision += 1; interrupted = false; drawControls()
+            if pixels {frames.append(state())}
             return ["ok":true]
         case "read":
+            guard !pixels else {return ["ok":false]}
             return state()
         case "interrupt":
+            guard !interrupted else {return ["ok":false]}
             revision += 1; interrupted = true; drawControls()
+            if pixels {frames.append(state())}
             return ["ok":true]
         case "image":
             guard let rep = canvas.bitmapImageRepForCachingDisplay(in:canvas.bounds) else {return ["ok":false]}
             canvas.cacheDisplay(in: canvas.bounds, to:rep)
             guard let png = rep.representation(using:.png,properties:[:]) else {return ["ok":false]}
+            if pixels {
+                raster = (revision,rep.pixelsWide,rep.pixelsHigh)
+                return ["png":png.base64EncodedString(), "revision":revision]
+            }
             return ["png":png.base64EncodedString()]
+        case "tap":
+            guard pixels, !interrupted, let last = raster, last.rev == revision,
+                  cmd.revision == revision, cmd.title == nil, cmd.kind == nil,
+                  let x = cmd.x, let y = cmd.y, let deadline = cmd.deadline,
+                  (0..<last.w).contains(x), (0..<last.h).contains(y) else {return ["ok":false]}
+            // Screenshot coordinates start at the top left. AppKit uses points
+            // from the bottom left. Hit-test the same private view that rendered.
+            let point = NSPoint(x:(CGFloat(x)+0.5)*canvas.bounds.width/CGFloat(last.w),
+                                y:canvas.bounds.height-(CGFloat(y)+0.5)*canvas.bounds.height/CGFloat(last.h))
+            guard let button = canvas.hitTest(point) as? NSButton,
+                  buttons.contains(where:{$0 === button}), button.isEnabled,
+                  !button.isHidden, button.superview === canvas,
+                  clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < deadline else {return ["ok":false]}
+            let before = revision
+            raster = nil
+            button.performClick(nil)
+            if revision == before+1 {frames.append(state())}
+            return ["ok":revision == before+1]
         case "press":
+            guard !pixels else {return ["ok":false]}
             let matches = buttons.filter{ $0.title.utf8.elementsEqual((cmd.title ?? "").utf8) }
             guard let deadline = cmd.deadline, !interrupted, cmd.revision == revision,
                   cmd.kind == (active == nil ? "open" : "pick"),
