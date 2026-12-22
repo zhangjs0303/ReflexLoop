@@ -15,6 +15,9 @@ const help=`ReflexLoop · local settings sandbox
   node tools/cue-choice/practice.cjs --save NEW_DIRECTORY
   node tools/cue-choice/practice.cjs --pixels [--interactive]    (macOS Vision)
   node tools/cue-choice/practice.cjs --interactive
+  node tools/cue-choice/practice.cjs --interactive --memory EXISTING_PRIVATE_DIRECTORY
+    Type remember to save the two small indicator crops and exit.
+    Normal quit consumes any checked-out memory without saving.
   node tools/cue-choice/practice.cjs --interactive --labels panel-names.json
   node tools/cue-choice/practice.cjs --stdio
 No model, account, remote page, or desktop permissions. Requires Playwright and Chromium.`;
@@ -26,7 +29,7 @@ function validateNames(names){
     assert.equal(new Set(list.map(s=>textKey(s).toLowerCase())).size,list.length);
   }
 }
-async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save,pixels=false}={}){
+async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save,pixels=false,memoryDir}={}){
   const {openSettings,defaults}=require('./settings-fixture.cjs');
   names??=defaults.map(panel=>panel.map(row=>row[0]));
   validateNames(names);
@@ -39,9 +42,14 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
   const ocr=pixels?require('./macos/ocr-worker.cjs').createMacOCRWorker():null;
   const app=await openSettings(config);
   let reads=0,steps=0,locked=false,stopped=false;
-  const pilot=app.connect({edgeTolerance,learnFromPeers,pixelOCR:ocr??undefined,readState:async(...args)=>{
-    reads++;return app.nativeReader(...args);
-  }});
+  let pilot;
+  try{
+    const memory=memoryDir===undefined?undefined:{directory:path.resolve(memoryDir),
+      domain:'offline-switch-practice-v1',retainCrops:true};
+    pilot=app.connect({edgeTolerance,learnFromPeers,memory,pixelOCR:ocr??undefined,readState:async(...args)=>{
+      reads++;return app.nativeReader(...args);
+    }});
+  }catch(e){await ocr?.close();await app.close();throw e;}
   const log=[];
   async function snapshot(suffix){
     if(!save)return;
@@ -124,7 +132,11 @@ async function createPractice({names,edgeTolerance=true,learnFromPeers=true,save
       return {png:png.toString('base64'),blocked:(await app.read()).blocked};
     }finally{locked=false;}
   }
-  return {names,run,prepare,close,log,preview,counts:pilot.counts};
+  function remember(){
+    if(stopped||locked||memoryDir===undefined)throw Error('memory-unavailable');
+    stopped=true;return pilot.saveAndClose();
+  }
+  return {names,run,prepare,remember,close,log,preview,counts:pilot.counts};
 }
 function describe(e){
   const r=e.result;
@@ -140,20 +152,24 @@ async function main(args){
     const i=args.indexOf(name);if(i<0)return;
     assert.ok(args[i+1]&&!args[i+1].startsWith('--'));return args.splice(i,2)[1];
   };
-  const save=pop('--save'),file=pop('--labels');
+  const save=pop('--save'),file=pop('--labels'),memoryDir=pop('--memory');
   const pixels=args.includes('--pixels');
   if(pixels)args.splice(args.indexOf('--pixels'),1);
   const locator=pixels?'local screenshot OCR':'visible HTML labels';
   const names=file?JSON.parse(fs.readFileSync(file,'utf8')):undefined;
   const stream=args[0]==='--stdio',interactive=args[0]==='--interactive';
   if(args.length>Number(stream||interactive))throw Error(help);
-  const session=await createPractice({save,names,pixels});
+  if(memoryDir&&!stream&&!interactive)throw Error(help);
+  const session=await createPractice({save,names,pixels,memoryDir});
   try{
     if(stream||interactive){
       const rl=require('node:readline').createInterface({input:process.stdin,crlfDelay:Infinity,terminal:false});
       const print=v=>console.log(JSON.stringify(v));
-      if(stream)print({ready:true,locator,reader:'native-test-double',labels:session.names});
+      if(stream)print({ready:true,locator,reader:'native-test-double',labels:session.names,
+        ...(memoryDir?{stage:session.counts().stage}:{})});
       else{
+        if(memoryDir)console.log('Memory:',session.counts().stage,
+          '/ remember saves and exits. Quit discards checked-out memory.');
         console.log(locator);console.log('Offline sandbox. Each command is a fresh request. The teacher uses native checkbox state.');
         for(const [i,panel] of session.names.entries())console.log('ABC'[i],panel.join(' / '));
         console.log('Enter PANEL LABEL on|off [show|hide], prepare PANEL or quit. Example with default labels: A API on');
@@ -165,17 +181,30 @@ async function main(args){
           let request;
           try{
             if(stream)request=JSON.parse(line);
+            else if(line.trim()==='remember')request={op:'remember'};
             else if(/^prepare [ABC]$/.test(line.trim()))request={op:'prepare',panel:line.trim().at(-1)};
             else{
               const m=/^([ABC]) (.+?) (on|off)(?: (show|hide))?$/.exec(line.trim());
               if(!m)throw Error('syntax');
               request={panel:m[1],text:m[2],on:m[3]==='on',notice:m[4]};
             }
+            if(request.op==='remember'){
+              assert.deepEqual(Object.keys(request),['op']);
+              const result=session.remember();
+              if(stream)print(result);else console.log('Saved indicator crops. No label or position was saved.');
+              break;
+            }
             if(Object.hasOwn(request,'op')&&request.op!=='prepare')throw Error('unknown operation');
             const r=request.op==='prepare'?await session.prepare(request):await session.run(request);
             if(stream)print(r);else console.log(describe(r));
             if(r.result.status==='inspect'||r.result.pendingHost||(!r.correct&&r.events.length))break;
           }catch{
+            if(request?.op==='remember'){
+              process.exitCode=1;
+              if(stream)print({error:'memory-save-failed'});
+              else console.log('Unable to confirm save. Check --memory, ownership and active stage.');
+              break;
+            }
             if(stream)print({error:'invalid-or-failed-request'});else console.log('Check the request or restart the sandbox.');
             break;
           }

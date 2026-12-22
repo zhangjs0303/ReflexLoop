@@ -92,3 +92,27 @@ test('preparation has separate accounting and no target or teacher read',gated,a
   assert.equal(e.result.preparation.elapsedMs,ready.result.elapsedMs);
   assert.equal(e.result.raster.pinned,2);assert.ok(e.result.raster.reused>=3);
 });
+test('stdio remembers only by request and checks a fresh target after restart',
+  {...gated,skip:gated.skip||!['linux','darwin'].includes(process.platform)},async t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {spawnSync}=require('node:child_process');
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'rl-stdio-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    function run(status,...requests){
+      const r=spawnSync(process.execPath,[require.resolve('../practice.cjs'),'--stdio','--memory',dir],
+        {input:requests.map(x=>JSON.stringify(x)).join('\n')+'\n',encoding:'utf8',timeout:20000});
+      assert.equal(r.status,status,r.stderr||r.stdout);
+      return r.stdout.trim().split('\n').map(line=>JSON.parse(line));
+    }
+    const remember={op:'remember'};
+    const act=(panel,text,on=true)=>({panel,text,on});
+    const initial=run(0,act('A','TLS',false),act('A','VPN'),act('A','DNS'),remember);
+    assert.equal(initial[0].stage,'cold');assert.equal(initial.at(-1).saved,true);
+    const [ready,skip,check,local]=run(0,act('B','Push'),act('B','Mail'),act('C','Gold',false));
+    assert.equal(ready.stage,'recheck');
+    assert.deepEqual([skip.result.stage,skip.result.status,skip.events.length],['recheck','already',0]);
+    assert.deepEqual([check.result.stage,check.teacherReads,check.correct],['active',2,true]);
+    assert.deepEqual([local.result.route,local.teacherReads,local.correct],['local',0,true]);
+    const [again,failed]=run(1,remember);
+    assert.equal(again.stage,'cold');assert.equal(failed.error,'memory-save-failed');
+  });

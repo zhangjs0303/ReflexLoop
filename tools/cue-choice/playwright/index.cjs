@@ -85,7 +85,7 @@ function makeInspector({id,kind}){
   };
 }
 
-async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pixelOCR,
+async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pixelOCR,memory,
   exclusiveReversible=false,sameMarkFamily=false,edgeTolerance=false,learnFromPeers=false}={}){
   need(exclusiveReversible===true&&sameMarkFamily===true&&['checkbox','painted'].includes(kind)&&
     typeof scope==='function'&&typeof readState==='function'&&typeof rootId==='string'&&
@@ -146,7 +146,7 @@ async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pi
         ...(operation?{allowObservation:allowed&&operation==='observe'}:{})};
     }
     pilot=createSwitchPilot({host,recognize,permit,pairedMarks:true,watchVisit:()=>owner().visit,
-      readState,edgeTolerance,learnFromPeers});
+      readState,edgeTolerance,learnFromPeers,memory});
   }catch(e){host?.close();await inspector.dispose().catch(()=>{});throw e;}
   async function invoke(method,request){
     need(!closed&&!busy&&!quarantined);
@@ -167,8 +167,12 @@ async function attachSwitchPanel({page,rootId,kind='checkbox',scope,readState,pi
     try{pilot.close();}catch(e){if(!pending||e.code!=='already-running')throw e;}
     finally{await inspector.dispose().catch(()=>{});}
   }
+  async function saveAndClose(){
+    need(!closed&&!busy&&!quarantined&&memory!==undefined);
+    try{return pilot.saveAndClose();}finally{await close();}
+  }
   const run=request=>invoke('run',request),prepare=options=>invoke('prepare',options);
   const runPlanned=options=>invoke('runPlanned',options);
-  return Object.freeze({run,prepare,runPlanned,close,counts:pilot.counts});
+  return Object.freeze({run,prepare,runPlanned,saveAndClose,close,counts:pilot.counts});
 }
 module.exports={attachSwitchPanel};

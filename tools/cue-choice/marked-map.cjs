@@ -174,9 +174,13 @@ function compile({width,height,rows,boxes,templates,originText,edgeTolerance=fal
   };
 }
 function family(source,shape,key){
-  const layouts=new Map([[key,source]]),owners=new WeakMap(),candidates=new WeakMap();
+  const layouts=new Map(source?[[key,source]]:[]),owners=new WeakMap(),candidates=new WeakMap();
   let closed=false;
-  return Object.freeze({initial:source.initial,origin:source.origin,partner:source.partner,
+  return Object.freeze({initial:source?.initial,origin:source?.origin,partner:source?.partner,
+    template(stateB){
+      need(!closed,'switch-reader-unavailable');
+      return require('./indicator-store.cjs').encode(shape,stateB);
+    },
     // Precompute geometry only. No layout or row evidence gets installed
     // until a new read matches this private, one-use candidate exactly.
     async prepare(png,{surface,recognize,guard,signal}){
@@ -254,4 +258,4 @@ function learnSwitchMap({before,changed,restored,panel,reverse,guard,surface,edg
     outerW:target.width,outerH:target.height,dx:delta.x-target.x,dy:delta.y-target.y,
     width:delta.width,height:delta.height},surface);
 }
-module.exports={locate,stateOf,singleChange,learnSwitchMap};
+module.exports={locate,stateOf,singleChange,learnSwitchMap,restore:shape=>family(undefined,shape,undefined)};

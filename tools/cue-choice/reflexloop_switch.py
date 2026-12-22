@@ -49,7 +49,7 @@ class SwitchSession:
 
     def __init__(self, *, authority, visit, capture, recognize, read_state,
                  permit, act, exclusive_reversible=False, edge_tolerance=False,
-                 learn_from_peers=False, pixel_labels=False, node="node"):
+                 learn_from_peers=False, pixel_labels=False, memory=None, node="node"):
         _need(exclusive_reversible is True and type(edge_tolerance) is bool
               and type(learn_from_peers) is bool and type(pixel_labels) is bool)
         self._authority = authority
@@ -61,6 +61,9 @@ class SwitchSession:
         self._act = act
         self._init = {"op": "open", "edgeTolerance": edge_tolerance,
                       "learnFromPeers": learn_from_peers, "pixelLabels": pixel_labels}
+        if memory is not None:
+            _need(type(memory) is dict and memory.get("retainCrops") is True)
+            self._init["memory"] = memory.copy()
         self._node = node
         self._p = self._owner = None
         self._busy = self._dead = False
@@ -99,6 +102,20 @@ class SwitchSession:
             await self.close()
             raise
         return self
+
+    async def save_and_close(self):
+        """Explicitly retain a promoted visual template. Ordinary close never saves."""
+        _need(not self._busy and not self._dead and self._p is not None and "memory" in self._init)
+        self._busy = True
+        try:
+            _need(self._authority() == self._owner and self._visit() == self._last_visit)
+            await self._send({"op": "remember", "visit": self._last_visit})
+            reply = await asyncio.wait_for(self._receive(), 10)
+            _need(reply == {"saved": True})
+            return reply
+        finally:
+            self._busy = False
+            await self.close()
 
     async def close(self):
         self._dead = True

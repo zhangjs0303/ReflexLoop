@@ -26,6 +26,12 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[**重启后复用 / Reuse after restart**](tools/cue-choice/MUSCLE.md#memory)
+
+按需保留开关的两种图案。重启后重新定位和授权，等一次真实切换通过核验，再恢复本地操作。
+
+Optionally retain the two indicator crops. A new session needs fresh locations, authorization and one reviewed change before it can act locally.
+
 [**目标还没定，可以先看界面吗？ / Prepare while planning**](tools/cue-choice/MUSCLE.md#prepare)
 
 切换到新的授权面板后，可选用 `prepare()` 提前观察布局。正式请求仍需新截图和授权。命令行会分别记录准备与执行，便于核对总等待时间。

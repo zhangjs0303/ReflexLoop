@@ -69,7 +69,8 @@ async function main(){
     });
   }
   const {value:c}=await input.next();
-  need(shape(c,['op','edgeTolerance','learnFromPeers','pixelLabels'])&&
+  const keys=['op','edgeTolerance','learnFromPeers','pixelLabels'];
+  need((shape(c,keys)||shape(c,[...keys,'memory']))&&
     typeof c.pixelLabels==='boolean'&&c.op==='open');
   const host={
     context:'private-worker',sessionKey:'one-process',guardedInput:true,reversibleSurface:true,
@@ -85,7 +86,7 @@ async function main(){
   const scan=png=>ask('recognize',{png:png.toString('base64')});
   const recognize=c.pixelLabels?require('./pixel-labels.cjs').createPixelLabels({recognize:scan}):scan;
   const pilot=createSwitchPilot({host,pairedMarks:true,watchVisit:()=>visit,
-    edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,
+    edgeTolerance:c.edgeTolerance,learnFromPeers:c.learnFromPeers,memory:c.memory,
     recognize,
     readState:({png,text})=>ask('readState',{png:png.toString('base64'),text}),
     permit:data=>ask('permit',data)});
@@ -93,6 +94,12 @@ async function main(){
   while(true){
     const {value:m,done}=await input.next();
     if(done||m.op==='close')break;
+    if(m.op==='remember'){
+      need(shape(m,['op','visit'])&&m.visit===visit&&c.memory!==undefined);
+      const result=pilot.saveAndClose();
+      await send(result);
+      return;
+    }
     need(shape(m,['op','visit','request'])&&['set','prepare','planned'].includes(m.op)&&Number.isSafeInteger(m.visit)&&m.visit>=visit);
     visit=m.visit;
     let r;

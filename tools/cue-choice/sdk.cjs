@@ -13,6 +13,7 @@ const {createWebTargets}=require(path.join(root,'target-web.cjs'));
 const {createPixelPage}=require(path.join(root,'pixel-web.cjs'));
 const {armDispatch}=require(path.join(root,'dispatch-window.cjs'));
 const {createSwitchReader}=require(path.join(root,'harness.cjs'));
-module.exports=Object.freeze({rgbPlane,encodePlane,createGate,scope,createAgentLoop,armDispatch,createPixelPage,createWebTargets,createOCRTargets,
+const {openJournalVault,clearJournalVault}=require(path.join(root,'vault.cjs'));
+module.exports=Object.freeze({openJournalVault,clearJournalVault,rgbPlane,encodePlane,createGate,scope,createAgentLoop,armDispatch,createPixelPage,createWebTargets,createOCRTargets,
   createSwitchReader,
   fixture:()=>require(path.join(root,'test','visual-match.test.cjs'))});

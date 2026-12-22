@@ -4,6 +4,7 @@ import base64
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 import zlib
 
@@ -105,6 +106,30 @@ class Host:
 
 
 class TestSwitch(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(sys.platform in ("linux", "darwin"), "POSIX vault")
+    async def test_recheck_in_new_worker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = dict(directory=directory, domain="offline-python-v1", retainCrops=True)
+            host = Host()
+            async with host.session(pixel_labels=True, memory=memory) as session:
+                for i, entry in enumerate(data["steps"][:3]):
+                    host.show(i)
+                    r = await session.set(entry["text"], entry["on"], allow_local=True)
+                    self.assertEqual(r["status"], "changed", r)
+                self.assertEqual(await session.save_and_close(), {"saved": True})
+            host = Host()
+            async with host.session(pixel_labels=True, memory=memory) as session:
+                for i, entry in enumerate(data["steps"][:2]):
+                    host.show(i)
+                    r = await session.set(entry["text"], entry["on"], allow_local=True)
+                    self.assertEqual((r["stage"], r["route"]), ("active", ["agent", "local"][i]), r)
+                self.assertEqual((host.reads, len(host.clicks)), (2, 2))
+            host = Host()
+            async with host.session(pixel_labels=True, memory=memory) as session:
+                first = data["steps"][0]
+                r = await session.set(first["text"], first["on"], allow_local=True)
+                self.assertEqual(r["stage"], "observed", r)
+
     async def test_python_host(self):
         host = Host()
         async with host.session() as session:

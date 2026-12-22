@@ -48,8 +48,8 @@ const apart=(a,b)=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.
 const separate=(rows,area)=>!area||rows.every(r=>apart(r,area)&&apart(r.label,area));
 const controls=rows=>Object.freeze(rows.map(({x,y,width,height,text})=>Object.freeze({text,x,y,width,height})));
 function createSwitchPilot(options){
-  const config=fields(options,['host','decide','review','recognize','permit','readState','pairedMarks','surfaceKey','watchVisit','edgeTolerance','learnFromPeers'],'invalid-switch-pilot');
-  const {host,decide,review,recognize,permit,readState,pairedMarks=false,surfaceKey,watchVisit,edgeTolerance=false,learnFromPeers=false}=config;
+  const config=fields(options,['host','decide','review','recognize','permit','readState','pairedMarks','surfaceKey','watchVisit','edgeTolerance','learnFromPeers','memory'],'invalid-switch-pilot');
+  const {host,decide,review,recognize,permit,readState,pairedMarks=false,surfaceKey,watchVisit,edgeTolerance=false,learnFromPeers=false,memory}=config;
   need(typeof learnFromPeers==='boolean'&&(!learnFromPeers||pairedMarks===true),'invalid-switch-pilot');
   need(typeof edgeTolerance==='boolean'&&(!edgeTolerance||pairedMarks===true),'invalid-switch-pilot');
   const observing=Object.hasOwn(config,'readState');
@@ -69,15 +69,35 @@ function createSwitchPilot(options){
       f=>!isProxy(f)&&typeof f==='function'),'invalid-switch-pilot');
   const gate=createGate(),owner=scope(host);
   let prepared,acceptedVisit,pending,model,stateB,suspended,active=false,blocked=false,closed=false;
+  let save,restoring=false;
+  if(memory!==undefined){
+    need(panels&&observing,'invalid-indicator-host');
+    const store=require('./indicator-store.cjs').checkout(memory,edgeTolerance,learnFromPeers);
+    save=store.save;
+    if(store.shape){
+      model=marks.restore(store.shape);
+      stateB=true;restoring=true;
+    }
+  }
   const totals={decisions:0,reviews:0,accepted:0,localChanges:0,localSkips:0,shadows:0};
   function clear(){
     if(pending){pending.start.fill(0);pending.end.fill(0);}
     model?.close();
-    prepared=acceptedVisit=pending=model=stateB=suspended=undefined;active=false;
+    prepared=acceptedVisit=pending=model=stateB=suspended=undefined;active=restoring=false;
   }
-  const stage=()=>closed?'closed':blocked?'inspect':suspended?'suspended':active?'active':model?'shadow':pending?'observed':'cold';
+  const stage=()=>closed?'closed':blocked?'inspect':suspended?'suspended':active?'active':restoring?'recheck':model?'shadow':pending?'observed':'cold';
   function forget(){gate.idle();clear();panels?.clear();blocked=false;}
   function close(){forget();closed=true;}
+  function saveAndClose(){
+    gate.idle();
+    try{
+      need(save&&!closed&&active&&!blocked&&!suspended&&!prepared&&!restoring&&
+        scope(host)===owner&&host.guardedInput===true&&host.reversibleSurface===true&&
+        watchVisit()===acceptedVisit,'indicator-not-saveable');
+      save(model.template(stateB));
+      return Object.freeze({saved:true});
+    }finally{close();}
+  }
   function prepare(options={}){
     const {timeoutMs=30000,signal,maxAgeMs=3000}=fields(options,['timeoutMs','signal','maxAgeMs']);
     need(panels&&Number.isSafeInteger(maxAgeMs)&&maxAgeMs>=1&&maxAgeMs<=10000,'invalid-panel-preparation');
@@ -183,7 +203,7 @@ function createSwitchPilot(options){
         }
         let target,inventory,local=false,reached=false,observed,firstPanel,scan;
         if(model){
-          scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:prior?.token,canTransfer:active&&allowLocal});
+          scan=await model.read(before.clean,{...opts,guard,surface,recognize,prepared:prior?.token,canTransfer:restoring||active&&allowLocal});
           guard();
         }
         if(planner){
@@ -330,7 +350,11 @@ function createSwitchPilot(options){
         guard();same(response,after);same(confirm,after);
         if(!local&&!transferMode){
           if(model){
-            if(text!==model.origin.text&&apart(target,model.origin)&&
+            if(restoring){
+              // This path follows an actual, teacher-reviewed transition
+              // on a fresh authorized layout. A no-op returns earlier.
+              restoring=false;totals.shadows++;active=true;
+            }else if(model.origin&&text!==model.origin.text&&apart(target,model.origin)&&
                 (!model.partner||text!==model.partner.text&&apart(target,model.partner))){
               totals.shadows++;active=true;
             }
@@ -389,12 +413,12 @@ function createSwitchPilot(options){
         dispatched:dispatch.committedMs!==null,pendingHost:job.pending(),elapsedMs});
     });
   }
-  return Object.freeze({run,prepare,runPlanned,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
+  return Object.freeze({run,prepare,runPlanned,saveAndClose,close,forget,counts:()=>Object.freeze({...totals,stage:stage(),reader:model?.stats()})});
 }
 function createHarnessSwitchPilot(options){
-  const {host,recognize,permit,allowScreenshots,pairedMarks,surfaceKey,watchVisit,edgeTolerance,learnFromPeers}=fields(options,
-    ['host','recognize','permit','allowScreenshots','pairedMarks','surfaceKey','watchVisit','edgeTolerance','learnFromPeers'],'invalid-switch-pilot');
+  const {host,recognize,permit,allowScreenshots,pairedMarks,surfaceKey,watchVisit,edgeTolerance,learnFromPeers,memory}=fields(options,
+    ['host','recognize','permit','allowScreenshots','pairedMarks','surfaceKey','watchVisit','edgeTolerance','learnFromPeers','memory'],'invalid-switch-pilot');
   const {createSwitchReader}=require('./sdk.cjs');
-  return createSwitchPilot({host,recognize,permit,pairedMarks,surfaceKey,watchVisit,edgeTolerance,learnFromPeers,readState:createSwitchReader({allowScreenshots})});
+  return createSwitchPilot({host,recognize,permit,pairedMarks,surfaceKey,watchVisit,edgeTolerance,learnFromPeers,memory,readState:createSwitchReader({allowScreenshots})});
 }
 module.exports={createSwitchPilot,createHarnessSwitchPilot};

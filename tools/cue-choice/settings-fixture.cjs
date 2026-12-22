@@ -105,9 +105,9 @@ async function openSettings(config=defaults){
       if(found.length!==1)return {op:'stop'};
       return {op:'observed',text,on:found[0].on};
     }
-    function connect({readState=nativeReader,pixelOCR,edgeTolerance=false,learnFromPeers=false}={}){
+    function connect({readState=nativeReader,pixelOCR,edgeTolerance=false,learnFromPeers=false,memory}={}){
       const recognize=pixelOCR===undefined?labels:require('./pixel-labels.cjs').createPixelLabels({recognize:pixelOCR});
-      return createSwitchPilot({host,recognize,pairedMarks:true,watchVisit:()=>visit,permit,readState,edgeTolerance,learnFromPeers});
+      return createSwitchPilot({host,recognize,pairedMarks:true,watchVisit:()=>visit,permit,readState,edgeTolerance,learnFromPeers,memory});
     }
     return {page,host,connect,read,labels,permit,nativeReader,
       async show(i){assert.ok([0,1,2].includes(i));visit++;await control.evaluate((o,n)=>o.show(n),i);await render();},

@@ -107,6 +107,50 @@ The controller holds one lease from planning through verification. The time budg
 
 When available, `timing` gives planner and observation intervals in milliseconds since entry to the Node controller. `overlapMs` is the length of their intersection. It includes waits and scheduling. A canceled interval ends at cancellation. Check `plannerSettled`, `delivered` and `scanFinished` before interpretation. Observation includes the initial capture, Watch, and any learned layout read. Cold-start teaching follows the join. `elapsedMs` includes the controller's final checks. For Python prefer `wallMs` for user-visible time including transport. The timing fields do not include the caller's navigation or upstream queueing. Measure those separately. Overlap alone cannot establish a speedup.
 
+<a id="memory"></a>
+
+## 关掉程序后还能认出来吗？ / Recognize a switch after restart
+
+默认退出就忘记。想保留一次练习的成果，可以只存开、关两个小图案。新进程从 `recheck` 开始，重新定位控件并请求授权。目标已经满足时，系统保持原状，继续等待。只有一次实际需要的切换通过教师前后核验，才允许后续请求在本地判断。无需额外拨动开关来训练。
+
+在 macOS 或 Linux 上，从仓库根目录运行。每条管道会启动一个新的无头浏览器。示例用网页标签和模拟教师。macOS 可以在两条命令上都加 `--pixels` 改用本地截图 OCR。
+
+```sh
+D="$(mktemp -d)" || exit 1
+printf '%s\n' 'A API on' 'A VPN on' 'A DNS on' 'remember' |
+  node tools/cue-choice/practice.cjs --interactive --memory "$D"
+printf '%s\n' 'B Push on' 'B Mail on' 'B Chat on' 'C Gold off' 'quit' |
+  node tools/cue-choice/practice.cjs --interactive --memory "$D"
+node -e "require('./tools/cue-choice/indicator-store.cjs').clearIndicators(process.argv[1])" "$D"
+```
+
+| 新请求 / New goal | 预期行为 / Expected behavior | 模拟教师读数 / Test reads |
+|---|---|---:|
+| B Push on | 已开启，保留复核状态 / Already on, still checking | 2 |
+| B Mail on | 切换后核验，允许复用 / Confirm a real change | 2 |
+| B Chat on | 本地判断 / Local | 0 |
+| C Gold off | 新布局重新定位 / Local on a fresh layout | 0 |
+
+**接入。** 在下面的 `attachSwitchPanel` 选项里加入 `memory`，或传给 `SwitchSession(..., memory=memory)`。底层 JS 接口要求同时启用 `pairedMarks` 和 `watchVisit`。自己分配独立目录和稳定的非敏感标识，隔离账号、界面版本和授权策略。教师、输入权限、目标和界面清单都要由本次会话重新提供。
+
+```js
+const memory = {directory: privateAbsolutePath, domain: 'sandbox-panel-v1', retainCrops: true};
+// After successful work in the active stage, with no outstanding requests
+await pilot.saveAndClose();
+```
+
+```python
+memory = dict(directory=private_absolute_path, domain="sandbox-panel-v1", retainCrops=True)
+# Inside the async context, after activation
+await session.save_and_close()
+```
+
+**保存与删除。** 每次成功打开就消耗上一次保存的模板。只有显式执行 `remember`、标准输入协议的 `{"op":"remember"}` 或上述保存函数，才会在退出时留下下次可用的模板。普通关闭不会保存。最后一行命令清除记录和密钥。清除前请结束所有正在运行的会话。模板默认从保存起 24 小时内可复用，过期时在下次打开丢弃，磁盘上没有定时清理程序。
+
+**What survives.** Opt in on Linux or macOS using an existing private absolute directory outside your repository. A successful checkout consumes the previous template. Only an explicit save from an idle, active session makes it reusable. Ordinary close discards it. A second checkout invalidates the previous writer. Use a distinct directory and non-secret domain per account, surface version and policy. Keep `retentionMs` (default 86400000, allowed 1000–2592000000), peer learning and edge tolerance consistent. Expiry is checked at checkout. The last command above removes the record and key after use.
+
+**Limits.** The sealed record stores two small RGB crops, relative dimensions and offsets, a scope digest, timestamp and generation. Crops can reveal artwork. The local key sits beside the record in `.reflexloop-indicators`. Anyone with access to both can read them. Never share that folder. The unrelated `--save` trace option records full screenshots separately. Each new session must locate and authorize the current controls. A no-op cannot activate the template. One independently reviewed transition checks the indicator on that target. The host must still guarantee consistent meanings across controls. The offline example measures calls to a native test reader. It cannot establish a live-model speedup.
+
 ## Playwright
 
 在已有代理中，给受信任的独占预览页指定一个可撤销区域。宿主负责确认界面和授权，不用向学习器提供正确状态或坐标。下面从仓库根目录加载源码，`page`、`getScope` 和 `readVisibleState` 来自你的代理。

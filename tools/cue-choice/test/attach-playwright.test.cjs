@@ -216,3 +216,26 @@ test('one planned request holds the Playwright lease across observation and deci
     assert.ok(result.timing.delivered&&result.timing.scanFinished);
   }finally{await pilot.close();}
 });
+test('new Chromium page checks a real change before reusing a retained indicator',
+  {...offline,skip:offline.skip||!['linux','darwin'].includes(process.platform)},async t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'rl-panel-'));
+    t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+    const memory={directory,domain:'checkbox-sandbox',retainCrops:true};
+    for(const fresh of [true,false]){
+      const {config,pilot,state,events}=await build(t,'checkbox');
+      await pilot.close();
+      const app=await attachSwitchPanel({...config,memory});
+      try{
+        assert.equal(app.counts().stage,fresh?'cold':'recheck');
+        for(const text of state.labels){
+          const r=await app.run({text,on:true,allowLocal:true});
+          assert.equal(r.status,'changed',JSON.stringify(r));
+          assert.equal(r.route,fresh||text==='Trim'?'agent':'local');
+        }
+        assert.equal(state.reads,fresh?6:2);
+        assert.deepEqual(await events(),[['c0',true],['c1',true],['c2',true]]);
+        assert.deepEqual(await app.saveAndClose(),{saved:true});
+      }finally{await app.close();}
+    }
+  });
