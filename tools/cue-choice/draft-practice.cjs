@@ -43,17 +43,22 @@ async function open(){
     return {page,close:()=>browser.close()};
   }catch(e){await browser.close();throw e;}
 }
-async function practice({reuseChoice=true}={}){
+async function practice({reuseChoice=true,ocr=false}={}){
   const app=await open(),{page}=app;
-  let adapter,calls=0;
+  let adapter,reader,calls=0;
   const entries=[];
   try{
+    if(ocr)reader=require('./macos/ocr-worker.cjs').createMacOCRWorker({language:'en-US'});
+    const visual=ocr?{allowScreenshots:true,decideFromImage:async(frame,opts)=>{
+      calls++;
+      return readExample(frame,await reader(frame.png,opts));
+    }}:undefined;
     adapter=await attachDraftTable({page,tableId:'queue',labelColumn:'Delivery',checkColumn:'Preview',
-      reversibleDraft:true,decide({instruction,rows}){
+      reversibleDraft:true,...(visual??{decide({instruction,rows}){
         calls++;
         const list=[...rows].sort((a,b)=>a.values.Due.localeCompare(b.values.Due));
         return (instruction===earliest?list[0]:list.at(-1)).text;
-      }});
+      }})});
     for(const round of rounds){
       const instruction=await populate(page,round),start=calls;
       const r=await adapter.run({instruction,on:true,reuseChoice});
@@ -61,22 +66,43 @@ async function practice({reuseChoice=true}={}){
       const days=round[0],index=days.indexOf((round[2]?Math.max:Math.min)(...days));
       assert.equal(r.status,'changed',JSON.stringify(r));
       assert.deepEqual(actual,days.map((_,i)=>i===index));
-      entries.push({step:entries.length+1,source:r.choice.source,stage:r.choice.stage,
+      entries.push({step:entries.length+1,...(ocr?{visual:r.visual}:{}),source:r.choice.source,stage:r.choice.stage,
         calls:calls-start,selected:actual.indexOf(true)+1,decisionMs:r.decisionMs,actual,wallMs:r.wallMs,dispatched:r.dispatched});
     }
-    return {teacher:'scripted',input:'DOM checkbox activation',reuseChoice,calls,entries};
-  }finally{try{await adapter?.close();}finally{await app.close();}}
+    return {teacher:ocr?'apple-vision-script':'scripted',input:'DOM checkbox activation',reuseChoice,calls,entries};
+  }finally{try{await adapter?.close();}finally{try{await reader?.close();}finally{await app.close();}}}
 }
 if(require.main===module){
   const args=process.argv.slice(2);
-  assert.ok(args.every(x=>['--direct','--trace'].includes(x)));
-  practice({reuseChoice:!args.includes('--direct')}).then(out=>{
+  assert.ok(args.every(x=>['--direct','--trace','--ocr'].includes(x)));
+  practice({reuseChoice:!args.includes('--direct'),ocr:args.includes('--ocr')}).then(out=>{
     if(args.includes('--trace'))console.log(JSON.stringify(out));
     else{
-      console.log('Offline Chromium / scripted agent / DOM activation / no model calls');
-      for(const e of out.entries)console.log(e.step,e.source.padEnd(5),e.stage.padEnd(10),'row',e.selected,Math.round(e.wallMs)+' ms');
+      console.log('Offline Chromium / '+out.teacher+' / DOM activation / no model calls');
+      for(const e of out.entries)console.log(e.step,e.source.padEnd(5),e.stage.padEnd(10),'row',e.selected,...(e.visual?['captures',e.visual.captures]:[]),Math.round(e.wallMs)+' ms');
       console.log('Scripted decisions',out.calls);
     }
   }).catch(e=>{console.error(e.message);process.exitCode=1;});
 }
 module.exports={practice,populate,rounds,earliest,latest,open};
+
+// Demo teacher only. Receives the same screenshot and instruction as
+// an image-only agent. It has no labels, DOM handle or fixture values.
+function readExample({goal},scan){
+  const stop={op:'stop'},lines=scan.lines;
+  if(lines.some(l=>l.confidence<.95))return stop;
+  const distinct=name=>lines.filter(l=>l.text===name).length===1;
+  if(!['Delivery','Due','Preview'].every(distinct))return stop;
+  const heading=lines.filter(l=>[earliest,latest].includes(l.text));
+  if(heading.length!==1||!goal.includes(JSON.stringify(heading[0].text)))return stop;
+  const columns=['Delivery','Due'].map(name=>lines.find(l=>l.text===name));
+  const center=l=>l.y+l.height/2;
+  const [labels,dates]=columns.map(header=>lines.filter(l=>l.y>header.y+header.height&&
+    Math.abs(l.x-header.x)<header.height).sort((a,b)=>a.y-b.y));
+  if(labels.length<2||labels.length!==dates.length||lines.length!==labels.length*2+4)return stop;
+  if(!dates.every((l,i)=>/^\d{4}-\d\d-\d\d$/.test(l.text)&&distinct(l.text)&&distinct(labels[i].text)&&
+    Math.abs(center(l)-center(labels[i]))<l.height/2))return stop;
+  const ranked=dates.slice().sort((a,b)=>a.text.localeCompare(b.text));
+  const hit=heading[0].text===earliest?ranked[0]:ranked.at(-1);
+  return {op:'select',text:labels[dates.indexOf(hit)].text};
+}

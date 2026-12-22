@@ -26,6 +26,8 @@ This local demo uses a test reader in an isolated browser. Reuse is limited to a
 
 ![Offline screenshot mode at step four. Mail was located on a new layout and clicked once. The native-state test reader made no observation on this step.](tools/cue-choice/samples/switch-preview.png)
 
+[已有看图代理接入 / Connect a screenshot agent](tools/cue-choice/DRAFT-VISION.md) · `node tools/cue-choice/draft-practice.cjs --ocr`
+
 [普通 HTML 草稿表格 / Native draft checkboxes](tools/cue-choice/DRAFT-TABLE.md) · `node tools/cue-choice/draft-practice.cjs`
 
 [受控面板再次打开时 / Return to a verified panel](tools/cue-choice/LOCKED-RETURNS.md) · `node tools/cue-choice/practice.cjs --locked-returns`

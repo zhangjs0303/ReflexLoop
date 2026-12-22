@@ -4,6 +4,8 @@
 
 以可撤销的送货预览为例。前两批最早日期碰巧都在首行。第三批换到第四行。代理做过几次选择后，本地规则能否处理新名称、不同的行数和调换过的列？
 
+[改用已有视觉代理 / Connect a screenshot agent](DRAFT-VISION.md)
+
 ## 本机试用
 
 在安装了 Playwright 和 Chromium 的仓库根目录执行。无需 Apple Vision 或密钥。
