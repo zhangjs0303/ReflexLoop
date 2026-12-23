@@ -1,4 +1,4 @@
-# ReflexLoop CU 2.0.0
+# ReflexLoop CU 2.0.1
 
 [中文](#中文) · [English](#english) · [Source](https://github.com/zhangjs0303/ReflexLoop) · [MITNC-1.0](https://github.com/zhangjs0303/ReflexLoop/blob/main/LICENSE)
 
@@ -6,7 +6,7 @@
 
 ### 2.0 本地预览 · 看其他 Agent 操作
 
-在新虚拟环境中运行 `python -m pip install '.[motor]'`。使用本地 wheel 时执行 `python -m pip install './reflexloop_cu-2.0.0-py3-none-any.whl[motor]'`。运行 `reflexloop motor demo` 检查移动图标与重复目标。试用 Mac 旁观器时运行 `reflexloop motor watch`，从列表选择一个无敏感信息的窗口。无需圈选按钮。默认 180 秒，只观察原生左键单击。需要 macOS 14.2+、Swift、屏幕录制与输入监控权限。可用 Ctrl+C 停止。
+在新虚拟环境中运行 `python -m pip install '.[motor]'`。使用本地 wheel 时执行 `python -m pip install './reflexloop_cu-2.0.1-py3-none-any.whl[motor]'`。运行 `reflexloop motor demo` 检查移动图标与重复目标。试用 Mac 旁观器时运行 `reflexloop motor watch`，从列表选择一个无敏感信息的窗口。无需圈选按钮。默认 180 秒，只观察原生左键单击。需要 macOS 14.2+、Swift、屏幕录制与输入监控权限。可用 Ctrl+C 停止。
 
 旁观器不会点击。它无法区分人在点还是代理在点。局部图块和场景摘要保存在本机 `~/.reflexloop/motor`。用 `reflexloop motor forget --app 应用标识 --goal observe --confirm` 删除一个分区。直接调用 DOM 或 AX 的代理可接入 `reflexloop-cu/motor` 或 Python 的 `MotorMemory`。[使用说明](docs/motor.md) · [协作接口](docs/agent-link.md)
 
@@ -14,7 +14,7 @@ ReflexLoop 从已验收的操作中学习重复选择。例如，连续几单都
 
 ### 一分钟试跑
 
-在 macOS 或 Linux 的仓库根目录运行。基础示例只需 Python 3.10+，没有第三方运行时依赖。如果拿到了离线安装包，在解压目录把安装命令替换为 `python -m pip install --no-index ./reflexloop_cu-2.0.0-py3-none-any.whl`。
+在 macOS 或 Linux 的仓库根目录运行。基础示例只需 Python 3.10+，没有第三方运行时依赖。如果拿到了离线安装包，在解压目录把安装命令替换为 `python -m pip install --no-index ./reflexloop_cu-2.0.1-py3-none-any.whl`。
 
 ```sh
 python3 -m venv .venv
@@ -82,10 +82,10 @@ reflexloop demo mac
 
 ### Node.js
 
-使用 Node.js 20+。在仓库根目录执行 `npm pack --ignore-scripts`，将生成的 `reflexloop-cu-2.0.0.tgz` 复制到自己的项目。已有压缩包可直接在该项目里执行以下命令。
+使用 Node.js 20+。在仓库根目录执行 `npm pack --ignore-scripts`，将生成的 `reflexloop-cu-2.0.1.tgz` 复制到自己的项目。已有压缩包可直接在该项目里执行以下命令。
 
 ```sh
-npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-cu-2.0.0.tgz
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-cu-2.0.1.tgz
 node -e "console.log(Object.keys(require('reflexloop-cu/playwright')))"
 # Optional browser example
 npm install playwright@1.60.0
@@ -118,7 +118,7 @@ Install with `python -m pip install '.[motor]'` and try `reflexloop motor demo`.
 
 ReflexLoop learns recurring choices from independently checked work. The host still owns permissions, input and outcome verification. Use isolated, reversible drafts only. Keep external effects such as sending, purchasing and deletion outside this loop.
 
-**Python 3.10+**. In a clean virtual environment, run `python -m pip install .` from the checkout or install the supplied wheel with `python -m pip install --no-index ./reflexloop_cu-2.0.0-py3-none-any.whl`. Use a regular install. Editable builds are unsupported. Run `reflexloop demo` and `reflexloop doctor`. The built-in example needs no browser, Node, model or screen access. It uses 4, 4, 4, 2 and 0 scripted teacher decisions across five drafts. These counts do not measure provider latency.
+**Python 3.10+**. In a clean virtual environment, run `python -m pip install .` from the checkout or install the supplied wheel with `python -m pip install --no-index ./reflexloop_cu-2.0.1-py3-none-any.whl`. Use a regular install. Editable builds are unsupported. Run `reflexloop demo` and `reflexloop doctor`. The built-in example needs no browser, Node, model or screen access. It uses 4, 4, 4, 2 and 0 scripted teacher decisions across five drafts. These counts do not measure provider latency.
 
 Start with the [Python host](https://github.com/zhangjs0303/ReflexLoop/blob/main/python/reflexloop/example.py). Import from `reflexloop` only. Replace the section and row decision callbacks first. Keep the owner, revision, deadline, permission and independent review checks. Give each new draft a unique ID. A local hit still needs host approval. Stop and inspect uncertain results before any retry.
 

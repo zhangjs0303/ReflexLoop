@@ -1,7 +1,7 @@
 {
   "name": "reflexloop-cu",
-  "version": "2.0.0",
-  "description": "Local decision reuse for reversible Computer Use workflows",
+  "version": "2.0.1",
+  "description": "Learn visual targets from observed clicks and predict their position on a new screen",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -17,8 +17,11 @@
     "./playwright": "./tools/cue-choice/playwright/index.cjs",
     "./switch": "./tools/cue-choice/switch-pilot.cjs",
     "./cue": "./tools/cue-choice/index.cjs",
-    "./motor": "./examples/motor.cjs",
+    "./motor": "./node/motor.cjs",
     "./harness": "./vision/harness.cjs"
+  },
+  "scripts": {
+    "test": "node --test tests/motor/node-link.cjs"
   },
   "files": [
     "QUICKSTART.md",
@@ -26,6 +29,7 @@
     "docs/motor.md",
     "docs/agent-link.md",
     "examples/draft.cjs",
+    "node/motor.cjs",
     "examples/motor.cjs",
     "examples/observe-playwright.cjs",
     "tools/cue-choice/choice-store.cjs",

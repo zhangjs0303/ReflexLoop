@@ -7,7 +7,7 @@ const { mkdtemp, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { chromium } = require('playwright');
-const { createMotorObserver } = require('./motor.cjs');
+const { createMotorObserver } = require('../node/motor.cjs');
 
 function reportHtml(rows, passive) {
   const label = { abstain: '暂无预测', shadow: '影子预测', suggestion: '已有建议' };

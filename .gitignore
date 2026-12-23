@@ -20,3 +20,7 @@ my-aim-demo/
 
 /dist/
 /*.tgz
+.ruff_cache/
+.pytest_cache/
+/passive.html
+/verified.html

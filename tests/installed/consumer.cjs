@@ -1,5 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
+assert.equal(require('reflexloop-cu/motor').createMotorObserver,
+             require('./node_modules/reflexloop-cu/examples/motor.cjs').createMotorObserver);
 const vision = require('reflexloop-cu');
 const table = require('reflexloop-cu/playwright');
 const switches = require('reflexloop-cu/switch');

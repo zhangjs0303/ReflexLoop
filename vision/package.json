@@ -1,6 +1,6 @@
 {
   "name": "reflexloop-vision",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=20"

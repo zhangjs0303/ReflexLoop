@@ -1,4 +1,4 @@
-# ReflexLoop Vision 2.0.0
+# ReflexLoop Vision 2.0.1
 
 这是独立 Vision 包。旁观接口位于主包 `reflexloop-cu/motor` 和 Python `reflexloop-cu[motor]` 中。
 
@@ -18,7 +18,7 @@ npm install --offline --ignore-scripts --no-audit --no-fund ./ReflexLoop/vision
 也可直接在仓库的 vision 目录执行 `node demo-router.cjs replay.html`，离线查看同一画面下两种指令的选择。演示和测试仅在仓库提供。要分发精简包，在 vision 中执行 `npm pack --offline`，再把生成的文件放到使用方的项目目录安装。
 
 ~~~sh
-npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-2.0.0.tgz
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-2.0.1.tgz
 ~~~
 
 ## 1.4　用现有控件核对单选结果

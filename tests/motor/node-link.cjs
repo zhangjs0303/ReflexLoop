@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough, Writable } = require('node:stream');
 const cp = require('node:child_process');
-const { createMotorObserver } = require('../../examples/motor.cjs');
+const { createMotorObserver } = require('../../node/motor.cjs');
 
 const options = { app: 'canvas', goal: 'Select preview', store: './test memory' };
 const red = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEklEQVR4nGP8z4AdMOEQp4sEAJiFAQtsMIKbAAAAAElFTkSuQmCC', 'base64');

@@ -1,52 +1,56 @@
-"""ReflexLoop public interface. Importing it never starts a worker or provider."""
+"""Public interfaces. Resolve adapters only when a caller asks for one."""
+
 from importlib import import_module
 from importlib.metadata import version
 
-from ._internal.cue.reflexloop_fragments import FragmentMemory
-from ._internal.cue.reflexloop_checklist import Checklist, View
-from ._internal.cue.reflexloop_practice import DesktopPractice
-from ._internal.cue.reflexloop_draft import DraftSession, DeepSeekTarget, check_deepseek
-from ._internal.cue.reflexloop_routine import DraftRoutine, FieldAdvisor, match_field_words
-from ._internal.cue.reflexloop_switch import (
-    SwitchSession, PanelReservation, RowSource, ScreenSource, DeepSeekScreens,
-)
-
 __version__ = version("reflexloop-cu")
-__all__ = (
-    "FragmentMemory", "Checklist", "View", "DesktopPractice", "DraftSession", "DeepSeekTarget",
-    "check_deepseek", "DraftRoutine", "FieldAdvisor", "match_field_words",
-    "SwitchSession", "PanelReservation", "RowSource", "ScreenSource", "DeepSeekScreens",
-)
 
-_PIXELS = {
-    "PixelChecklist": "reflexloop_pixels",
-    "VisionWorker": "reflexloop_pixels",
-    "ScreenshotTarget": "reflexloop_pixel_harness",
-    "run_pixels": "reflexloop_pixel_harness",
-    "practice_with_target": "desktop_practice",
+# Keep the pre-2.0 API, without loading the old workbenches at observer startup.
+_CORE = {
+    "reflexloop_fragments": ("FragmentMemory",),
+    "reflexloop_checklist": ("Checklist", "View"),
+    "reflexloop_practice": ("DesktopPractice",),
+    "reflexloop_draft": ("DraftSession", "DeepSeekTarget", "check_deepseek"),
+    "reflexloop_routine": ("DraftRoutine", "FieldAdvisor", "match_field_words"),
+    "reflexloop_switch": (
+        "SwitchSession",
+        "PanelReservation",
+        "RowSource",
+        "ScreenSource",
+        "DeepSeekScreens",
+    ),
 }
+_MODULES = {name: module for module, names in _CORE.items() for name in names}
+__all__ = tuple(_MODULES)
+_MODULES.update(
+    PixelChecklist="reflexloop_pixels",
+    VisionWorker="reflexloop_pixels",
+    ScreenshotTarget="reflexloop_pixel_harness",
+    run_pixels="reflexloop_pixel_harness",
+    practice_with_target="desktop_practice",
+)
 
 
 def __getattr__(name):
-    """Keep the core and browser adapters usable without Pillow."""
     if name == "MotorMemory":
-        try:
-            from .motor import MotorMemory
-            return MotorMemory
-        except ModuleNotFoundError as e:
-            raise ImportError("MotorMemory needs the motor extra") from e
-    if name not in _PIXELS:
+        module = ".motor"
+    elif name in _MODULES:
+        module = "._internal.cue." + _MODULES[name]
+    else:
         raise AttributeError(name)
     try:
-        module = import_module("._internal.cue." + _PIXELS[name], __name__)
-    except ModuleNotFoundError as error:
-        if error.name != "PIL":
-            raise
-        raise ImportError("Pixel APIs require Pillow. Install the pixels extra or Pillow>=10.") from error
-    value = getattr(module, name)
+        value = getattr(import_module(module, __name__), name)
+    except ModuleNotFoundError as exc:
+        if exc.name in ("cv2", "numpy"):
+            raise ImportError("MotorMemory needs the motor extra") from exc
+        if exc.name == "PIL":
+            raise ImportError(
+                "Pixel APIs require Pillow. Install the pixels extra or Pillow>=10."
+            ) from exc
+        raise
     globals()[name] = value
     return value
 
 
 def __dir__():
-    return sorted(set(globals()) | set(_PIXELS) | {"MotorMemory"})
+    return sorted(set(globals()) | set(_MODULES) | {"MotorMemory"})

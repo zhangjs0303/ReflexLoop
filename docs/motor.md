@@ -14,13 +14,29 @@
 | 你能修改 Agent 的点击接口，或它直接调用 DOM、AX | [Node 接入与 Playwright 示例](agent-link.md) | 操作者的截图和真实落点，可选独立结果验收 |
 | 你在用 Python，能取得点击前后两张 PNG | 下面的 MotorMemory 接口 | 相同的本地学习和预测逻辑 |
 
-安装基础包后还需要 motor 依赖。在仓库里用 `python -m pip install '.[motor]'`。拿到本地发行包则进入解压后的目录执行以下命令。安装依赖可能需要包源，旁观过程不会上传画面。
+## 按需安装
+
+| 需要什么 | 从仓库根目录安装 | 运行时条件 |
+| --- | --- | --- |
+| 查看安装状态或试旧版草稿示例 | `python -m pip install .` | Python 3.10+。不含图像匹配 |
+| 处理 Agent 提供的 PNG 或跑视觉示例 | `python -m pip install '.[motor]'` | NumPy 与 OpenCV。无需 Swift 或系统鼠标监听 |
+| 旁观指定的 Mac 窗口 | 同一份 `motor` 安装 | macOS 14.2+、Swift、屏幕录制、输入监控 |
+
+安装体积主要来自图像依赖。例如在一台 Apple Silicon Mac 的 Python 3.14 环境中，按已安装文件清单统计，NumPy 2.5.5 与 opencv-python-headless 4.14.0.94 共约 139 MiB。包版本与平台会影响体积。这是文件清单大小，不代表下载流量或进程内存。
+
+在源码仓库中执行下面的命令。若手中只有本地发行包，将安装行换成 `python -m pip install './dist/reflexloop_cu-2.0.1-py3-none-any.whl[motor]'`。安装依赖可能需要包源，旁观过程只在本机处理画面。
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install './dist/reflexloop_cu-2.0.0-py3-none-any.whl[motor]'
+python -m pip install '.[motor]'
+reflexloop doctor
 reflexloop motor demo
+```
+
+只有需要 Mac 原生旁观时才执行以下命令。
+
+```sh
 reflexloop motor permissions
 reflexloop motor watch
 ```
@@ -37,7 +53,23 @@ Mac 原生旁观要求 macOS 14.2+ 和 Swift 编译器。第一次会在当前�
 
 ## 它怎么学
 
-第一次实际单击给出了学习信号。程序从落点附近向外取图，直到局部纹理足以同时辨认横向和纵向位置。它会回到原画面检查能否唯一找到这个图案。太弱、重复、没发生可见变化或只有远处动画的被动样本会被放弃。
+点击提供一个示范。观察器从落点周围取小图，按原始分辨率在整幅图中搜索。遇到多个相似中心，它会逐步扩大周边，检查能否靠邻近的可见图案找到唯一位置。周边不完整时放弃。扩大周边不会扩大点击核对的容差，也不会根据上次坐标打破平局。
+
+### 第一条样本为什么没留下
+
+检查 `observe()` 的 `learned` 和 `reason`。初次 `predict()` 的 `cold` 只表示这时还没有记忆。
+
+| 返回值 | 说明 |
+| --- | --- |
+| `weak` | 点击处纹理太弱或过于靠近边缘 |
+| `ambiguous` | 多个相似候选无法可靠区分，或候选数量超过检查上限 |
+| `self-match-failed` | 用新取的图案在原图回查时没有可靠找回落点，或图案无法编码 |
+| `no-effect`、`remote-only` | 画面没明显变化，或纯旁观时仅远处在变 |
+| `visual-only` | 保留了可定位的视觉样本，未独立确认任务结果 |
+
+`effect` 描述画面变化。`nonlocal-change` 表示变化分散或面积很大，如换到另一个面板。此时 `localChange` 可以为假，若 `nearChange` 为真且图案能唯一定位，仍可保留样本。没有独立结果证据时请保持 `outcome="unknown"`。旧版的 `ambiguous-or-weak` 无法追溯到单一原因。
+
+### 下一次怎样判断
 
 下一张图先比较窗口大小和粗略画面。相容时，在整幅图里重新寻找这个图案。多个位置相似、不同模板预测冲突或画面变化过大时，返回 `abstain`。它不按上一次点过的坐标重放。
 

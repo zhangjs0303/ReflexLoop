@@ -1,6 +1,6 @@
 # 让现有 Agent 的点击变成练习样本
 
-[English](#node-agent-integration) · [Playwright 离线示例](../examples/observe-playwright.cjs) · [Node.js 接口](../examples/motor.cjs)
+[English](#node-agent-integration) · [Playwright 离线示例](../examples/observe-playwright.cjs) · [Node.js 接口](../node/motor.cjs)
 
 在你能修改的 Agent 里，给它原有的单击函数加一层观察。Agent 照常决定点哪里。观察器先看一张窗口截图，独立猜一次，把预测留到点击后再对照。它不需要按钮框、DOM、游戏规则或预先录制的动作，也没有鼠标控制权。第三方 Agent 的点击只有经过这层函数才会被看到。
 
