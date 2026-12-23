@@ -144,7 +144,7 @@ async function renderClean({png,width,height},scan,isDemo,rowsOnly=false){
       escape(l.text)+'</bdi></strong><small>'+(switches?(sideOf(rects[i])==='left'?'滑块在左　':'滑块在右　'):'')+
       (l.confidence<.9?'低于门槛　':'')+
       l.confidence.toFixed(3)+'</small></div>').join('')||'<p>未读到可靠文字。</p>'};
-  const html=fs.readFileSync(path.join(__dirname,'inspect.html'),'utf8')
+  const html=fs.readFileSync(path.join(__dirname,'templates','inspect.html'),'utf8')
     .replace(/__([A-Z]+)__/g,(_,k)=>{check(Object.hasOwn(fields,k));return fields[k];});
   return {html,summary:{lines:lines.length,rectangles:rects.length,low,matched:matches,
     ...(paired?{patternRows:patterns.length,patternBoxes:patterns.length*2}:{}),

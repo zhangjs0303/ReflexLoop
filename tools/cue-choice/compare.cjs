@@ -95,7 +95,7 @@ function compose(frames,first,predictions,second,demo){
     IMAGES:frames.map(picture).join(''),ROWS:rows.join('')||'<p>第一张图没有读到文字，无法提出候选。</p>',
     EXTRA:fresh.join('')||'<p>没有额外的文字行需要核对。</p>'
   };
-  const html=fs.readFileSync(path.join(__dirname,'compare.html'),'utf8')
+  const html=fs.readFileSync(path.join(__dirname,'templates','compare.html'),'utf8')
     .replace(/__([A-Z]+)__/g,(_,key)=>{fail(Object.hasOwn(tokens,key));return tokens[key];});
   return {summary,html};
 }

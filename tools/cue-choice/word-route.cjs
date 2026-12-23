@@ -192,7 +192,7 @@ async function record({animated=false}={}){
 }
 function render(data){
   const json=JSON.stringify(data).replace(/</g,'\\u003c');
-  const template=fs.readFileSync(path.join(__dirname,'word-route.html'),'utf8');
+  const template=fs.readFileSync(path.join(__dirname,'templates','word-route.html'),'utf8');
   const html=template.replace('__TRACE__',()=>json);
   const [script]=html.matchAll(/<script>([^]*?)<\/script>/g);
   assert.ok(script);

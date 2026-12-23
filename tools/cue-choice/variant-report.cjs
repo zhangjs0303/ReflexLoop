@@ -43,7 +43,7 @@ function render(data){
   let n=0;
   for(let i=0;i<a.length;i+=3)if(a.readUIntBE(i,3)!==b.readUIntBE(i,3))n++;
   assert.equal(n,16);
-  const template=fs.readFileSync(path.join(__dirname,'variant-view.html'),'utf8').replace(/\r\n/g,'\n');
+  const template=fs.readFileSync(path.join(__dirname,'templates','variant-view.html'),'utf8').replace(/\r\n/g,'\n');
   const html=template.replace('__TRACE__',()=>JSON.stringify(data).replace(/</g,'\\u003c'));
   const script=html.split('<script>')[1].split('</script>')[0];
   return html.replace('__HASH__',createHash('sha256').update(script).digest('base64'));

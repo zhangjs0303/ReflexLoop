@@ -51,7 +51,7 @@ function compose(frames,map,current,demo){
       '第四张已独立识字，按当前的文字与位置重新配对。',
     SAMPLES:samples,ROWS:records,BOXES:styles.join('\n')
   };
-  const template=fs.readFileSync(path.join(__dirname,'switch-check.template.html'),'utf8');
+  const template=fs.readFileSync(path.join(__dirname,'templates','switch-check.template.html'),'utf8');
   // Hash the exact static stylesheet, including numeric overlay coordinates.
   // Never run a second template pass on text originating in an image.
   const style=template.split('<style>')[1].split('</style>')[0].replace('__BOXES__',tokens.BOXES);

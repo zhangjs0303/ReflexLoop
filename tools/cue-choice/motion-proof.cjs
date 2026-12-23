@@ -28,7 +28,7 @@ function pack({steps,pictures,calibration,motion},frames){
 function render(...traces){
   const frames=[],runs=traces.map(trace=>pack(trace,frames));
   const trace=JSON.stringify({runs,frames}).replace(/</g,'\\u003c');
-  const body=fs.readFileSync(path.join(__dirname,'motion-proof.template.html'),'utf8')
+  const body=fs.readFileSync(path.join(__dirname,'templates','motion-proof.template.html'),'utf8')
     .replace('__TRACE__',()=>trace);
   const hash=createHash('sha256').update(body.split('<script>')[1].split('</script>')[0]).digest('base64');
   return body.replace('__HASH__',hash);

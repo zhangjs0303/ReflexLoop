@@ -7,7 +7,7 @@ const root=path.resolve(__dirname,'../..');
 const source=path.join(root,fs.existsSync(path.join(root,'vision'))?'vision':'kit','pixel-paint.cjs');
 function render(){
   const read=file=>fs.readFileSync(file,'utf8').replace(/\r\n?/g,'\n');
-  let html=read(path.join(__dirname,'motion-reader.template.html')).replace('__PROBE__',()=>read(source));
+  let html=read(path.join(__dirname,'templates','motion-reader.template.html')).replace('__PROBE__',()=>read(source));
   for(const tag of ['script','style']){
     const body=html.split('<'+tag+'>')[1].split('</'+tag+'>')[0];
     const hash=createHash('sha256').update(body).digest('base64');

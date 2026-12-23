@@ -58,7 +58,7 @@ function diagram(input){
   const local=steps.filter(s=>s.route==='local').length;
   assert.deepEqual(input.totals,{completed:8,localCompleted:local,decisions:8-local,checks:8});
   assert.ok(steps.slice(0,4).filter(s=>s.shadow).length===2&&steps.slice(4).every(s=>s.route==='local'));
-  const template=fs.readFileSync(path.join(__dirname,'trace.html'),'utf8').replace(/\r\n/g,'\n');
+  const template=fs.readFileSync(path.join(__dirname,'templates','trace.html'),'utf8').replace(/\r\n/g,'\n');
   const body=template.replace('__RECORD__',()=>JSON.stringify({steps,pictures,identity:hash(Buffer.from(u.before,'base64'))}));
   const script=body.match(/<script>([\s\S]+?)<\/script>/)[1];
   return body.replace('__DIGEST__',createHash('sha256').update(script).digest('base64'));

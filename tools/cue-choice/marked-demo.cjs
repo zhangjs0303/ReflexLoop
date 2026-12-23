@@ -177,7 +177,7 @@ async function record({transfer=false,watch=false}={}){
 }
 function render(trace){
   const file=trace.source==='offline-watched-surfaces'?'watch-demo.template.html':trace.source==='offline-three-surfaces'?'transfer.template.html':'marked-demo.template.html';
-  const src=fs.readFileSync(path.join(__dirname,file),'utf8').replace(/\r\n/g,'\n');
+  const src=fs.readFileSync(path.join(__dirname,'templates',file),'utf8').replace(/\r\n/g,'\n');
   const html=src.replace('__TRACE__',()=>JSON.stringify(trace).replace(/</g,'\\u003c'));
   const digest=createHash('sha256').update(html.split('<script>')[1].split('</script>')[0]).digest('base64');
   return html.replace('__HASH__',digest);

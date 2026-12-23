@@ -113,7 +113,7 @@ async function record(){
   }finally{pilot.close();host.close();await worker.close();await app.close();}
 }
 function render(trace){
-  const template=fs.readFileSync(path.join(__dirname,'switch-demo.template.html'),'utf8');
+  const template=fs.readFileSync(path.join(__dirname,'templates','switch-demo.template.html'),'utf8');
   const data=JSON.stringify(trace).replace(/</g,'\\u003c');
   const html=template.replace('__TRACE__',()=>data);
   const digest=createHash('sha256').update(html.split('<script>')[1].split('</script>')[0]).digest('base64');
