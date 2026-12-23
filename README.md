@@ -1,6 +1,22 @@
-# ReflexLoop 1.4.1
+# ReflexLoop 2.0.0
 
 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**  ·  **#KeepAIResearchOpen**
+
+**2.0 本地预览 · 让另一个 Agent 照常点，ReflexLoop 在旁边学。** 选择一个 Mac 窗口即可尝试。它从单击附近自动取样，下次先在新图里找位置。无需标框，也不接管鼠标。原生模式需要屏幕录制与输入监控权限。
+
+**Observe an existing operator.** Pick a single Mac window or wrap a host click function. The observer learns local visual patterns from executed clicks and returns advisory locations. It never controls the pointer. Live gameplay and speedup have not been validated.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install '.[motor]'
+reflexloop motor demo
+reflexloop motor watch
+```
+
+[旁观学习与 Python 接入](docs/motor.md) · [Mac 选窗与权限](docs/window-observer.md) · [Node / Playwright](docs/agent-link.md)
+
+## 原有的任务复用接口 / Existing task adapters
 
 **让视觉代理从自己做过的操作里学会复用。** 同一张图，目标变了，落点也该变。Vision 让已有代理决定陌生任务，在反复核验过的步骤上尝试本地选择。应用仍掌管权限和结果检查。
 

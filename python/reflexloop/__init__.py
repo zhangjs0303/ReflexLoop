@@ -29,6 +29,12 @@ _PIXELS = {
 
 def __getattr__(name):
     """Keep the core and browser adapters usable without Pillow."""
+    if name == "MotorMemory":
+        try:
+            from .motor import MotorMemory
+            return MotorMemory
+        except ModuleNotFoundError as e:
+            raise ImportError("MotorMemory needs the motor extra") from e
     if name not in _PIXELS:
         raise AttributeError(name)
     try:
@@ -43,4 +49,4 @@ def __getattr__(name):
 
 
 def __dir__():
-    return sorted(set(globals()) | set(_PIXELS))
+    return sorted(set(globals()) | set(_PIXELS) | {"MotorMemory"})

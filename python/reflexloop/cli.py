@@ -26,9 +26,10 @@ def doctor():
         cue / "playwright" / "draft-dom.cjs",
         cue / "macos" / "local-ocr.swift", cue / "macos" / "ChecklistPreview.swift",
         root / "_internal" / "replay" / "live-history.cjs", root / "vision" / "harness.cjs",
-        root / "vision" / "screen-only.yml",
+        root / "vision" / "screen-only.yml", root / "WindowObserver.swift",
     ]
     return dict(version=__version__, python=sys.version.split()[0], node=node_version,
+                motor=bool(find_spec("numpy") and find_spec("cv2")),
                 pillow=find_spec("PIL") is not None, playwright=find_spec("playwright") is not None,
                 mac_swift=sys.platform == "darwin" and bool(shutil.which("swiftc")),
                 missing_files=[p.name for p in required if not p.is_file()])
@@ -61,7 +62,11 @@ def main():
     demo.add_argument("mode", choices=("core", "browser", "mac"), nargs="?", default="core")
     demo.add_argument("--direct", action="store_true", help="skip reuse for browser or mac")
     demo.add_argument("--json", action="store_true")
+    from . import motor_cli
+    motor_cli.setup(actions)
     args = parser.parse_args()
+    if args.command == "motor":
+        return motor_cli.run(args, parser)
     if args.command == "doctor":
         report = doctor()
         print(json.dumps(report, indent=2))

@@ -5,7 +5,7 @@ const table = require('reflexloop-cu/playwright');
 const switches = require('reflexloop-cu/switch');
 assert.deepEqual(Object.keys(vision).sort(), Object.keys(require('reflexloop-vision')).sort());
 assert.deepEqual(Object.keys(switches).sort(), ['createHarnessSwitchPilot','createSwitchPilot']);
-for (const fn of [vision.createVisionRouter, vision.createSelectionRouter,
+for (const fn of [require('reflexloop-cu/motor').createMotorObserver, vision.createVisionRouter, vision.createSelectionRouter,
   table.attachDraftTable, table.attachSwitchPanel, require('reflexloop-cu/cue').createCueRouter,
   require('reflexloop-cu/harness').createHarness, ...Object.values(switches)]) {
   assert.equal(typeof fn, 'function');

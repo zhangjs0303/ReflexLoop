@@ -10,6 +10,12 @@ assert all(callable(getattr(rl, name)) for name in rl.__all__)
 assert rl.__version__ == sys.argv[1]
 assert rl.FragmentMemory(["A", "B"]).lookup([]) == (None, "new", 0, 0)
 try:
+    from reflexloop import MotorMemory
+except ImportError as exc:
+    assert "motor" in str(exc)
+else:
+    raise AssertionError("The base install should have no motor runtime dependency")
+try:
     from reflexloop import ScreenshotTarget
 except ImportError as exc:
     assert "Pillow" in str(exc), exc

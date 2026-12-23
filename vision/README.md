@@ -1,4 +1,6 @@
-# ReflexLoop Vision 1.4.1
+# ReflexLoop Vision 2.0.0
+
+这是独立 Vision 包。旁观接口位于主包 `reflexloop-cu/motor` 和 Python `reflexloop-cu[motor]` 中。
 
 给已有的视觉代理接一个本地操作记忆。首次遇到陌生画面，调用原代理选一次，再单独核验。相同规律在变化的画面上经受验证后，可以跳过部分决策和复核调用。程序保留可撤销选择的经验，不改模型权重。它不能自己判断任意桌面动作有何业务后果。
 
@@ -16,7 +18,7 @@ npm install --offline --ignore-scripts --no-audit --no-fund ./ReflexLoop/vision
 也可直接在仓库的 vision 目录执行 `node demo-router.cjs replay.html`，离线查看同一画面下两种指令的选择。演示和测试仅在仓库提供。要分发精简包，在 vision 中执行 `npm pack --offline`，再把生成的文件放到使用方的项目目录安装。
 
 ~~~sh
-npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-1.4.1.tgz
+npm install --offline --no-audit --no-fund --ignore-scripts ./reflexloop-vision-2.0.0.tgz
 ~~~
 
 ## 1.4　用现有控件核对单选结果

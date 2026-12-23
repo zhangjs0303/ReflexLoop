@@ -1,6 +1,6 @@
 {
   "name": "reflexloop-cu",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "description": "Local decision reuse for reversible Computer Use workflows",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -17,11 +17,17 @@
     "./playwright": "./tools/cue-choice/playwright/index.cjs",
     "./switch": "./tools/cue-choice/switch-pilot.cjs",
     "./cue": "./tools/cue-choice/index.cjs",
+    "./motor": "./examples/motor.cjs",
     "./harness": "./vision/harness.cjs"
   },
   "files": [
     "QUICKSTART.md",
+    "docs/window-observer.md",
+    "docs/motor.md",
+    "docs/agent-link.md",
     "examples/draft.cjs",
+    "examples/motor.cjs",
+    "examples/observe-playwright.cjs",
     "tools/cue-choice/choice-store.cjs",
     "tools/cue-choice/draft-port.cjs",
     "tools/cue-choice/frame-scope.cjs",

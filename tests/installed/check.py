@@ -44,16 +44,21 @@ def check_files(wheel, cu, vision):
                 for ref in re.findall(rb"""require\(\s*['"](\..*?)['"]""", data):
                     target = posixpath.normpath(posixpath.join(posixpath.dirname(name), ref.decode()))
                     assert target in package, (name, target)
-    for name in ("QUICKSTART.md", "examples/draft.cjs"):
+    for name in ("QUICKSTART.md", "examples/draft.cjs", "examples/motor.cjs", "examples/observe-playwright.cjs",
+                 "docs/motor.md", "docs/window-observer.md", "docs/agent-link.md"):
         assert js[name] == (ROOT / name).read_bytes()
     runtime = {n: b for n, b in js.items() if n.startswith(("vision/", "tools/"))}
     assert {n: b for n, b in runtime.items() if n.startswith("vision/")} == {
         "vision/" + n: b for n, b in standalone.items() if n.endswith((".cjs", ".yml"))}
     with zipfile.ZipFile(wheel) as package:
+        for entry in ("motor", "motor_cli", "motor_vision", "motor_window"):
+            filename = "reflexloop/" + entry + ".py"
+            assert package.read(filename) == (ROOT / "python" / filename).read_bytes()
         assert any(f.endswith(".dist-info/licenses/LICENSE") for f in package.namelist())
         packed = {n.removeprefix("reflexloop/").replace("_internal/cue/", "tools/cue-choice/")
                   .replace("_internal/replay/", "tools/replay/"): package.read(n)
                   for n in package.namelist() if n.endswith((".cjs", ".yml", ".swift"))}
+        assert packed.pop("WindowObserver.swift") == (ROOT / "python/reflexloop/WindowObserver.swift").read_bytes()
         assert packed == runtime, sorted(set(packed) ^ set(runtime))
         for name, data in packed.items():
             assert data == (ROOT / name).read_bytes(), name
